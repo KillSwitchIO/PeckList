@@ -7,6 +7,7 @@ import pkg from './package.json' with { type: 'json' };
 import { serverPathPatterns } from './src/serverPaths.ts';
 import { workspaceValidator } from './workspace-validator.ts';
 import { precompress } from './precompress.ts';
+import { BOOT_SCREEN_CSS, BOOT_SCREEN_HTML } from './src/app/layout/bootScreen.ts';
 
 // The version the app shows under its menu: what a release or CI build stamps (the Dockerfile's
 // VERSION), else package.json's. A plain dev stamp falls back too.
@@ -45,6 +46,18 @@ export default defineConfig({
   preview: { host: '127.0.0.1', port: 6174, strictPort: true },
   plugins: [
     react(),
+    // The start-up screen in the page itself, so the first paint is PeckList and not a blank page
+    // while the app's code loads (src/app/layout/bootScreen.ts). public/boot.js picks light or dark.
+    {
+      name: 'pecklist-boot-screen',
+      transformIndexHtml: (html) =>
+        html
+          .replace('<div id="root"></div>', `<div id="root">${BOOT_SCREEN_HTML}</div>`)
+          .replace(
+            '</head>',
+            `<style>${BOOT_SCREEN_CSS}</style><script src="/boot.js"></script></head>`,
+          ),
+    },
     workspaceValidator(fileURLToPath(new URL('../schema/workspace.schema.json', import.meta.url))),
     VitePWA({
       registerType: 'prompt',

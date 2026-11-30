@@ -197,7 +197,11 @@ Reach for these before writing another copy:
   never is. Keep the main bundle lean: a page only some people open loads on first visit.
 - In React, make formatters and heavy derived data once (`useMemo`, `dateTimeFormat` from
   `core/intl.ts` or module-level `Intl` objects), keep render-time work proportional to what is on
-  screen, and reveal long lists as they scroll (`useReveal`).
+  screen, and reveal long lists as they scroll (`useReveal`). A row's own popups (its menu, its date
+  sheet) mount on first open (`useOpenedOnce`), not closed with every row: a start pays for each
+  row it shows. `rowPopups.ui.test.tsx` checks that rows mount no closed popups, and the e2e
+  check `first-paint.e2e.ts` counts the time zone reads each row adds to a start (counts, not
+  times: a shared CI runner is too uneven to time rows against a budget).
 - How the app stays quick at thousands of tasks (storage per record, checking only what changed,
   pages split off the first load and still offline):
   [Staying quick with thousands of tasks](index.md#staying-quick-with-thousands-of-tasks).

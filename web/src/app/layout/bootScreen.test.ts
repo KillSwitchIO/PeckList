@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import { buildPalette } from '../../core/palette.ts';
+import { BOOT_SCREEN_CSS, BOOT_SCREEN_HTML } from './bootScreen.ts';
+
+// The start-up screen is plain text in the page, written before the app's code runs, so nothing
+// ties its colors to the theme but this: they are the palette a workspace starts with.
+
+/** The three colors one rule of the screen's CSS sets. */
+function colorsIn(rule: string) {
+  const read = (name: string) => new RegExp(`--pl-boot-${name}:(#[0-9A-F]{6})`).exec(rule)?.[1];
+  return { bg: read('bg'), track: read('track'), arc: read('arc') };
+}
+
+describe('the start-up screen', () => {
+  it("is in the app's own light and dark colors", () => {
+    const light = buildPalette('light');
+    const dark = buildPalette('dark');
+    const [root, ...rest] = BOOT_SCREEN_CSS.split('}');
+    expect(colorsIn(root!)).toEqual({
+      bg: light.background,
+      track: light.accentContainer,
+      arc: light.accent.fill,
+    });
+    const darkRule = rest.find((rule) => rule.includes('[data-boot-theme=dark]'))!;
+    expect(colorsIn(darkRule)).toEqual({
+      bg: dark.background,
+      track: dark.accentContainer,
+      arc: dark.accent.fill,
+    });
+    // The device's dark, unless the app last showed light.
+    expect(BOOT_SCREEN_CSS).toContain(
+      `@media (prefers-color-scheme:dark){:root:not([data-boot-theme=light]){${darkRule.split('{')[1]}}`,
+    );
+  });
+
+  it('shows the bird, with a ring that waits a second, and nothing for screen readers', () => {
+    const page = document.createElement('div');
+    page.innerHTML = BOOT_SCREEN_HTML;
+    expect(page.querySelector('.pl-boot')).toHaveAttribute('aria-hidden', 'true');
+    expect(page.querySelector('.pl-boot-mark svg circle')).toHaveAttribute('fill', '#3C5436');
+    expect(page.querySelector('.pl-boot-spin')).not.toBeNull();
+    expect(BOOT_SCREEN_CSS).toMatch(/\.pl-boot-spin\{[^}]*animation:pl-boot-in \.2s ease-out 1s/);
+  });
+});
