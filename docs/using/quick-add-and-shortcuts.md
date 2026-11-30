@@ -25,7 +25,9 @@ list Home.
 
 Four digits after `at` are a 24-hour time: `dec 9 at 1700` is 9 December at 17:00, this year, or
 next year once that day has passed. Without `at`, four digits after a date are its year, so
-`dec 9 2027` is 9 December 2027.
+`dec 9 2027` is 9 December 2027. The date chip shows the year whenever you type one or the date
+falls in another year, so you can see what was read: `dec 9 2026` shows the year, and `dec 9 at 2026`
+shows 9 December at 20:26.
 
 Without `^list`, the task goes to the list you are in (or the Mess Drawer from a view).
 

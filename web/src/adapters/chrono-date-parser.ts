@@ -423,6 +423,24 @@ function atTimes(text: string, dates: Found[], pattern: RegExp, reference: Date)
 }
 
 /**
+ * Whether a date's own text writes its year: chrono marks the year certain for "today", "tomorrow"
+ * and "in 3 days" as well, so only the digits count. Four of them ("dec 9 2026"), or two as the
+ * last part of a numeric date ("12/9/26", "9.12.26"); not four after "at" (`atBefore`), which are
+ * the time ("tomorrow at 2026" is 20:26, Ben's own example), nor a time with a dot ("tomorrow at
+ * 9.26", Dev 1's review).
+ */
+function writesYear(text: string, component: ParsedComponents, atBefore: RegExp): boolean {
+  if (!component.isCertain('year')) return false;
+  const year = component.get('year')!;
+  for (const said of text.matchAll(/(?<!\d)(\d{4})(?!\d)/g)) {
+    if (Number(said[1]) === year && !atBefore.test(text.slice(0, said.index))) return true;
+  }
+  return [...text.matchAll(/(?<!\d)\d{1,2}([/.-])\d{1,2}\1(\d{2})(?!\d)/g)].some(
+    (said) => Number(said[2]) === year % 100,
+  );
+}
+
+/**
  * The DateParser port on chrono-node, casual: "tomorrow", "next fri", "in 3 days". With a locale,
  * its own words as well ("morgen 15 Uhr", "mañana a las 3", "demain 15h"), English still read.
  */
@@ -437,6 +455,7 @@ export function createChronoDateParser(locale?: ChronoLocale): DateParser {
   const ownAt = locale ? MENDING[locale.language]?.at : undefined;
   const words = ownAt ? `at|${ownAt}` : 'at';
   const at = new RegExp(String.raw`(^|\s)(?:${words})\s+(\d{4})(?=$|[\s,.;!?])`, 'gi');
+  const atBefore = new RegExp(String.raw`(^|\s)(?:${words})\s+$`, 'i');
   return {
     find(text, reference) {
       const outside = (each: Found) => !inWord(text, each);
@@ -452,6 +471,10 @@ export function createChronoDateParser(locale?: ChronoLocale): DateParser {
           length: each.text.length,
           start: moment(each.start, back),
           end: each.end ? moment(each.end, back) : null,
+          // A year chrono implied, or one noAncientYears and atTimes took back, was not said.
+          yearSaid:
+            writesYear(each.text, each.start, atBefore) ||
+            (each.end ? writesYear(each.text, each.end, atBefore) : false),
         };
       });
     },

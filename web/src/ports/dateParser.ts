@@ -11,6 +11,12 @@ export interface DateMatch {
   length: number;
   start: ParsedMoment;
   end: ParsedMoment | null;
+  /**
+   * True when the text said the year (on either end of a range): "dec 9 2026", not "dec 9" or
+   * "dec 9 at 2026" (a time). Quick add's chip then shows the year, so a year read from four digits
+   * the person meant as a time is plain to see (Ben, 2026-11-30). Absent means not said.
+   */
+  yearSaid?: boolean;
 }
 
 /**

@@ -42,6 +42,11 @@ export interface QuickAdd {
   assignees: string[];
   /** How it repeats (RRULE text), from "every day", "every other week", "every mon and thu" */
   recurrence: string | null;
+  /**
+   * Whether the text wrote the year of the start (`date`) and of the due date (`due`): their
+   * chips then show it, so a year read from digits meant as a time is plain to see (Ben, 2026-11-30).
+   */
+  yearSaid: { date: boolean; due: boolean };
 }
 
 export interface QuickAddContext {
@@ -337,16 +342,21 @@ export function parseQuickAdd(text: string, context: QuickAddContext): QuickAdd 
   }
   let schedule: QuickAdd['schedule'] = null;
   let due: ParsedMoment | null = null;
+  const yearSaid = { date: false, due: false };
   for (const match of context.parser.find(masked, context.reference)) {
     // "due fri", "due by friday": the word belongs to the token.
     const before = masked.slice(0, match.index);
     const lead = dueLead(language, words).exec(before);
     if (lead && due === null) {
       const start = lead.index + lead[1]!.length;
-      if (take('due', start, match.index + match.length)) due = match.start;
+      if (take('due', start, match.index + match.length)) {
+        due = match.start;
+        yearSaid.due = match.yearSaid === true;
+      }
     } else if (!lead && schedule === null) {
       if (take('date', match.index, match.index + match.length)) {
         schedule = { start: match.start, end: match.end };
+        yearSaid.date = match.yearSaid === true;
       }
     }
   }
@@ -381,7 +391,18 @@ export function parseQuickAdd(text: string, context: QuickAddContext): QuickAdd 
   title = title.replace(/\s+/g, ' ').trim();
 
   const recurrence = rule ? formatRule(rule) : null;
-  return { title, tokens, schedule, due, priority, listId, tags, assignees, recurrence };
+  return {
+    title,
+    tokens,
+    schedule,
+    due,
+    priority,
+    listId,
+    tags,
+    assignees,
+    recurrence,
+    yearSaid,
+  };
 }
 
 const asValue = (moment: ParsedMoment) =>
