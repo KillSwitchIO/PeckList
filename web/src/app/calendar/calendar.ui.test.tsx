@@ -12,7 +12,20 @@ beforeEach(() => {
   vi.unstubAllGlobals();
   mockViewport('desktop');
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+/**
+ * Today as a day in the middle of a month (Wednesday 11 March 2026, noon), the clock still going.
+ * For a test that expects the month view to be looking at today's month: near a month's end it
+ * looks at the next one, and Days then starts there (failed on 2026-11-29).
+ */
+function midMonth() {
+  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+  vi.setSystemTime(new Date(2026, 2, 11, 12, 0));
+}
 
 async function calendarWith(path = '/calendar') {
   const store = testStore();
@@ -114,6 +127,7 @@ describe('calendar', () => {
   });
 
   it('switches to Days, shows as many as the slider says, remembers, and pages by them', async () => {
+    midMonth();
     await calendarWith();
     const modes = await screen.findByRole('group', { name: 'Calendar view' });
     await userEvent.click(within(modes).getByRole('button', { name: 'Days' }));
@@ -693,6 +707,7 @@ describe('calendar', () => {
     });
 
     it('walks the days with the arrow keys from a single Tab stop', async () => {
+      midMonth();
       const { today } = await yearWith();
       const stops = document.querySelectorAll('[data-year-day][tabindex="0"]');
       expect(stops).toHaveLength(1);
