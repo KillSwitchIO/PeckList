@@ -88,10 +88,11 @@ public sealed partial class CliCommandTests(ServerFixture fixture) : IClassFixtu
         Assert.Equal((await Run(world, store, null, "tasks", "list", "--all", "--list", "Home", "--tag", "garden", "--json")).Out,
             (await Run(world, store, null, "tasks", "ls", "-aj", "-lHome", "-t", "garden")).Out);
 
-        Assert.Equal(0, (await Run(world, store, null, "tasks", "edit", id, "--title", "Water the plants", "--due", "2026-12-01", "--tag", "+outside,-garden")).Code);
+        // A far-off date, so "show" never says today, tomorrow or yesterday for it, whenever this runs.
+        Assert.Equal(0, (await Run(world, store, null, "tasks", "edit", id, "--title", "Water the plants", "--due", "2099-06-14", "--tag", "+outside,-garden")).Code);
         var shown = await Run(world, store, null, "tasks", "show", id);
         Assert.Contains("Water the plants", shown.Out);
-        Assert.Matches(@"Due:\s+\w{3} 1 Dec", shown.Out);
+        Assert.Matches(@"Due:\s+14 Jun 2099", shown.Out);
         Assert.Contains("#outside", shown.Out);
         Assert.DoesNotContain("#garden", shown.Out);
         Assert.Matches(@"List:\s+Home", shown.Out);
