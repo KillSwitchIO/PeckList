@@ -89,6 +89,27 @@ export function describeDateParserContract(name: string, parser: DateParser) {
       expect(first('Dec 9th 1700')!.start).toEqual({ date: '2026-12-09', time: '17:00' });
     });
 
+    it('says when the text wrote the year, so quick add can show it', () => {
+      const said = (text: string) => first(text)!.yearSaid === true;
+      // This year, typed, still counts: the chip shows it (Ben, 2026-11-30).
+      expect(said('Dec 9 2026')).toBe(true);
+      expect(said('Dec 9 2027')).toBe(true);
+      expect(said('12/9/2026')).toBe(true);
+      expect(said('Dec 9 - Dec 12 2026')).toBe(true);
+      expect(said('Dec 9')).toBe(false);
+      // Words for a day name its year without writing it.
+      expect(said('tomorrow')).toBe(false);
+      expect(said('in 3 days')).toBe(false);
+      // Four digits that are the time are not its year.
+      expect(said('Dec 9 at 2026')).toBe(false);
+      expect(said('tomorrow at 2026')).toBe(false);
+      expect(said('Dec 9 at 20:26')).toBe(false);
+      expect(said('Dec 9th 1700')).toBe(false);
+      // Two digits count only as the end of a numeric date, not a time with a dot (Dev 1).
+      expect(said('12/9/26')).toBe(true);
+      expect(said('tomorrow at 9.26')).toBe(false);
+    });
+
     it('finds nothing in plain text', () => {
       expect(parser.find('buy milk and eggs', REFERENCE)).toEqual([]);
     });

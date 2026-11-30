@@ -16,8 +16,7 @@ import { assigneeCandidates } from '../../core/sharing.ts';
 import { createTask, type TaskInput } from '../../core/tasks.ts';
 import { templatesOf, fromTaskTemplate } from '../../core/templates.ts';
 import type { Task, Template, WorkspaceFile } from '../../core/types.ts';
-import type { DateParser, ParsedMoment } from '../../ports/dateParser.ts';
-import { formatSpan, formatWhen } from '../format.ts';
+import type { DateParser } from '../../ports/dateParser.ts';
 import { useToday } from '../hooks/useToday.ts';
 import { currentLanguage, t } from '../i18n/i18n.ts';
 import { repeatLabel } from '../repeat/repeatText.ts';
@@ -41,11 +40,9 @@ import { markDraft } from './drafts.ts';
 import { openingMade } from './detailFocus.ts';
 import { ADD_TEXT_EVENT } from './focusAddTask.ts';
 import { loadQuickAddParser } from './quickAddParser.ts';
+import { quickAddWhen } from './quickAddWhen.ts';
 import { useSyncState } from '../sync/syncContext.ts';
 import { countUse } from '../telemetry/usage.ts';
-
-const asValue = (moment: ParsedMoment) =>
-  moment.time ? `${moment.date}T${moment.time}` : moment.date;
 
 /** What a chip says and shows for one recognised piece of the text. */
 function chipFor(
@@ -58,15 +55,15 @@ function chipFor(
     case 'date': {
       const { start, end } = parsed.schedule!;
       return {
-        label: end
-          ? formatSpan(asValue(start), asValue(end), today)
-          : formatWhen(asValue(start), today),
+        label: quickAddWhen(start, end, parsed.yearSaid.date, today),
         icon: <CalendarIcon />,
       };
     }
     case 'due':
       return {
-        label: t('quickAdd.due', { date: formatWhen(asValue(parsed.due!), today) }),
+        label: t('quickAdd.due', {
+          date: quickAddWhen(parsed.due!, null, parsed.yearSaid.due, today),
+        }),
         icon: <DueIcon />,
       };
     case 'priority':
@@ -441,11 +438,7 @@ export function AddTaskInput({
                 size="small"
                 variant="outlined"
                 color="primary"
-                label={
-                  picked.end
-                    ? formatSpan(asValue(picked), asValue(picked.end), today)
-                    : formatWhen(asValue(picked), today)
-                }
+                label={quickAddWhen(picked, picked.end ?? null, false, today)}
                 icon={<CalendarIcon />}
                 onDelete={() => setPicked(null)}
                 deleteIcon={<CloseIcon aria-label={t('date.clear')} />}

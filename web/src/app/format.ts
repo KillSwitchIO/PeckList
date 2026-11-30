@@ -10,15 +10,45 @@ function toDate(date: string): Date {
 }
 
 /**
- * "Today", "Tomorrow", "Yesterday", "Thu, Oct 22" or "Oct 22, 2027" for other years; other days
- * in the user's own date format when they picked one (Settings > Dates).
+ * When a date shows its year. Left out: in another year only, in the automatic style (a date
+ * format the user typed shows what it says). `other`: in another year, whatever the format.
+ * `always`: always, as the full date rather than "Today" or "Tomorrow" (a year the text said, in
+ * quick add's chip: Ben, 2026-11-30).
  */
-export function formatDay(date: string, today: string, locale?: string): string {
+export type YearShown = 'other' | 'always';
+
+/** A user's date format with the year added when it has none ("ddd, D MMM" + 2026). */
+function withYear(date: string, pattern: string, locale?: string): string {
+  const text = formatDatePattern(date, pattern, locale);
+  return /YYYY|yyyy|YY|yy/.test(pattern.replace(/\[[^\]]*\]/g, ''))
+    ? text
+    : `${text} ${date.slice(0, 4)}`;
+}
+
+/**
+ * "Today", "Tomorrow", "Yesterday", "Thu, Oct 22" or "Oct 22, 2027" for other years; other days
+ * in the user's own date format when they picked one (Settings > Dates). `year` says when the year
+ * shows besides (YearShown).
+ */
+export function formatDay(date: string, today: string, locale?: string, year?: YearShown): string {
+  const sameYear = date.slice(0, 4) === today.slice(0, 4);
+  if (year === 'always') {
+    if (display.dateFormat) return withYear(date, display.dateFormat, locale);
+    return dateTimeFormat(locale, {
+      timeZone: 'UTC',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    }).format(toDate(date));
+  }
   if (date === today) return t('date.today');
   if (date === addDays(today, 1)) return t('date.tomorrow');
   if (date === addDays(today, -1)) return t('date.yesterday');
-  if (display.dateFormat) return formatDatePattern(date, display.dateFormat, locale);
-  const sameYear = date.slice(0, 4) === today.slice(0, 4);
+  if (display.dateFormat) {
+    return year === 'other' && !sameYear
+      ? withYear(date, display.dateFormat, locale)
+      : formatDatePattern(date, display.dateFormat, locale);
+  }
   return dateTimeFormat(locale, {
     timeZone: 'UTC',
     weekday: sameYear ? 'short' : undefined,
@@ -103,8 +133,13 @@ export function formatHour(hour: number, locale?: string): string {
 }
 
 /** A local date or date-time for display: "Today 9:00 AM", "Thu, Oct 22". */
-export function formatWhen(value: string, today: string, locale?: string): string {
-  const day = formatDay(datePart(value), today, locale);
+export function formatWhen(
+  value: string,
+  today: string,
+  locale?: string,
+  year?: YearShown,
+): string {
+  const day = formatDay(datePart(value), today, locale, year);
   const time = timePart(value);
   return time ? `${day} ${formatTime(time, locale)}` : day;
 }
@@ -113,13 +148,19 @@ export function formatWhen(value: string, today: string, locale?: string): strin
  * A time span for display: "Today 9:00 AM - 11:00 AM" on one day, "Today - Thu, Oct 22" all day
  * over several days, "Today 9:00 AM - Thu, Oct 22 5:00 PM" otherwise.
  */
-export function formatSpan(start: string, end: string, today: string, locale?: string): string {
-  const startText = formatWhen(start, today, locale);
+export function formatSpan(
+  start: string,
+  end: string,
+  today: string,
+  locale?: string,
+  year?: YearShown,
+): string {
+  const startText = formatWhen(start, today, locale, year);
   const endTime = timePart(end);
   if (datePart(start) === datePart(end)) {
     return endTime ? `${startText} - ${formatTime(endTime, locale)}` : startText;
   }
-  return `${startText} - ${formatWhen(end, today, locale)}`;
+  return `${startText} - ${formatWhen(end, today, locale, year)}`;
 }
 
 /** A size for display: "512 B", "12 KB", "3.4 MB". */

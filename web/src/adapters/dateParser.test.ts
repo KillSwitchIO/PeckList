@@ -248,6 +248,16 @@ describe('chrono-node, four digits after "at" (Ben, 2026-11-30)', () => {
     expect(read(english, 'at 0900')[0]!.start).toEqual({ date: '2026-10-22', time: '09:00' });
   });
 
+  it('says a year only when the text writes one, in each language (chip, Dev 1)', () => {
+    const said = (parser: DateParser, text: string) => parser.find(text, REFERENCE)[0]?.yearSaid;
+    expect(said(german, 'morgen um 9.26')).toBe(false);
+    expect(said(spanish, 'mañana a las 9.26')).toBe(false);
+    expect(said(french, 'demain à 9.26')).toBe(false);
+    expect(said(german, 'morgen um 2026')).toBe(false);
+    expect(said(german, '9. Dezember 2026')).toBe(true);
+    expect(said(spanish, '9 de diciembre de 2026')).toBe(true);
+  });
+
   it('keeps the no-year rule: this year from today on, else next year', () => {
     // Wednesday, Dec 30 2026, 18:00.
     const late = new Date(2026, 11, 30, 18, 0);
