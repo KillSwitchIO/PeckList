@@ -64,15 +64,19 @@ interface Mending {
   dayPart?: string;
   /** "next week", which chrono does not read in this language: a week on, as English chrono reads it */
   nextWeek?: string;
+  /** The word before a time ("um 1700", "a las 1700"): four digits after it are a time (atTimes) */
+  at?: string;
 }
 
 const MENDING: Readonly<Record<string, Mending>> = {
   de: {
+    at: 'um',
     lead: 'vom|von',
     join: 'bis',
     dayPart: String.raw`fr[üu]h|morgens|vormittags?|mittags?|nachmittags?|abends?|nachts?|am\s+(?:morgen|vormittag|mittag|nachmittag|abend)`,
   },
   es: {
+    at: String.raw`a\s+las?`,
     dayAfterTomorrow: String.raw`pasado\s+ma[ñn]ana`,
     lead: 'el|del|de|a',
     join: String.raw`al|a|hasta(?:\s+el)?`,
@@ -85,6 +89,7 @@ const MENDING: Readonly<Record<string, Mending>> = {
     nextWeek: String.raw`(?:la\s+)?(?:pr[oó]xima|siguiente)\s+semana|la\s+semana\s+(?:que\s+viene|pr[oó]xima|siguiente)`,
   },
   fr: {
+    at: 'à',
     dayAfterTomorrow: String.raw`apr[eè]s[-\s]?demain`,
     lead: 'le|du',
     join: String.raw`au|jusqu'au`,
@@ -282,6 +287,141 @@ function together(own: Found[], other: Found[]): Found[] {
   return kept.sort((a, b) => a.index - b.index);
 }
 
+/** Four digits as a 24-hour time ("1700", "0930"), or null when they are not one ("2400", "1760"). */
+function clock(digits: string): { hour: number; minute: number } | null {
+  const hour = Number(digits.slice(0, 2));
+  const minute = Number(digits.slice(2));
+  return hour < 24 && minute < 60 ? { hour, minute } : null;
+}
+
+/**
+ * Gives a date (or a range) the year it would have had with none said, as `yearsBack` makes of
+ * chrono's own: this year while its day (a range's end) is still to come or today, else next year.
+ * A range's start takes its end's year, or the one before when the range crosses the new year.
+ */
+function sayNoYear(each: Found, reference: Date) {
+  const day = (component: ParsedComponents) =>
+    component.get('month')! * 100 + component.get('day')!;
+  const imply = (component: ParsedComponents, year: number) => {
+    const parts = component as ParsingComponents;
+    parts.delete('year');
+    parts.imply('year', year);
+  };
+  const today = (reference.getMonth() + 1) * 100 + reference.getDate();
+  const last = each.end ?? each.start;
+  const year = reference.getFullYear() + (day(last) >= today ? 0 : 1);
+  imply(last, year);
+  if (each.end) imply(each.start, day(each.start) <= day(each.end) ? year : year - 1);
+}
+
+/** Years before this one are never a task's: four digits after a day that make one are a time, or not the date's. */
+const OLDEST_YEAR = 2000;
+
+/**
+ * No year centuries back (Ben, 2026-11-30: "Dec 9th at 1700" should be this year, not 1700). chrono
+ * reads four digits beside a day as its year, so "Dec 9th 1700" and "1700 Dec 9" were in 1700, as
+ * was "Dec 9 - Dec 12 1700" (Dev 1's review). Either end of a date with such a year, said or implied,
+ * takes the no-year rule instead (sayNoYear). Digits at the front or back of a single day that make
+ * a time are its time; other such digits there are left out of the date, in the title. Digits
+ * elsewhere in it ("12/9/1700") stay in the date, as part of it. A month with no day ("Dec 1700")
+ * is not read.
+ */
+function noAncientYears(dates: Found[], reference: Date): Found[] {
+  return dates.filter((each) => {
+    const ancient = [each.start, each.end].flatMap((component) =>
+      component && component.get('year')! < OLDEST_YEAR ? [component.get('year')!] : [],
+    );
+    if (!ancient.length) return true;
+    if (!each.start.isCertain('day')) return false;
+    const back = /(\s*,\s*|\s+)(\d{4})$/.exec(each.text);
+    const front = /^(\d{4})\s+/.exec(each.text);
+    const digits = [back?.[2], front?.[1]].find((said) => ancient.includes(Number(said)));
+    if (digits) {
+      const time = each.end || timed(each) ? null : clock(digits);
+      if (time) {
+        (each.start as ParsingComponents).assign('hour', time.hour).assign('minute', time.minute);
+      } else if (digits === back?.[2]) {
+        // A comma before the digits goes with the date, so the title keeps just the digits.
+        each.text = each.text.slice(0, back.index + back[1]!.length).trimEnd();
+      } else {
+        each.index += front![0].length;
+        each.text = each.text.slice(front![0].length);
+      }
+    }
+    sayNoYear(each, reference);
+    return true;
+  });
+}
+
+/**
+ * Four digits after "at" (or the language's word) are a 24-hour time, never a year: "Dec 9th at
+ * 1700" is 9 December at 17:00, "tomorrow at 0930" is 09:30, and "at 1700" alone is today's (or, once
+ * past, tomorrow's) 17:00, as "at 5pm" would be. chrono leaves them out, or (German, French) reads
+ * them already. Digits that are not a time ("at 2400") stay words.
+ */
+function atTimes(text: string, dates: Found[], pattern: RegExp, reference: Date): Found[] {
+  let kept = dates;
+  for (const said of text.matchAll(pattern)) {
+    const time = clock(said[2]!);
+    if (!time) continue;
+    const start = said.index + said[1]!.length;
+    const end = said.index + said[0].length;
+    const overlaps = (each: Found) => each.index < end && start < each.index + each.text.length;
+    // "at 1700 Dec 9": chrono read "1700 Dec 9" (noAncientYears made the digits its time), so
+    // the date starts at these digits and takes the "at" in front of them too.
+    const digitsAt = end - said[2]!.length;
+    const behind = kept.find((each) => each.index === digitsAt && !each.end);
+    if (behind) {
+      // "at 2030 Dec 9": chrono took the digits as the year (2030, so noAncientYears kept it);
+      // they are the time, so the date has no year said (Dev 1's review).
+      if (behind.start.isCertain('year') && behind.start.get('year') === Number(said[2])) {
+        sayNoYear(behind, reference);
+      }
+      if (!timed(behind)) {
+        (behind.start as ParsingComponents).assign('hour', time.hour).assign('minute', time.minute);
+      }
+      behind.text = text.slice(start, behind.index + behind.text.length);
+      behind.index = start;
+      continue;
+    }
+    if (kept.some(overlaps)) continue;
+    // The date just before, else just after ("at 1700 Dec 9th"), with nothing but spaces between,
+    // takes the time.
+    const untimed = (each: Found) => !each.end && !timed(each);
+    const before = kept.find(
+      (each) =>
+        untimed(each) &&
+        each.index + each.text.length <= start &&
+        !text.slice(each.index + each.text.length, start).trim(),
+    );
+    const after = before
+      ? undefined
+      : kept.find(
+          (each) => untimed(each) && each.index >= end && !text.slice(end, each.index).trim(),
+        );
+    const day = before ?? after;
+    if (day) {
+      (day.start as ParsingComponents).assign('hour', time.hour).assign('minute', time.minute);
+      day.text = before
+        ? text.slice(day.index, end)
+        : text.slice(start, day.index + day.text.length);
+      day.index = Math.min(day.index, start);
+      continue;
+    }
+    // On its own, as chrono reads the same time written with a colon.
+    const alone = english.casual.parse(`${two(time.hour)}:${two(time.minute)}`, reference, {
+      forwardDate: true,
+    })[0];
+    if (alone) {
+      kept = [
+        ...kept,
+        { index: start, text: text.slice(start, end), start: alone.start, end: undefined },
+      ];
+    }
+  }
+  return kept.sort((a, b) => a.index - b.index);
+}
+
 /**
  * The DateParser port on chrono-node, casual: "tomorrow", "next fri", "in 3 days". With a locale,
  * its own words as well ("morgen 15 Uhr", "mañana a las 3", "demain 15h"), English still read.
@@ -292,13 +432,19 @@ export function createChronoDateParser(locale?: ChronoLocale): DateParser {
   // A match ending in a range word that joined nothing is not a date, so its words stay in the
   // title: chrono-es takes "de 3 a" in "Clase de 3 a 5", and English "3 a" as 3 a.m. (Dev 1).
   const dangling = join ? new RegExp(String.raw`\s(?:${join})$`, 'i') : null;
+  // Four digits after "at" (atTimes): English's word always, as English is always read, and the
+  // language's own. matchAll works on a copy, so one pattern serves every reading.
+  const ownAt = locale ? MENDING[locale.language]?.at : undefined;
+  const words = ownAt ? `at|${ownAt}` : 'at';
+  const at = new RegExp(String.raw`(^|\s)(?:${words})\s+(\d{4})(?=$|[\s,.;!?])`, 'gi');
   return {
     find(text, reference) {
       const outside = (each: Found) => !inWord(text, each);
       const read = englishReader(text, reference).filter(outside);
-      const dates = (own ? together(own(text, reference).filter(outside), read) : read).filter(
+      const parsed = (own ? together(own(text, reference).filter(outside), read) : read).filter(
         (each) => !dangling?.test(each.text),
       );
+      const dates = atTimes(text, noAncientYears(parsed, reference), at, reference);
       return dates.map((each): DateMatch => {
         const back = yearsBack(each.start, each.end, reference);
         return {
