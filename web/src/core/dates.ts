@@ -102,9 +102,23 @@ export function wallClock(timeZone: string, now: Date): Date {
   return new Date(year, month - 1, day, hour, minute);
 }
 
-/** The device's own time zone. */
-export function deviceTimeZone(): string {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+/** How long the device's zone is kept before it is read again (it changes when the phone travels). */
+const DEVICE_ZONE_KEPT_MS = 1_000;
+let deviceZone: { zone: string; at: number } | null = null;
+
+/**
+ * The device's own time zone. Read from a new `Intl.DateTimeFormat`, which costs about a
+ * millisecond on a phone, and every row asks for it on each render (through `useToday`): with 60
+ * rows that was a third of the start (PL-149 round 2). So it is kept for a second, which every
+ * render of one start shares, and a zone the phone moves to shows within a second.
+ */
+export function deviceTimeZone(now = Date.now()): string {
+  if (deviceZone && now >= deviceZone.at && now - deviceZone.at < DEVICE_ZONE_KEPT_MS) {
+    return deviceZone.zone;
+  }
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  deviceZone = { zone, at: now };
+  return zone;
 }
 
 /** The time zone "today" and every wall-clock time are in: chosen, else the device's. */

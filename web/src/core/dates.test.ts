@@ -75,6 +75,35 @@ describe('shiftMonths', () => {
   });
 });
 
+describe('the device time zone', () => {
+  it('is read once for a burst of renders, and again a second later when the phone moved', () => {
+    const real = Intl.DateTimeFormat;
+    let zone = 'America/Chicago';
+    let reads = 0;
+    const fake = function (...args: ConstructorParameters<typeof Intl.DateTimeFormat>) {
+      const format = new real(...args);
+      if (args.length > 0) return format;
+      reads += 1;
+      return { resolvedOptions: () => ({ ...format.resolvedOptions(), timeZone: zone }) };
+    } as unknown as typeof Intl.DateTimeFormat;
+    Intl.DateTimeFormat = fake;
+    try {
+      const start = 1_900_000_000_000;
+      expect(deviceTimeZone(start)).toBe('America/Chicago');
+      for (let row = 0; row < 60; row++) deviceTimeZone(start + row);
+      expect(reads).toBe(1);
+      zone = 'Europe/Berlin';
+      expect(deviceTimeZone(start + 999)).toBe('America/Chicago');
+      expect(deviceTimeZone(start + 1_000)).toBe('Europe/Berlin');
+      // A clock set back is read afresh, not trusted.
+      zone = 'Asia/Tokyo';
+      expect(deviceTimeZone(start - 5_000)).toBe('Asia/Tokyo');
+    } finally {
+      Intl.DateTimeFormat = real;
+    }
+  });
+});
+
 describe('the chosen time zone', () => {
   it('stands in for the device zone, ignores unknown names, and goes back on null', () => {
     const device = deviceTimeZone();

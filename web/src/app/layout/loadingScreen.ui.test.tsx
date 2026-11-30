@@ -21,9 +21,11 @@ function pageOpenFor(ms: number) {
 const spinner = () => screen.queryByRole('progressbar');
 
 describe('the page waiting', () => {
-  it('shows only the background while the page is starting, and no spinner mark', () => {
+  it("shows only PeckList's bird while the page is starting, and no spinner mark", () => {
     const mark = pageOpenFor(100);
-    render(<LoadingScreen label="Loading" />);
+    const { container } = render(<LoadingScreen label="Loading" />);
+    // The page's own start-up screen, so taking over from it changes nothing (bootScreen.ts).
+    expect(container.querySelector('.pl-boot .pl-boot-mark svg')).not.toBeNull();
     expect(spinner()).not.toBeInTheDocument();
     act(() => vi.advanceTimersByTime(SPINNER_AFTER_MS - 101));
     expect(spinner()).not.toBeInTheDocument();
@@ -34,13 +36,14 @@ describe('the page waiting', () => {
     const mark = pageOpenFor(100);
     render(<LoadingScreen label="Loading" />);
     act(() => vi.advanceTimersByTime(SPINNER_AFTER_MS - 100));
-    expect(screen.getByRole('progressbar', { name: 'Loading' })).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: 'Loading' })).not.toHaveAttribute('data-now');
     expect(mark).toHaveBeenCalledWith(SPINNER_MARK);
   });
 
   it('shows the spinner at once for a wait later on (a page split off the first load)', () => {
     pageOpenFor(SPINNER_AFTER_MS + 5_000);
     render(<LoadingScreen label="Loading" />);
-    expect(screen.getByRole('progressbar', { name: 'Loading' })).toBeInTheDocument();
+    // There at once: not faded in a second from now, as the page's own ring is.
+    expect(screen.getByRole('progressbar', { name: 'Loading' })).toHaveAttribute('data-now');
   });
 });

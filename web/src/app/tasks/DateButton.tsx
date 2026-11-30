@@ -20,6 +20,7 @@ import { completionInstant } from './completion.ts';
 import { ProgressRing } from './ProgressRing.tsx';
 import { PropertySheet } from './PropertyRow.tsx';
 import { useRowDate } from './rowDate.ts';
+import { useOpenedOnce } from '../hooks/useOpenedOnce.ts';
 
 type Which = 'start' | 'due' | 'completed';
 
@@ -142,6 +143,7 @@ export function DateButton({
   const { text, shown, endText, color, completedDay, showsDue, due } = useRowDate(task, dueFirst);
   const { label } = useRowDateEditor(task, dueFirst);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const sheetUsed = useOpenedOnce(anchor !== null);
 
   if (compact && !shown && !(task.progress > 0 && task.status === 'open')) return null;
 
@@ -225,12 +227,14 @@ export function DateButton({
           />
         )}
       </ButtonBase>
-      <TaskDateSheet
-        task={task}
-        anchor={anchor}
-        onClose={() => setAnchor(null)}
-        dueFirst={dueFirst}
-      />
+      {sheetUsed && (
+        <TaskDateSheet
+          task={task}
+          anchor={anchor}
+          onClose={() => setAnchor(null)}
+          dueFirst={dueFirst}
+        />
+      )}
     </>
   );
 }

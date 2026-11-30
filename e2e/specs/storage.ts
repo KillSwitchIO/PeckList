@@ -18,21 +18,30 @@ export interface Document {
  *
  * `tasks`: that many tasks in place of the document's own, each a copy of its first one with its
  * own id and title ("Task 1" and on). They are made in the page: a big document sent through
- * WebDriver stalls Chrome's session.
+ * WebDriver stalls Chrome's session. `today`: that many of them start today, the rest undated.
  */
 export async function store(
   document: Document | null,
   form: 'records' | 'text' = 'records',
   tasks = 0,
+  today = 0,
 ) {
   await browser.execute(
-    async (document, form, tasks) => {
+    async (document, form, tasks, today) => {
       if (document && tasks > 0) {
         const [first] = document.entities.tasks!;
+        const now = new Date();
+        const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+          .map((part) => String(part).padStart(2, '0'))
+          .join('-');
+        const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
         document.entities.tasks = Array.from({ length: tasks }, (_, index) => ({
           ...first!,
           id: `01PERF${String(index).padStart(20, '0')}`,
           title: `Task ${index + 1}`,
+          ...(index < today
+            ? { schedule: { start: date, end: null, allDay: true, timeZone: zone } }
+            : { schedule: null }),
         }));
       }
       const done = <T>(request: IDBRequest<T>) =>
@@ -75,5 +84,6 @@ export async function store(
     document,
     form,
     tasks,
+    today,
   );
 }

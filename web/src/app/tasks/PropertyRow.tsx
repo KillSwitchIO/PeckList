@@ -93,6 +93,8 @@ export function PropertySheet({
       <BottomSheet
         open={anchor !== null}
         onClose={onClose}
+        // A row puts its sheet on the page as it first opens (useOpenedOnce): slide in all the same.
+        appear
         label={label}
         paperSx={{ alignItems: 'center' }}
       >

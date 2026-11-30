@@ -14,6 +14,7 @@ export function BottomSheet({
   label,
   paperSx,
   keepMounted = false,
+  appear = false,
   grabber = true,
   pull,
   children,
@@ -25,6 +26,12 @@ export function BottomSheet({
   label?: string;
   paperSx?: SxProps<Theme>;
   keepMounted?: boolean;
+  /**
+   * Slides in even when it mounts already open. MUI's drawer only slides in once it has been
+   * mounted closed: one that is put on the page as it opens (a row's date sheet, PL-149 round 2)
+   * would snap into place.
+   */
+  appear?: boolean;
   /** The small bar on top that shows it can be pulled down */
   grabber?: boolean;
   /** Comes up under the finger instead of sliding in (usePullUp). */
@@ -71,6 +78,7 @@ export function BottomSheet({
         }),
       }}
       slotProps={{
+        ...(appear ? { transition: { appear: true } } : {}),
         paper: {
           ...(label ? { role: 'dialog', 'aria-label': label } : {}),
           sx: [

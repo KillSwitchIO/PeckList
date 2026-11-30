@@ -38,6 +38,8 @@ import { DateButton, TaskDateSheet } from './DateButton.tsx';
 import { SwipeRow } from './SwipeRow.tsx';
 import { useRowDate } from './rowDate.ts';
 import { MoveToListDialog, TaskMenu, type TaskMenuAnchor } from './TaskMenu.tsx';
+import { useOpenedOnce } from '../hooks/useOpenedOnce.ts';
+import { useRowsMark } from './rowsMark.ts';
 import { isBlankDraft } from './drafts.ts';
 import { openedFromRow } from './detailFocus.ts';
 import { occurrenceOf } from '../../core/occurrences.ts';
@@ -207,6 +209,7 @@ function TaskRowContent({
   /** A touch hold does this instead of opening the menu (starting a selection) */
   onHold?: () => void;
 }) {
+  useRowsMark();
   const workspace = useWorkspace();
   const { selectedId, open } = useTaskSelection();
   // Picking many (the view menu's Select): the page's own picking, if it has one, comes first.
@@ -245,6 +248,8 @@ function TaskRowContent({
   const [menu, setMenu] = useState<TaskMenuAnchor | null>(null);
   // A left swipe's Date and Move.
   const [swipeDate, setSwipeDate] = useState<HTMLElement | null>(null);
+  const menuUsed = useOpenedOnce(menu !== null);
+  const swipeDateUsed = useOpenedOnce(swipeDate !== null);
   const [moving, setMoving] = useState(false);
   // A hold on the row starts picking where the page picks (Due dates); the menu is the checkbox's.
   const longPress = useLongPress(() => onHold?.());
@@ -654,15 +659,17 @@ function TaskRowContent({
               )}
             </>
           )}
-          <TaskMenu task={task} anchor={menu} onClose={closeMenu} showOpen />
+          {menuUsed && <TaskMenu task={task} anchor={menu} onClose={closeMenu} showOpen />}
         </Box>
       </SwipeRow>
-      <TaskDateSheet
-        task={task}
-        anchor={swipeDate}
-        onClose={() => setSwipeDate(null)}
-        dueFirst={dueFirst}
-      />
+      {swipeDateUsed && (
+        <TaskDateSheet
+          task={task}
+          anchor={swipeDate}
+          onClose={() => setSwipeDate(null)}
+          dueFirst={dueFirst}
+        />
+      )}
       {moving && <MoveToListDialog task={task} onClose={() => setMoving(false)} />}
     </TaskReadOnly>
   );
