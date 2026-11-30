@@ -15,13 +15,17 @@ list Home.
 
 | Write          | Sets                | Examples                                                                                             |
 | -------------- | ------------------- | ---------------------------------------------------------------------------------------------------- |
-| A date or time | The start           | `today`, `tomorrow 9am`, `fri`, `next monday`, `oct 30`, `in 3 days`, `fri 9-11am` (a span)          |
+| A date or time | The start           | `today`, `tomorrow 9am`, `fri`, `next monday`, `oct 30`, `dec 9 at 1700`, `in 3 days`, `fri 9-11am` (a span)          |
 | `due` + a date | The due date        | `due fri`, `due by friday`, `due on oct 30`                                                          |
 | `every` ...    | How it repeats      | `every day`, `every 3 days`, `every weekday`, `every other week`, `every mon and thu`, `every 2 weeks on tue`, `every month` |
 | `#tag`         | A tag (made if new) | `#errands`, `#home/garden`; `#garden` finds `home/garden` when it is the only one                    |
 | `!priority`    | Priority            | `!high` `!h` `!1`, `!medium` `!med` `!m` `!2`, `!low` `!l` `!3`, `!none` `!0`                        |
 | `^list`        | The list            | `^home`, `^groc` (the start of a name is enough)                                                     |
 | `@person`      | Assign it           | `@kim` (people you share with, by name or username)                                                  |
+
+Four digits after `at` are a 24-hour time: `dec 9 at 1700` is 9 December at 17:00, this year, or
+next year once that day has passed. Without `at`, four digits after a date are its year, so
+`dec 9 2027` is 9 December 2027.
 
 Without `^list`, the task goes to the list you are in (or the Mess Drawer from a view).
 

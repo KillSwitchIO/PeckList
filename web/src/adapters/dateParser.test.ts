@@ -217,3 +217,101 @@ describe('chrono-node, two readings of the same words', () => {
     expect(read(createChronoDateParser(), '12/11')[0]!.start.date).toBe('2026-12-11');
   });
 });
+
+describe('chrono-node, four digits after "at" (Ben, 2026-11-30)', () => {
+  const english = createChronoDateParser();
+  const on = (text: string, reference: Date, parser: DateParser = english) =>
+    parser.find(text, reference).map(({ index, length, start }) => ({
+      text: text.slice(index, index + length),
+      start,
+    }));
+
+  it('reads the time in each language, with the date before it, after it, or none', () => {
+    expect(read(english, 'Call at 1700 Dec 9th')).toEqual([
+      { text: 'at 1700 Dec 9th', start: { date: '2026-12-09', time: '17:00' }, end: null },
+    ]);
+    expect(read(german, 'Anruf um 1700')[0]!.start).toEqual({ date: '2026-10-21', time: '17:00' });
+    expect(read(spanish, 'Llamar a la 0100')[0]).toMatchObject({
+      text: 'a la 0100',
+      start: { date: '2026-10-22', time: '01:00' },
+    });
+    expect(read(french, 'Appel à 1700')[0]!.start).toEqual({ date: '2026-10-21', time: '17:00' });
+    // English is read in every language.
+    expect(read(german, 'Call Dec 9th at 1700')[0]).toMatchObject({
+      text: 'Dec 9th at 1700',
+      start: { date: '2026-12-09', time: '17:00' },
+    });
+  });
+
+  it('moves a time alone that has passed to tomorrow, as "at 9am" does', () => {
+    expect(read(english, 'at 0900')[0]!.start).toEqual(read(english, 'at 9am')[0]!.start);
+    expect(read(english, 'at 0900')[0]!.start).toEqual({ date: '2026-10-22', time: '09:00' });
+  });
+
+  it('keeps the no-year rule: this year from today on, else next year', () => {
+    // Wednesday, Dec 30 2026, 18:00.
+    const late = new Date(2026, 11, 30, 18, 0);
+    expect(on('Jan 5 at 0930', late)[0]!.start).toEqual({ date: '2027-01-05', time: '09:30' });
+    expect(on('Dec 9th 1700', late)[0]!.start).toEqual({ date: '2027-12-09', time: '17:00' });
+    // Today's own date stays today even with its hour gone, as "dec 30 at 9am" does.
+    expect(on('Dec 30 at 0900', late)[0]!.start).toEqual({ date: '2026-12-30', time: '09:00' });
+    expect(on('Dec 30 1700', late)[0]!.start).toEqual({ date: '2026-12-30', time: '17:00' });
+  });
+
+  it('leaves digits that are not a time as words', () => {
+    expect(read(english, 'Call Dec 9 at 2400')).toEqual([
+      { text: 'Dec 9', start: { date: '2026-12-09', time: null }, end: null },
+    ]);
+    expect(read(english, 'Call Dec 9 at 1760')[0]!.text).toBe('Dec 9');
+    expect(read(english, 'Call at 2400')).toEqual([]);
+  });
+
+  it('never gives a year centuries back', () => {
+    // Not a time either: the year is left out of the date, so it stays in the title.
+    expect(read(english, 'Call Dec 9 1965')).toEqual([
+      { text: 'Dec 9', start: { date: '2026-12-09', time: null }, end: null },
+    ]);
+    expect(read(english, 'Call Dec 9th, 1700')[0]!.start).toEqual({
+      date: '2026-12-09',
+      time: '17:00',
+    });
+    // Year first, as chrono reads "1700 Dec 9": the same, and "at" goes with the time.
+    expect(read(english, 'Call 1700 Dec 9')).toEqual([
+      { text: '1700 Dec 9', start: { date: '2026-12-09', time: '17:00' }, end: null },
+    ]);
+    expect(read(english, 'Call at 1700 Dec 9')).toEqual([
+      { text: 'at 1700 Dec 9', start: { date: '2026-12-09', time: '17:00' }, end: null },
+    ]);
+    // From 20:00 the digits are a year from 2000 on too ("2030 Dec 9"): after "at", only the time.
+    expect(read(english, 'Call at 2030 Dec 9')).toEqual([
+      { text: 'at 2030 Dec 9', start: { date: '2026-12-09', time: '20:30' }, end: null },
+    ]);
+    expect(read(english, 'at 2359 Oct 1')[0]!.start).toEqual({ date: '2027-10-01', time: '23:59' });
+    // A range, with the year said on its end (chrono implies it on the start): the no-year rule
+    // for the range as one, so one still reaching today stays this year (Dev 1's review).
+    expect(read(english, 'Call Dec 9 - Dec 12 1700')).toEqual([
+      {
+        text: 'Dec 9 - Dec 12',
+        start: { date: '2026-12-09', time: null },
+        end: { date: '2026-12-12', time: null },
+      },
+    ]);
+    expect(read(english, 'Oct 20 - Oct 22 1700')[0]!.end!.date).toBe('2026-10-22');
+    expect(read(english, 'Oct 10 - Oct 12 1700')[0]!.start.date).toBe('2027-10-10');
+    // Digits inside the date or beside a time already said stay in it, on this year.
+    expect(read(english, '12/9/1700')[0]).toMatchObject({
+      text: '12/9/1700',
+      start: { date: '2026-12-09', time: null },
+    });
+    expect(read(english, '1700-12-09')[0]!.start).toEqual({ date: '2026-12-09', time: null });
+    expect(read(english, 'Dec 9th 1700 at 5pm')[0]!.start).toEqual({
+      date: '2026-12-09',
+      time: '17:00',
+    });
+    // A month with no day is not read, so the digits are not made a time on an implied 1st.
+    expect(read(english, 'Call Dec 1700')).toEqual([]);
+    expect(read(english, 'Call Sept 1752')).toEqual([]);
+    // A year said from 2000 on is kept, past or not.
+    expect(read(english, 'Dec 9 2025')[0]!.start).toEqual({ date: '2025-12-09', time: null });
+  });
+});

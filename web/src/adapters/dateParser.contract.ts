@@ -73,6 +73,22 @@ export function describeDateParserContract(name: string, parser: DateParser) {
       expect([days.start.date, days.end?.date]).toEqual(['2026-10-28', '2026-10-30']);
     });
 
+    it('reads four digits after "at" as a time, never as a year', () => {
+      // Ben, 2026-11-30: "Dec 9th at 1700" is this year's 9 December at 17:00, not the year 1700.
+      expect(first('Dec 9th at 1700')).toMatchObject({
+        index: 0,
+        length: 15,
+        start: { date: '2026-12-09', time: '17:00' },
+      });
+      expect(first('tomorrow at 0930')!.start).toEqual({ date: '2026-10-22', time: '09:30' });
+      expect(first('at 1700')!.start).toEqual({ date: '2026-10-21', time: '17:00' });
+      // Without "at", four digits after a day are its year, as before.
+      expect(first('Dec 9 2027')!.start).toEqual({ date: '2027-12-09', time: null });
+      expect(first('Dec 9 2027 at 1700')!.start).toEqual({ date: '2027-12-09', time: '17:00' });
+      // But never a year centuries back.
+      expect(first('Dec 9th 1700')!.start).toEqual({ date: '2026-12-09', time: '17:00' });
+    });
+
     it('finds nothing in plain text', () => {
       expect(parser.find('buy milk and eggs', REFERENCE)).toEqual([]);
     });
