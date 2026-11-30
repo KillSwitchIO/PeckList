@@ -1078,6 +1078,12 @@ windows-test:
     - *not-affected
     - if: $CI_COMMIT_TAG
       when: never
+    # 0.16.0-rc.1 only (Ben, 2026-11-30): the group's hosted runner minutes ran out for November, so
+    # the hosted Windows runner refuses this job (ci_quota_exceeded). Nothing under *windows-files
+    # changed since 0.15.0. Remove this rule once 0.16.0-rc.1 is cut.
+    - if: '$CI_PIPELINE_SOURCE != "schedule" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_MESSAGE =~ /^chore\(release\): 0\.16\.0-rc\.1$/m'
+      interruptible: false
+      allow_failure: true
     - <<: *release-commit
       interruptible: false
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
