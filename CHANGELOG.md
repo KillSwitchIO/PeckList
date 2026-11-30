@@ -4,6 +4,27 @@ All notable changes to PeckList. Each release adds its section from [Conventiona
 with `pnpm release`; the version follows [Semantic Versioning](https://semver.org/). Before 1.0.0 a
 minor release may break things; every break is listed under **Breaking changes** with what to do.
 
+## [0.16.0-rc.1] - 2026-11-30
+
+### Added
+
+- **calendar:** Calendar sync engine, fake provider and contract kit (PL-134)
+- **calendar:** CalDAV calendar provider (PL-134)
+- **calendar:** Wire the CalDAV provider into the server (PL-134)
+- **calendar:** Connect Google Calendar with sync, push and revoke
+- **calendar:** Add Settings > Calendars and show calendar events
+
+### Fixed
+
+- A late tap at Undo no longer opens the Month day under it
+- Calendar sync logs the service's answer and which call failed
+- PL-134 calendar sync live-test fixes and the import window
+- Open a long Today faster, with a PeckList start-up screen
+
+### Documentation
+
+- Google Calendar needs your own client, and what unverified means
+
 ## [0.15.0] - 2026-11-25
 
 ### Added
