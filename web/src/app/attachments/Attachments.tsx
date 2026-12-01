@@ -45,7 +45,9 @@ function FileTile({
   onRemove: (() => void) | null;
 }) {
   const picture = isPicture(attachment.mime);
-  const url = useFileUrl(attachment.sha256, attachment.mime, picture, true);
+  const url = useFileUrl(attachment.sha256, attachment.mime, picture, true, attachment.size);
+  // A large picture only the server has shows as a file, not downloaded for its thumbnail.
+  const shown = picture && url !== null && url !== 'missing' && url !== 'skipped';
   const [menu, setMenu] = useState<{ top: number; left: number } | null>(null);
   const longPress = useLongPress((position) => setMenu(position));
   // A touch's own contextmenu after the long press would open the menu a second time (as TaskRow).
@@ -93,14 +95,14 @@ function FileTile({
           alignItems: 'center',
           justifyContent: 'center',
           gap: 0.5,
-          p: picture && url !== 'missing' ? 0 : 1,
+          p: shown || loading ? 0 : 1,
           bgcolor: 'action.hover',
         }}
       >
-        {loading ? null : picture && url && url !== 'missing' ? (
+        {loading ? null : shown ? (
           <Box
             component="img"
-            src={url}
+            src={url ?? undefined}
             alt=""
             decoding="async"
             draggable={false}

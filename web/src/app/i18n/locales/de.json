@@ -1327,6 +1327,7 @@
   "files.notHere": "Nicht verfügbar",
   "files.missing": "„{name}“ ist nicht auf diesem Gerät, und der Server kann sie dir nicht geben: Vielleicht ist sie noch nicht angekommen, oder sie kam mit einer exportierten Datei, die keine Dateiinhalte enthält.",
   "files.tooLarge": "Zu groß zum Anhängen (höchstens {max} MB): {names}.",
+  "files.pastedImage": "Eingefügtes Bild {when}",
   "undo.fileRemoved": "Datei entfernt",
   "undo.fileRenamed": "Datei umbenannt",
   "quickAdd.expand": "Im Aufgabenformular öffnen",

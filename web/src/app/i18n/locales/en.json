@@ -1327,6 +1327,7 @@
   "files.notHere": "Not available",
   "files.missing": "\"{name}\" is not on this device, and the server can't give it to you: it may not have arrived yet, or it came in an exported file, which holds no file contents.",
   "files.tooLarge": "Too large to attach (at most {max} MB): {names}.",
+  "files.pastedImage": "Pasted image {when}",
   "undo.fileRemoved": "File removed",
   "undo.fileRenamed": "File renamed",
   "quickAdd.expand": "Expand into the task form",

@@ -84,19 +84,27 @@ function rememberThumbnail(sha256: string, url: string) {
 }
 
 /**
+ * Pictures larger than this (bytes) get a thumbnail only from this device's own copy: one only the
+ * server has is not downloaded just to draw a 96 px tile (Manager, 2026-12-01). It opens as before.
+ */
+export const THUMBNAIL_DOWNLOAD_MAX = 5 * 1024 * 1024;
+
+/**
  * An object URL for a file while the component shows it (a picture's full size), or `missing`
  * when neither this device nor the server has it (yet). With `thumbnail`, a small copy instead,
- * made once and kept for the visit.
+ * made once and kept for the visit; `skipped` when the picture is over THUMBNAIL_DOWNLOAD_MAX
+ * (`size`) and only the server has it.
  */
 export function useFileUrl(
   sha256: string,
   type: string,
   wanted: boolean,
   thumbnail = false,
-): string | 'missing' | null {
+  size = 0,
+): string | 'missing' | 'skipped' | null {
   const blobs = useSyncState((state) => state.blobs);
   const files = useSyncState((state) => state.transport.files);
-  const [url, setUrl] = useState<string | 'missing' | null>(() =>
+  const [url, setUrl] = useState<string | 'missing' | 'skipped' | null>(() =>
     thumbnail ? (thumbnails.get(sha256) ?? null) : null,
   );
   useEffect(() => {
@@ -105,13 +113,21 @@ export function useFileUrl(
     if (thumbnail && thumbnails.has(sha256)) return;
     let live = true;
     let made: string | null = null;
-    void loadFile(sha256, blobs, files)
+    const skip = thumbnail && size > THUMBNAIL_DOWNLOAD_MAX;
+    const load: Promise<Blob | 'skipped' | null> = skip
+      ? blobs.get(sha256).then((here) => here ?? 'skipped')
+      : loadFile(sha256, blobs, files);
+    void load
       .then(async (blob) => {
-        if (!blob) return null;
+        if (!blob || blob === 'skipped') return blob;
         const typed = blob.type ? blob : new Blob([blob], { type });
         return thumbnail ? await thumbnailOf(typed) : typed;
       })
       .then((shown) => {
+        if (shown === 'skipped') {
+          if (live) setUrl('skipped');
+          return;
+        }
         if (!shown) {
           if (live) setUrl('missing');
           return;
@@ -129,6 +145,6 @@ export function useFileUrl(
       live = false;
       if (made) URL.revokeObjectURL(made);
     };
-  }, [sha256, type, wanted, thumbnail, blobs, files]);
+  }, [sha256, type, wanted, thumbnail, size, blobs, files]);
   return url;
 }

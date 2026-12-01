@@ -1327,6 +1327,7 @@
   "files.notHere": "No disponible",
   "files.missing": "«{name}» no está en este dispositivo y el servidor no puede dártelo: quizá aún no ha llegado, o llegó en un archivo exportado, que no incluye el contenido de los archivos.",
   "files.tooLarge": "Demasiado grande para adjuntar (máximo {max} MB): {names}.",
+  "files.pastedImage": "Imagen pegada {when}",
   "undo.fileRemoved": "Archivo quitado",
   "undo.fileRenamed": "Nombre del archivo cambiado",
   "quickAdd.expand": "Abrir en el formulario de tarea",
