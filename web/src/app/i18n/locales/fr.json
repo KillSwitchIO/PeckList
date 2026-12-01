@@ -1327,6 +1327,7 @@
   "files.notHere": "Indisponible",
   "files.missing": "« {name} » n’est pas sur cet appareil, et le serveur ne peut pas vous le donner : il n’est peut-être pas encore arrivé, ou il vient d’un fichier exporté, qui ne contient pas le contenu des fichiers.",
   "files.tooLarge": "Trop volumineux pour être joint ({max} Mo maximum) : {names}.",
+  "files.pastedImage": "Image collée {when}",
   "undo.fileRemoved": "Fichier retiré",
   "undo.fileRenamed": "Fichier renommé",
   "quickAdd.expand": "Ouvrir dans le formulaire de tâche",

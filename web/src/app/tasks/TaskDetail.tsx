@@ -5,6 +5,7 @@ import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
 import AttachFileRounded from '@mui/icons-material/AttachFileRounded';
 import { AttachmentList } from '../attachments/Attachments.tsx';
 import { useAttachFiles } from '../attachments/useAttachFiles.tsx';
+import { usePasteToAttach } from '../attachments/usePasteToAttach.ts';
 import TaskAltRounded from '@mui/icons-material/TaskAltRounded';
 import {
   Box,
@@ -209,6 +210,13 @@ export function TaskDetail({
   const me = useStoreState((state) => state.context().userId);
   const attach = useAttachFiles(task && isLive(task) ? task : undefined);
   const [dropping, setDropping] = useState(false);
+  // Files pasted on the details attach to the task, as a drop does.
+  const section = useRef<HTMLElement | null>(null);
+  usePasteToAttach(
+    section,
+    attach.add,
+    attach.allowed && task !== undefined && canEditTask(workspace, me, task),
+  );
   const [byKeyboard] = useState(() => keyboardOpen(taskId));
   // A copy just made by Duplicate: its title selected, so typing renames it (PL-139).
   const [asCopy] = useState(() => freshCopy(taskId));
@@ -277,6 +285,7 @@ export function TaskDetail({
   return (
     <TaskReadOnly value={readOnly}>
       <Box
+        ref={section}
         component="section"
         aria-label={t('task.details')}
         // Files dropped anywhere on the details attach to the task.
