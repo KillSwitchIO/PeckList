@@ -91,6 +91,22 @@ describe('paste attaches everywhere (2026-12-02)', () => {
       $("//*[@role='group'][starts-with(@aria-label, 'A file to attach: ')]"),
     ).toBeDisplayed();
     expect(await rowHeight()).toBe(before);
+    // The tile's x takes a thumb (QA: it was 14 px): points around it, past the drawn button,
+    // still reach it, and none reaches past the tile's right edge into the next button.
+    const reach = await browser.execute(() => {
+      const button = document.querySelector<HTMLElement>('button[aria-label^="Remove the file"]')!;
+      const box = button.getBoundingClientRect();
+      const hits = (x: number, y: number) =>
+        document.elementFromPoint(x, y)?.closest('button') === button;
+      const middle = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+      return {
+        drawn: [Math.round(box.width), Math.round(box.height)],
+        left: hits(box.left - 10, middle.y),
+        below: hits(middle.x, box.bottom + 8),
+        right: hits(box.right + 2, middle.y),
+      };
+    });
+    expect(reach).toMatchObject({ left: true, below: true, right: false });
     await $(addBar).setValue('Fix the gate');
     await browser.keys('Enter');
     await expect($("//*[@role='group'][contains(@aria-label, 'to attach')]")).not.toBeExisting();
