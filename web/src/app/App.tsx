@@ -3,6 +3,7 @@ import { BrowserRouter } from 'react-router';
 import { BackgroundCheckPrompt } from './native/BackgroundCheck.tsx';
 import { NativeFirstRun } from './native/FirstRun.tsx';
 import { NotificationOpen } from './native/NotificationOpen.tsx';
+import { KeyboardFiles } from './native/KeyboardFiles.tsx';
 import { ListShortcuts } from './native/listShortcuts.ts';
 import { PhoneChannelSync } from './native/phoneChannels.ts';
 import { NativeLanguage } from './native/nativeLanguage.ts';
@@ -60,6 +61,7 @@ export function App() {
           <NativeFirstRun />
           <NativeCrashOffer />
           <NotificationOpen />
+          <KeyboardFiles />
           <PhoneChannelSync />
           <ListShortcuts />
           <WidgetFeed />

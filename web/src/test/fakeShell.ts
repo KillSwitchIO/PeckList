@@ -95,6 +95,14 @@ export class FakeShell implements NativeShell {
   clearCarried() {
     return Promise.resolve();
   }
+  /** What a test's keyboard inserts: sends it to the web app's listener, as the shell does. */
+  keyboardInserts: (file: File) => void = () => undefined;
+  onKeyboardFile(listener: (file: File) => void) {
+    this.keyboardInserts = listener;
+    return () => {
+      if (this.keyboardInserts === listener) this.keyboardInserts = () => undefined;
+    };
+  }
   held(): Promise<HeldPress[]> {
     return Promise.resolve([]);
   }

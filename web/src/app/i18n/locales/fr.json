@@ -48,6 +48,8 @@
   "quickAdd.due": "Échéance {date}",
   "quickAdd.recognised": "Reconnu dans la tâche",
   "quickAdd.keepAsText": "Garder « {text} » comme texte",
+  "quickAdd.pendingFiles": "{count, plural, one {Un fichier à joindre : {names}} other {# fichiers à joindre : {names}}}",
+  "quickAdd.dropFiles": "{count, plural, one {Retirer le fichier} other {Retirer les fichiers}}",
   "shortcut.title": "Raccourcis clavier",
   "shortcut.general": "Général",
   "shortcut.go": "Aller à",

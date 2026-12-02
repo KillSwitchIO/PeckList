@@ -194,18 +194,22 @@ their start; the due date is the deadline.
   and map addresses ever open.
 - **Assigned**: a task you add to a shared list starts assigned to you.
 - **Files**: the paperclip at the top of a task's details attaches files, or drop them on the
-  details, or paste them there: a screenshot or a copied picture is named "Pasted image" and
-  the time. Where your device has a camera, **Take a photo** (the camera beside the paperclip,
-  or in the paperclip's menu on a phone) attaches a photo as "Photo" and the time: the phone's own camera in the Android app, a preview with
-  **Take photo**, **Retake** and **Attach** in a browser. Photos carry no location (see
-  [Privacy](privacy.md#the-camera)). In the title, notes or a comment, copied text pastes as text. Pictures show as
-  thumbnails and open large (a picture over 5 MB that is not on this device yet shows as a file
-  until it is opened, and so does an AVIF, one over 50 megapixels, or one whose size can't be
-  read from the file); other files download. Everyone who sees the task sees its files; whoever
-  added one, or the list's owner, removes it. Whoever added a file renames it from its menu
-  (right-click it, or press and hold on a phone); the name before the extension is selected, so
-  the extension stays unless you change it. Files sync through the
-  server (up to `ATTACHMENT_MAX_MB`, 25 MB by default); a larger one is refused before it is added.
+  details, or paste them there or in the full notes editor: a screenshot or a copied picture is
+  named "Pasted image" and the time. In the Android app, a picture from the keyboard (its
+  clipboard, a sticker or a GIF) attaches the same way. Pasted in the add bar, a file waits and
+  goes on the task you add (see [Quick add](quick-add-and-shortcuts.md#quick-add)). Where your
+  device has a camera, **Take a photo** (the camera beside the paperclip, or in the paperclip's
+  menu on a phone) attaches a photo as "Photo" and the time: the phone's own camera in the Android
+  app, a preview with **Take photo**, **Retake** and **Attach** in a browser. Photos carry no
+  location (see [Privacy](privacy.md#the-camera)). In the title, notes or a comment, copied text
+  pastes as text. Pictures show as thumbnails and open large (a picture over 5 MB that is not on
+  this device yet shows as a file until it is opened, and so does an AVIF, one over 50
+  megapixels, or one whose size can't be read from the file); other files download. Everyone who
+  sees the task sees its files; whoever added one, or the list's owner, removes it. Whoever added
+  a file renames it from its menu (right-click it, or press and hold on a phone); the name before
+  the extension is selected, so the extension stays unless you change it. Files sync through the
+  server (up to `ATTACHMENT_MAX_MB`, 25 MB by default); a larger one is refused before it is
+  added.
 - **Complete**: the circle on the left, or <kbd>Space</kbd>. **Won't do** is in the task's menu.
 - **Move**: drag it up or down (on a phone, hold it a moment first); the task rides along under
   your finger, and near the top or bottom of the screen the page scrolls on. In a list's own order a

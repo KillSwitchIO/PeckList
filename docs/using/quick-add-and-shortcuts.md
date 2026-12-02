@@ -31,6 +31,12 @@ shows 9 December at 20:26.
 
 Without `^list`, the task goes to the list you are in (or the Mess Drawer from a view).
 
+Paste a picture or a file into the box (a screenshot, a copied picture, a picture from the phone's
+keyboard in the Android app) and it waits beside the words, a small picture or file icon with a
+count when there are more. The task you add next takes it, as a file attached; until then it
+stays, even through an Enter with nothing typed. Its cross, or <kbd>Esc</kbd> with the box empty,
+lets it go. Copied text pastes as text.
+
 ### In your language
 
 When PeckList speaks Deutsch, Español or Français (Settings > Language), quick add reads that

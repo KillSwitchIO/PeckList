@@ -260,6 +260,12 @@ export interface NativeShell {
    * re-encoded from one (they may carry where they were taken).
    */
   discardCaptures?(): Promise<void>;
+  /**
+   * A picture the phone's keyboard inserted (its clipboard, a sticker, a GIF) into a field of the
+   * app, read once by the shell (Ben, 2026-12-02); the web app pastes it where the field is. An
+   * older shell never sends one (the keyboard says the field takes no pictures).
+   */
+  onKeyboardFile?(listener: (file: File) => void): () => void;
   /** Api 15: the language picked in Settings for the phone's own text too (notifications, widgets); null: the phone's. */
   setLanguage?(language: string | null): Promise<void>;
   /**

@@ -20,6 +20,7 @@ import { LoadBoundary } from '../layout/LoadBoundary.tsx';
 import { preloadEditor } from './preloadEditor.ts';
 import { intlLocale } from '../../core/intl.ts';
 import { visuallyHidden } from '../layout/visuallyHidden.ts';
+import { takePastedFiles } from '../attachments/usePasteToAttach.ts';
 
 // The editor library loads on first use, keeping it out of the app's first load; the app fetches
 // it ahead once idle (preloadEditor), so opening a task does not wait for it. One that could not
@@ -71,9 +72,17 @@ function LoadFailed({ value, placeholder }: { value: string; placeholder: string
  * they are, with no edit mode, and a small button in the bottom right that opens the full editor
  * with its formatting toolbar (spec: PL-016). With `maxLength`, notes saved longer than that (and
  * so cut by the store) say so quietly at the editor's edge, and the editor shows what was kept.
+ * With `onPasteFiles`, files pasted in the full editor attach (Ben, 2026-12-02: the details
+ * panel's paste stops at its edge, and this dialog lies outside it).
  */
-export function NotesEditor(props: RichTextEditorProps & { title?: string; maxLength?: number }) {
-  const { title, maxLength, ...rest } = props;
+export function NotesEditor(
+  props: RichTextEditorProps & {
+    title?: string;
+    maxLength?: number;
+    onPasteFiles?: (files: File[]) => unknown;
+  },
+) {
+  const { title, maxLength, onPasteFiles, ...rest } = props;
   const theme = useTheme();
   const phone = useMediaQuery(theme.breakpoints.down('sm'));
   const [full, setFull] = useState(false);
@@ -146,7 +155,17 @@ export function NotesEditor(props: RichTextEditorProps & { title?: string; maxLe
         </Tooltip>
       )}
       {full && (
-        <Dialog open onClose={() => setFull(false)} fullScreen={phone} fullWidth maxWidth="md">
+        <Dialog
+          open
+          onClose={() => setFull(false)}
+          fullScreen={phone}
+          fullWidth
+          maxWidth="md"
+          // Before the editor's own handling, as on the details: a text paste goes on as before.
+          onPasteCapture={
+            onPasteFiles ? (event) => void takePastedFiles(event, onPasteFiles) : undefined
+          }
+        >
           <DialogTitle sx={{ pb: 1 }}>{title || t('editor.fullTitle')}</DialogTitle>
           <DialogContent>
             <LoadBoundary

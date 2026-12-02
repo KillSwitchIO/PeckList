@@ -48,6 +48,8 @@
   "quickAdd.due": "Vence {date}",
   "quickAdd.recognised": "Reconocido en la tarea",
   "quickAdd.keepAsText": "Dejar «{text}» como texto",
+  "quickAdd.pendingFiles": "{count, plural, one {Un archivo para adjuntar: {names}} other {# archivos para adjuntar: {names}}}",
+  "quickAdd.dropFiles": "{count, plural, one {Quitar el archivo} other {Quitar los archivos}}",
   "shortcut.title": "Atajos de teclado",
   "shortcut.general": "General",
   "shortcut.go": "Ir a",
