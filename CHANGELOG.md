@@ -4,6 +4,32 @@ All notable changes to PeckList. Each release adds its section from [Conventiona
 with `pnpm release`; the version follows [Semantic Versioning](https://semver.org/). Before 1.0.0 a
 minor release may break things; every break is listed under **Breaking changes** with what to do.
 
+## [0.16.0] - 2026-12-02
+
+### Added
+
+- **calendar:** Calendar sync engine, fake provider and contract kit (PL-134)
+- **calendar:** CalDAV calendar provider (PL-134)
+- **calendar:** Wire the CalDAV provider into the server (PL-134)
+- **calendar:** Connect Google Calendar with sync, push and revoke
+- **calendar:** Add Settings > Calendars and show calendar events
+- Quick add's date chip shows the year it read
+- Paste files and screenshots onto a task to attach them
+- Take a photo with the camera and attach it to the task
+
+### Fixed
+
+- A late tap at Undo no longer opens the Month day under it
+- Calendar sync logs the service's answer and which call failed
+- PL-134 calendar sync live-test fixes and the import window
+- Open a long Today faster, with a PeckList start-up screen
+- Quick add reads "at 1700" as a time, never as a year
+- Read a picture's size before decoding it for a thumbnail
+
+### Documentation
+
+- Google Calendar needs your own client, and what unverified means
+
 ## [0.16.0-rc.4] - 2026-12-02
 
 ### Added
