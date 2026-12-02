@@ -27,7 +27,7 @@ import { t } from '../i18n/i18n.ts';
 import { NameDialog } from '../lists/ListDialog.tsx';
 import { useApply, useStoreState, useWorkspace } from '../store/hooks.ts';
 import { useSyncState } from '../sync/syncContext.ts';
-import { loadFile, useFileUrl } from './fileStore.ts';
+import { loadFile, opensAsFile, useFileUrl } from './fileStore.ts';
 
 /**
  * A file's tile: a picture's thumbnail, or an icon with the name and size. Its menu (right-click,
@@ -171,22 +171,26 @@ function FileTile({
 
 /**
  * A picture, large, over everything. One neither this device nor the server can give closes again
- * and says so, as other files do (QA: it opened as an empty dark dialog).
+ * and says so, as other files do (QA: it opened as an empty dark dialog). One whose header says it
+ * is too large to decode closes again and opens as a file (Security H1 follow-up).
  */
 function PictureView({
   attachment,
   onClose,
   onMissing,
+  onTooLarge,
 }: {
   attachment: Attachment;
   onClose: () => void;
   onMissing: () => void;
+  onTooLarge: () => void;
 }) {
   const url = useFileUrl(attachment.sha256, attachment.mime, true);
   useEffect(() => {
     if (url === 'missing') onMissing();
-  }, [url, onMissing]);
-  if (url === 'missing') return null;
+    if (url === 'tooLarge') onTooLarge();
+  }, [url, onMissing, onTooLarge]);
+  if (url === 'missing' || url === 'tooLarge') return null;
   return (
     <Dialog open onClose={onClose} maxWidth="lg" aria-label={attachment.name}>
       {url ? (
@@ -207,7 +211,10 @@ function PictureView({
   );
 }
 
-/** The task's files (spec: PL-051): pictures open large, other files download. */
+/**
+ * The task's files (spec: PL-051): pictures open large, other files download, and so do pictures
+ * too large to decode here (Security H1 follow-up), so a tap never decodes one at full size.
+ */
 export function AttachmentList({
   task,
   problem,
@@ -228,11 +235,7 @@ export function AttachmentList({
   const list = attachmentsOf(workspace, task.id);
   if (list.length === 0 && !problem) return null;
 
-  const open = async (attachment: Attachment) => {
-    if (isPicture(attachment.mime)) {
-      setViewing(attachment);
-      return;
-    }
+  const download = async (attachment: Attachment) => {
     const blob = await loadFile(attachment.sha256, blobs, files);
     if (!blob) {
       setMissing(attachment.name);
@@ -244,6 +247,11 @@ export function AttachmentList({
     link.download = attachment.name;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  };
+  // Its tile already read the header in most cases; the viewer reads it again for the rest.
+  const open = (attachment: Attachment) => {
+    if (isPicture(attachment.mime) && !opensAsFile(attachment.sha256)) setViewing(attachment);
+    else void download(attachment);
   };
 
   return (
@@ -269,7 +277,7 @@ export function AttachmentList({
             <FileTile
               key={attachment.id}
               attachment={attachment}
-              onOpen={() => void open(attachment)}
+              onOpen={() => open(attachment)}
               onRename={may.rename ? () => setRenaming(attachment) : null}
               onRemove={
                 may.remove
@@ -291,6 +299,10 @@ export function AttachmentList({
           onMissing={() => {
             setViewing(null);
             setMissing(viewing.name);
+          }}
+          onTooLarge={() => {
+            setViewing(null);
+            void download(viewing);
           }}
         />
       )}

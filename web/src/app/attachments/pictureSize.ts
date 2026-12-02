@@ -8,9 +8,9 @@ export interface PictureSize {
   width: number;
   height: number;
   /**
-   * Whether it shows turned a quarter (JPEG's EXIF orientation 5 to 8), so width and height swap
-   * on screen. `null`: it may be turned and this can't tell how (a PNG or WebP carrying EXIF,
-   * whose orientation browsers don't agree on).
+   * Whether it shows turned a quarter (EXIF orientation 5 to 8, in a JPEG or a PNG), so width and
+   * height swap on screen, read as Chrome and Firefox read it. `null`: a PNG whose image data lies
+   * past the bytes read, so an eXIf chunk that turns it could still come.
    */
   turned: boolean | null;
 }
@@ -56,24 +56,28 @@ export function tiffOrientation(bytes: Uint8Array, start: number, end: number): 
   return 1;
 }
 
+/**
+ * A PNG's size, turned as Chrome and Firefox show it: by the first eXIf chunk before the image
+ * data, and nothing else (both checked, 2026-12-02: one after IDAT, a second one, one that doesn't
+ * read, one starting "Exif\0\0" or an orientation past 8 all leave it upright).
+ */
 function png(bytes: Uint8Array): PictureSize | null {
   if (!ascii(bytes, 12, 'IHDR') || bytes.length < 24) return null;
   const width = u32be(bytes, 16);
   const height = u32be(bytes, 20);
-  // An eXIf chunk before the image data may turn it, and browsers differ on whether it does.
-  let turned: boolean | null = false;
   for (let at = 8; at + 8 <= bytes.length;) {
     const length = u32be(bytes, at);
-    if (ascii(bytes, at + 4, 'IDAT')) break;
+    if (ascii(bytes, at + 4, 'IDAT')) return sized(width, height, false);
     if (ascii(bytes, at + 4, 'eXIf')) {
-      turned = null;
-      break;
+      // Cut short by the read: its turn can't be told.
+      if (at + 8 + length > bytes.length) return sized(width, height, null);
+      const orientation = tiffOrientation(bytes, at + 8, at + 8 + length);
+      return sized(width, height, orientation !== null && orientation >= 5 && orientation <= 8);
     }
     at += 12 + length;
-    // The image data lies past the bytes read: an eXIf could still be there.
-    if (at + 8 > bytes.length) turned = null;
   }
-  return sized(width, height, turned);
+  // The image data lies past the bytes read: an eXIf could still come before it.
+  return sized(width, height, null);
 }
 
 /**
@@ -107,9 +111,13 @@ function gif(bytes: Uint8Array): PictureSize | null {
   return null;
 }
 
-/** A JPEG's frame size (SOF), turned by its EXIF orientation when that comes first, as it does. */
+/**
+ * A JPEG's frame size (SOF), turned by its EXIF orientation when that comes first, as it does. As
+ * Chrome and Firefox show it (both checked, 2026-12-02): the first EXIF segment decides, and one
+ * that doesn't read leaves it upright, even with a later one that does.
+ */
 function jpeg(bytes: Uint8Array): PictureSize | null {
-  let orientation: number | null = 1;
+  let orientation: number | undefined;
   for (let at = 2; at + 4 <= bytes.length;) {
     if (bytes[at] !== 0xff) return null;
     const marker = bytes[at + 1]!;
@@ -129,11 +137,11 @@ function jpeg(bytes: Uint8Array): PictureSize | null {
     if (frame) {
       if (at + 9 > bytes.length) return null;
       // A height of 0 is given later (DNL): unknown here.
-      const turned = orientation === null ? null : orientation >= 5 && orientation <= 8;
+      const turned = orientation !== undefined && orientation >= 5 && orientation <= 8;
       return sized(u16be(bytes, at + 7), u16be(bytes, at + 5), turned);
     }
-    if (marker === 0xe1 && ascii(bytes, at + 4, 'Exif\0\0')) {
-      orientation = tiffOrientation(bytes, at + 10, at + 2 + length);
+    if (marker === 0xe1 && orientation === undefined && ascii(bytes, at + 4, 'Exif\0\0')) {
+      orientation = tiffOrientation(bytes, at + 10, at + 2 + length) ?? 1;
     }
     at += 2 + length;
   }
@@ -154,9 +162,8 @@ function webp(bytes: Uint8Array): PictureSize | null {
   }
   if (ascii(bytes, 12, 'VP8X')) {
     if (bytes.length < 30) return null;
-    // Its EXIF flag: it may be turned, and browsers differ on whether they turn it.
-    const exif = (bytes[20]! & 0x08) !== 0;
-    return sized(u24le(bytes, 24) + 1, u24le(bytes, 27) + 1, exif ? null : false);
+    // Chrome and Firefox show a WebP as stored, its EXIF orientation unused (checked 2026-12-02).
+    return sized(u24le(bytes, 24) + 1, u24le(bytes, 27) + 1, false);
   }
   return null;
 }

@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { avifBytes, jpegBytes, pngBytes, webpBytes } from '../../test/pictureBytes.ts';
-import { forgetThumbnails, keepThumbnail, thumbnailOf } from './fileStore.ts';
+import {
+  decodableSize,
+  forgetThumbnails,
+  hideThumbnail,
+  keepThumbnail,
+  showThumbnail,
+  thumbnailOf,
+} from './fileStore.ts';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -60,14 +67,27 @@ describe('picture thumbnails', () => {
     expect(calls[0]!.options).toMatchObject({ resizeWidth: 192, resizeHeight: 256 });
   });
 
-  it('decode whole, then shrink, a picture whose turn the header cannot settle', async () => {
-    const { calls } = decoder({ width: 600, height: 800 });
-    const turned = picture(pngBytes(800, 600, true), 'image/png');
-    expect(await thumbnailOf(turned)).not.toBeNull();
+  it('decode a PNG or WebP with EXIF downscaled too, never whole (H1 follow-up)', async () => {
+    const { calls } = decoder();
+    // A PNG turned by its eXIf: asked for its size as shown, in the one decode.
+    await thumbnailOf(picture(pngBytes(800, 600, { orientation: 6 }), 'image/png'));
+    // A WebP with EXIF shows as stored.
+    await thumbnailOf(picture(webpBytes(800, 600, 'VP8X', true), 'image/webp'));
     expect(calls.map((call) => call.options)).toEqual([
-      undefined,
       { resizeWidth: 192, resizeHeight: 256, resizeQuality: 'medium' },
+      { resizeWidth: 256, resizeHeight: 192, resizeQuality: 'medium' },
     ]);
+  });
+
+  it("give none, decoding nothing, when a PNG's turn lies past the bytes read", async () => {
+    const { createImageBitmap } = decoder();
+    // 1 MB of other chunks before the image data: an eXIf could still come.
+    const late = new Blob(
+      [pngBytes(800, 600).slice(0, 33), new Uint8Array([0, 0x10, 0, 0, 116, 69, 88, 116])],
+      { type: 'image/png' },
+    );
+    expect(await thumbnailOf(late)).toBeNull();
+    expect(createImageBitmap).not.toHaveBeenCalled();
   });
 
   it('never enlarge a small picture', async () => {
@@ -131,5 +151,64 @@ describe('thumbnails kept for the visit (Security N1)', () => {
     expect(revoked).toEqual(['blob:second']);
     expect(keepThumbnail('a1', 'blob:first')).toBe('blob:first');
     expect(revoked).toEqual(['blob:second']);
+  });
+
+  /** Keeps thumbnails f0 ... f(n-1), each shown by a tile when `shown`. */
+  const fill = (count: number, shown: boolean) => {
+    for (let index = 0; index < count; index += 1) {
+      keepThumbnail(`f${index}`, `blob:f${index}`);
+      if (shown) expect(showThumbnail(`f${index}`, `blob:f${index}`)).toBe(true);
+    }
+  };
+
+  it('let the oldest go past 300, never one a tile still shows (H1 follow-up)', () => {
+    fill(300, false);
+    expect(showThumbnail('f0', 'blob:f0')).toBe(true);
+    keepThumbnail('f300', 'blob:f300');
+    // f0 is on screen: the oldest no tile shows goes instead.
+    expect(revoked).toEqual(['blob:f1']);
+    expect(showThumbnail('f0', 'blob:f0')).toBe(true);
+  });
+
+  it('let one go once no tile shows it, when the cache is over', () => {
+    fill(300, true);
+    // Every one is on screen, and so is the new one: the cache grows rather than revoke them.
+    keepThumbnail('f300', 'blob:f300');
+    expect(showThumbnail('f300', 'blob:f300')).toBe(true);
+    expect(revoked).toEqual([]);
+    // Two tiles show f0; it goes when the second lets it go, not before.
+    expect(showThumbnail('f0', 'blob:f0')).toBe(true);
+    hideThumbnail('f0', 'blob:f0');
+    expect(revoked).toEqual([]);
+    hideThumbnail('f0', 'blob:f0');
+    expect(revoked).toEqual(['blob:f0']);
+    // Back at 300: hiding another keeps it.
+    hideThumbnail('f1', 'blob:f1');
+    expect(revoked).toEqual(['blob:f0']);
+  });
+
+  it('never let go of the one just kept, and say so when a tile is too late for one', () => {
+    fill(300, true);
+    keepThumbnail('f300', 'blob:f300');
+    expect(revoked).toEqual([]);
+    // Another arrives before f300's tile shows it: f300 is the one no tile shows, and goes.
+    keepThumbnail('f301', 'blob:f301');
+    expect(revoked).toEqual(['blob:f300']);
+    // Its tile is told, and makes it again.
+    expect(showThumbnail('f300', 'blob:f300')).toBe(false);
+    expect(showThumbnail('f301', 'blob:f301')).toBe(true);
+  });
+});
+
+describe('the one size check for thumbnail and viewer (H1 follow-up)', () => {
+  it('gives the size within the cap, else nothing', async () => {
+    expect(await decodableSize(picture(jpegBytes(4000, 3000), 'image/jpeg'))).toEqual({
+      width: 4000,
+      height: 3000,
+      turned: false,
+    });
+    expect(await decodableSize(picture(pngBytes(30000, 30000), 'image/png'))).toBeNull();
+    expect(await decodableSize(picture(avifBytes([[100, 100]]), 'image/avif'))).toBeNull();
+    expect(await decodableSize(new Blob(['hinge'], { type: 'image/png' }))).toBeNull();
   });
 });

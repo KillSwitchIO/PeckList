@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { sha256Hex } from '../../core/sha256.ts';
 import type { BlobStore } from '../../ports/blobs.ts';
 import type { FileApi } from '../../ports/sync.ts';
 import { useSyncState } from '../sync/syncContext.ts';
-import { pictureSize } from './pictureSize.ts';
+import { pictureSize, type PictureSize } from './pictureSize.ts';
 
 /**
  * The SHA-256 of a file's bytes: the browser's own where it offers it (secure origins), else
@@ -42,13 +42,26 @@ export async function loadFile(
 const THUMB_SIDE = 192;
 
 /**
- * The most pixels a picture may have for a thumbnail (Security H1): a 48 MP phone photo fits; a
- * small file declaring 30000 x 30000 doesn't, and its tile shows as a file.
+ * The most pixels a picture may have to be decoded here, for its thumbnail or in the viewer
+ * (Security H1): a 48 MP phone photo fits; a small file declaring 30000 x 30000 doesn't, and it
+ * shows and opens as a file.
  */
-export const THUMBNAIL_MAX_PIXELS = 50_000_000;
+export const PICTURE_MAX_PIXELS = 50_000_000;
 
 /** How much of a file is read for its size: enough for any header and EXIF ahead of it. */
 const HEADER_BYTES = 1024 * 1024;
+
+/**
+ * A picture's size from its own header (pictureSize), when it is one this app may decode: null
+ * when the header doesn't say, or says more than PICTURE_MAX_PIXELS. The one check for both the
+ * thumbnail and the viewer, made before anything decodes it. A header out of reach counts as
+ * unreadable: a JPEG with more than HEADER_BYTES of segments before its frame (rare) shows and
+ * opens as a file.
+ */
+export async function decodableSize(blob: Blob): Promise<PictureSize | null> {
+  const size = pictureSize(new Uint8Array(await blob.slice(0, HEADER_BYTES).arrayBuffer()));
+  return size && size.width * size.height <= PICTURE_MAX_PIXELS ? size : null;
+}
 
 /** The thumbnail's size for a picture shown `width` x `height`: shorter side 192, never larger. */
 function thumbnailSize(width: number, height: number) {
@@ -64,38 +77,25 @@ function thumbnailSize(width: number, height: number) {
  * size). A camera photo is 12 megapixels or more; drawing that in a 96 px tile makes the browser
  * decode and composite all of it, which flashes and leaves parts of the page unpainted.
  *
- * Nothing is decoded before the file's own header says how large it is (Security H1): one that
- * doesn't say, or says more than THUMBNAIL_MAX_PIXELS, gets none. The decode itself asks for the
- * small size, so a browser that can decode downscaled does; where the picture may be turned in a
- * way the header can't settle, it is decoded whole and then shrunk (within the cap). A picture
- * that fails to decode gets none, never the file itself in its place. A browser that can't resize
- * at all shows the file itself, as before, only within the cap.
+ * Nothing is decoded before the file's own header says how large it is (decodableSize, or `known`
+ * when the caller has it): one that doesn't say, or is too large, gets none. The one decode asks
+ * for the small size as the picture shows, turned or not, so a browser that can decode downscaled
+ * does; a PNG whose turn the bytes read can't settle gets none rather than a whole decode. A
+ * picture that fails to decode gets none, never the file itself in its place. A browser that
+ * can't resize at all shows the file itself, as before, only within the cap.
  */
-export async function thumbnailOf(blob: Blob): Promise<Blob | null> {
-  const size = pictureSize(new Uint8Array(await blob.slice(0, HEADER_BYTES).arrayBuffer()));
-  if (!size || size.width * size.height > THUMBNAIL_MAX_PIXELS) return null;
+export async function thumbnailOf(blob: Blob, known?: PictureSize): Promise<Blob | null> {
+  const size = known ?? (await decodableSize(blob));
+  if (!size || size.turned === null) return null;
   if (typeof createImageBitmap !== 'function' || typeof OffscreenCanvas === 'undefined')
     return blob;
   try {
-    let small: ImageBitmap;
-    if (size.turned === null) {
-      const full = await createImageBitmap(blob);
-      try {
-        small = await createImageBitmap(full, {
-          ...thumbnailSize(full.width, full.height),
-          resizeQuality: 'medium',
-        });
-      } finally {
-        full.close();
-      }
-    } else {
-      // The browser turns the picture by its orientation before it resizes it.
-      const [width, height] = size.turned ? [size.height, size.width] : [size.width, size.height];
-      small = await createImageBitmap(blob, {
-        ...thumbnailSize(width, height),
-        resizeQuality: 'medium',
-      });
-    }
+    // The browser turns the picture by its orientation before it resizes it.
+    const [width, height] = size.turned ? [size.height, size.width] : [size.width, size.height];
+    const small = await createImageBitmap(blob, {
+      ...thumbnailSize(width, height),
+      resizeQuality: 'medium',
+    });
     const canvas = new OffscreenCanvas(small.width, small.height);
     canvas.getContext('2d')?.drawImage(small, 0, 0);
     small.close();
@@ -106,36 +106,100 @@ export async function thumbnailOf(blob: Blob): Promise<Blob | null> {
 }
 
 // Thumbnails made this visit, by file: reopening a task shows them at once, without decoding
-// the picture again. Object URLs, kept until the page closes (a few KB each). Pictures that get
-// none are kept too, so their file is not read again for nothing.
-const thumbnails = new Map<string, string>();
+// the picture again. Object URLs (a few KB each), with how many tiles show each one: past
+// MAX_THUMBNAILS the oldest no tile shows is let go, and one a tile shows stays until it goes
+// (Security N1). Pictures that get none are kept too, so their file is not read again for
+// nothing, and those too large to decode (decodableSize), so a tap opens them as a file. Tiles
+// read the first two as a store (useSyncExternalStore), told of each change.
+const thumbnails = new Map<string, { url: string; shown: number }>();
 const noThumbnail = new Set<string>();
+const tooLarge = new Set<string>();
 const MAX_THUMBNAILS = 300;
+let maxThumbnails = MAX_THUMBNAILS;
+const listeners = new Set<() => void>();
+
+function changed() {
+  for (const listener of listeners) listener();
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
+/** What a tile of `sha256` shows so far this visit: its thumbnail, `skipped` for none, or nothing yet. */
+function madeThumbnail(sha256: string): string | 'skipped' | undefined {
+  return thumbnails.get(sha256)?.url ?? (noThumbnail.has(sha256) ? 'skipped' : undefined);
+}
+
+/** Past MAX_THUMBNAILS, lets go of the oldest thumbnails no tile shows, except `spare`'s. */
+function trimThumbnails(spare?: string) {
+  let gone = false;
+  for (const [sha256, kept] of thumbnails) {
+    if (thumbnails.size <= maxThumbnails) break;
+    if (kept.shown > 0 || sha256 === spare) continue;
+    thumbnails.delete(sha256);
+    URL.revokeObjectURL(kept.url);
+    gone = true;
+  }
+  if (gone) changed();
+}
 
 /**
  * Keeps `url` as the thumbnail of `sha256`, and returns the one to show. Two tiles of the same
  * file can each make one at once: the first kept stays, and the later copy is let go at once
- * (Security N1), so no URL leaks and no tile is left showing one that was revoked.
+ * (Security N1), so no URL leaks and no tile is left showing one that was revoked. The one just
+ * kept is not let go to make room: its tile is about to show it.
  */
 export function keepThumbnail(sha256: string, url: string): string {
   const kept = thumbnails.get(sha256);
   if (kept !== undefined) {
-    if (kept !== url) URL.revokeObjectURL(url);
-    return kept;
+    if (kept.url !== url) URL.revokeObjectURL(url);
+    return kept.url;
   }
-  thumbnails.set(sha256, url);
-  if (thumbnails.size > MAX_THUMBNAILS) {
-    const [oldest, old] = thumbnails.entries().next().value as [string, string];
-    thumbnails.delete(oldest);
-    URL.revokeObjectURL(old);
-  }
+  thumbnails.set(sha256, { url, shown: 0 });
+  trimThumbnails(sha256);
+  changed();
   return url;
+}
+
+/**
+ * A tile shows `url`, the thumbnail of `sha256`: it stays until the tile lets it go, and is the
+ * newest again. False when it has been let go already (the tile, told, makes it again).
+ */
+export function showThumbnail(sha256: string, url: string): boolean {
+  const kept = thumbnails.get(sha256);
+  if (kept?.url !== url) return false;
+  kept.shown += 1;
+  thumbnails.delete(sha256);
+  thumbnails.set(sha256, kept);
+  return true;
+}
+
+/** A tile no longer shows `url`: past MAX_THUMBNAILS, it may go now. */
+export function hideThumbnail(sha256: string, url: string): void {
+  const kept = thumbnails.get(sha256);
+  if (kept?.url !== url) return;
+  kept.shown = Math.max(0, kept.shown - 1);
+  trimThumbnails();
+}
+
+/** Whether a tap on this picture opens it as a file: its header says it is too large to decode. */
+export function opensAsFile(sha256: string): boolean {
+  return tooLarge.has(sha256);
+}
+
+/** For tests: keep only `count` thumbnails no tile shows (MAX_THUMBNAILS when not given). */
+export function limitThumbnails(count = MAX_THUMBNAILS): void {
+  maxThumbnails = count;
 }
 
 /** For tests: forget the thumbnails made so far. */
 export function forgetThumbnails(): void {
   thumbnails.clear();
   noThumbnail.clear();
+  tooLarge.clear();
+  changed();
 }
 
 /**
@@ -146,9 +210,11 @@ export const THUMBNAIL_DOWNLOAD_MAX = 5 * 1024 * 1024;
 
 /**
  * An object URL for a file while the component shows it (a picture's full size), or `missing`
- * when neither this device nor the server has it (yet). With `thumbnail`, a small copy instead,
- * made once and kept for the visit; `skipped` when the picture is over THUMBNAIL_DOWNLOAD_MAX
- * (`size`) and only the server has it, or gets no thumbnail (thumbnailOf).
+ * when neither this device nor the server has it (yet), or `tooLarge` when its header says it is
+ * too large to decode (decodableSize): the viewer opens it as a file instead. With `thumbnail`, a
+ * small copy instead, made once and kept for the visit while any tile shows it; `skipped` when
+ * the picture is over THUMBNAIL_DOWNLOAD_MAX (`size`) and only the server has it, or gets no
+ * thumbnail (thumbnailOf).
  */
 export function useFileUrl(
   sha256: string,
@@ -156,18 +222,19 @@ export function useFileUrl(
   wanted: boolean,
   thumbnail = false,
   size = 0,
-): string | 'missing' | 'skipped' | null {
+): string | 'missing' | 'skipped' | 'tooLarge' | null {
   const blobs = useSyncState((state) => state.blobs);
   const files = useSyncState((state) => state.transport.files);
-  const [url, setUrl] = useState<string | 'missing' | 'skipped' | null>(() =>
-    thumbnail ? (thumbnails.get(sha256) ?? (noThumbnail.has(sha256) ? 'skipped' : null)) : null,
+  // A thumbnail made (or found to get none) this visit, by this tile or another; gone again when
+  // the cache lets it go, and then this tile makes it again.
+  const made = useSyncExternalStore(subscribe, () =>
+    thumbnail ? madeThumbnail(sha256) : undefined,
   );
+  const [loaded, setLoaded] = useState<string | 'missing' | 'skipped' | 'tooLarge' | null>(null);
   useEffect(() => {
-    if (!wanted) return;
-    // Made (or found to get none) earlier this visit: the first render already has it.
-    if (thumbnail && (thumbnails.has(sha256) || noThumbnail.has(sha256))) return;
+    if (!wanted || made !== undefined) return;
     let live = true;
-    let made: string | null = null;
+    let full: string | null = null;
     const skip = thumbnail && size > THUMBNAIL_DOWNLOAD_MAX;
     const load: Promise<Blob | 'skipped' | null> = skip
       ? blobs.get(sha256).then((here) => here ?? 'skipped')
@@ -176,34 +243,44 @@ export function useFileUrl(
       .then(async (blob) => {
         if (!blob || blob === 'skipped') return blob;
         const typed = blob.type ? blob : new Blob([blob], { type });
-        if (!thumbnail) return typed;
-        const small = await thumbnailOf(typed);
+        const known = await decodableSize(typed);
+        if (!known) tooLarge.add(sha256);
+        if (!thumbnail) return known ? typed : 'tooLarge';
+        const small = known && (await thumbnailOf(typed, known));
         if (small) return small;
         noThumbnail.add(sha256);
-        return 'skipped';
+        changed();
+        return 'kept';
       })
       .then((shown) => {
-        if (shown === 'skipped') {
-          if (live) setUrl('skipped');
+        if (shown === 'kept') return;
+        if (shown === 'skipped' || shown === 'tooLarge' || !shown) {
+          if (live) setLoaded(shown || 'missing');
           return;
         }
-        if (!shown) {
-          if (live) setUrl('missing');
-          return;
-        }
-        let next = URL.createObjectURL(shown);
+        const next = URL.createObjectURL(shown);
+        // A thumbnail goes to the store, which tells every tile of the file.
         if (thumbnail) {
-          next = keepThumbnail(sha256, next);
-        } else {
-          made = next;
+          keepThumbnail(sha256, next);
+          return;
         }
-        if (live) setUrl(next);
-        else if (!thumbnail) URL.revokeObjectURL(next);
+        if (!live) {
+          URL.revokeObjectURL(next);
+          return;
+        }
+        full = next;
+        setLoaded(next);
       });
     return () => {
       live = false;
-      if (made) URL.revokeObjectURL(made);
+      if (full) URL.revokeObjectURL(full);
     };
-  }, [sha256, type, wanted, thumbnail, size, blobs, files]);
-  return url;
+  }, [sha256, type, wanted, thumbnail, size, blobs, files, made]);
+  // While this tile shows a thumbnail, it is held: the cache lets go only of ones no tile shows.
+  // Before paint; one let go meanwhile is gone from the store too, and this tile makes it again.
+  useLayoutEffect(() => {
+    if (made === undefined || made === 'skipped' || !showThumbnail(sha256, made)) return;
+    return () => hideThumbnail(sha256, made);
+  }, [sha256, made]);
+  return made ?? loaded;
 }
