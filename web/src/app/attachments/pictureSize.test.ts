@@ -54,9 +54,65 @@ describe("a picture's size from its header", () => {
     );
   });
 
-  it("says when it can't tell a turn: PNG or WebP with EXIF", () => {
-    expect(pictureSize(pngBytes(640, 480, true))?.turned).toBeNull();
-    expect(pictureSize(webpBytes(800, 600, 'VP8X', true))?.turned).toBeNull();
+  it("takes a JPEG's first EXIF only, and one that doesn't read as upright", () => {
+    /** `jpeg` with an EXIF segment of `body` put first. */
+    const first = (jpeg: Uint8Array, body: number[]) => {
+      const segment = [...new TextEncoder().encode('Exif\0\0'), ...body];
+      const length = segment.length + 2;
+      return new Uint8Array([
+        0xff,
+        0xd8,
+        0xff,
+        0xe1,
+        length >> 8,
+        length & 0xff,
+        ...segment,
+        ...jpeg.slice(2),
+      ]);
+    };
+    const nonsense = [...new TextEncoder().encode('nonsense')];
+    // Both browsers: unreadable, upright; and the first decides, even over a later one that reads.
+    expect(pictureSize(first(jpegBytes(4000, 3000), nonsense))?.turned).toBe(false);
+    expect(pictureSize(first(jpegBytes(4000, 3000, { orientation: 6 }), nonsense))?.turned).toBe(
+      false,
+    );
+    const upright = [...new TextEncoder().encode('MM'), 0, 42, 0, 0, 0, 8, 0, 0];
+    expect(pictureSize(first(jpegBytes(4000, 3000, { orientation: 6 }), upright))?.turned).toBe(
+      false,
+    );
+  });
+
+  // As Chrome 156 and Firefox 153 show them (Dev 2's probe, 2026-12-02): a PNG turns by its first
+  // eXIf before the image data, and by nothing else; a WebP never turns by its EXIF.
+  it("knows a PNG's eXIf turn as browsers apply it", () => {
+    const turned = (exif: Parameters<typeof pngBytes>[2]) => pictureSize(pngBytes(800, 600, exif));
+    expect(turned({ orientation: 6 })).toEqual({ width: 800, height: 600, turned: true });
+    expect(turned({ orientation: 8, little: true })?.turned).toBe(true);
+    expect(turned({ orientation: 3 })?.turned).toBe(false);
+    expect(turned({ orientation: 9 })?.turned).toBe(false);
+    // After the image data, unreadable, or with JPEG's "Exif\0\0" in front: shown upright.
+    expect(turned({ orientation: 6, late: true })?.turned).toBe(false);
+    expect(turned({ body: [...new TextEncoder().encode('nonsense')] })?.turned).toBe(false);
+    expect(turned({ body: [...new TextEncoder().encode('Exif\0\0MM')] })?.turned).toBe(false);
+  });
+
+  it("says when a PNG's turn lies past the bytes read", () => {
+    const whole = pngBytes(800, 600, { orientation: 6 });
+    // The eXIf cut short, or the image data (and so a possible eXIf) not reached.
+    expect(pictureSize(whole.slice(0, whole.length - 20))?.turned).toBeNull();
+    expect(pictureSize(pngBytes(800, 600).slice(0, 33))).toEqual({
+      width: 800,
+      height: 600,
+      turned: null,
+    });
+  });
+
+  it('never turns a WebP by its EXIF', () => {
+    expect(pictureSize(webpBytes(800, 600, 'VP8X', true))).toEqual({
+      width: 800,
+      height: 600,
+      turned: false,
+    });
   });
 
   it("takes a GIF's first frame where it reaches past the screen (Dev 2's review)", () => {

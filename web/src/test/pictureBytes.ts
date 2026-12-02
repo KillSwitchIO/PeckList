@@ -8,12 +8,21 @@ const le16 = (n: number) => [n & 0xff, (n >>> 8) & 0xff];
 const le24 = (n: number) => [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff];
 const le32 = (n: number) => [...le16(n & 0xffff), ...le16(n >>> 16)];
 
-/** A PNG's signature and IHDR, then an IDAT (unless `exif`, which puts an eXIf first). */
-export function pngBytes(width: number, height: number, exif = false): Uint8Array<ArrayBuffer> {
+/**
+ * A PNG's signature and IHDR, then an IDAT. With `exif`, an eXIf chunk too: before the IDAT, its
+ * orientation (big-endian unless `little`), or the raw `body` given; after the IDAT when `late`.
+ */
+export function pngBytes(
+  width: number,
+  height: number,
+  exif?: { orientation?: number; little?: boolean; body?: number[]; late?: boolean },
+): Uint8Array<ArrayBuffer> {
   const ihdr = [...be32(13), ...text('IHDR'), ...be32(width), ...be32(height), 8, 6, 0, 0, 0];
-  const exifChunk = exif ? [...be32(0), ...text('eXIf'), 0, 0, 0, 0] : [];
+  const body = exif ? (exif.body ?? exifTiff(exif.orientation ?? 1, !!exif.little)) : [];
+  const exifChunk = exif ? [...be32(body.length), ...text('eXIf'), ...body, 0, 0, 0, 0] : [];
   const idat = [...be32(0), ...text('IDAT'), 0, 0, 0, 0];
-  return new Uint8Array([...text('\x89PNG\r\n\x1a\n'), ...ihdr, 0, 0, 0, 0, ...exifChunk, ...idat]);
+  const chunks = exif?.late ? [...idat, ...exifChunk] : [...exifChunk, ...idat];
+  return new Uint8Array([...text('\x89PNG\r\n\x1a\n'), ...ihdr, 0, 0, 0, 0, ...chunks]);
 }
 
 /**
