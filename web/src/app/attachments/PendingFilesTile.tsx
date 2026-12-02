@@ -74,6 +74,16 @@ export function PendingFilesTile({
           border: 1,
           borderColor: 'divider',
           '&:hover': { bgcolor: 'background.paper' },
+          // A thumb-sized target (QA: 14 px was small) that moves nothing: an invisible area
+          // around the small x, out over the tile and down, never past the bar's next button.
+          '&::after': {
+            content: '""',
+            position: 'absolute',
+            top: -4,
+            right: 0,
+            bottom: -10,
+            left: -12,
+          },
         }}
       >
         <CloseIcon sx={{ fontSize: 10 }} />
