@@ -8,6 +8,7 @@ import { inboxList } from '../../core/lists.ts';
 import { createEntity, updateEntity } from '../../core/ops.ts';
 import { createTask, deleteTask } from '../../core/tasks.ts';
 import type { Section } from '../../core/types.ts';
+import { pngBytes } from '../../test/pictureBytes.ts';
 import { mockViewport, renderApp, testStore } from '../../test/renderApp.tsx';
 
 beforeEach(() => {
@@ -197,18 +198,19 @@ describe('task details', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Open Fix the gate' }));
     const details = await screen.findByRole('region', { name: 'Task details' });
     await userEvent.upload(within(details).getByTestId('attach-input'), [
-      new File(['hinge'], 'hinge.png', { type: 'image/png' }),
+      // A picture's header, so its size is known before a thumbnail is made (Security H1).
+      new File([pngBytes(640, 480)], 'hinge.png', { type: 'image/png' }),
       new File(['quote'], 'quote.pdf', { type: 'application/pdf' }),
     ]);
     const files = await within(details).findByRole('region', { name: 'Files' });
     await within(files).findByRole('listitem', { name: 'quote.pdf, 5 B' });
-    const picture = within(files).getByRole('listitem', { name: 'hinge.png, 5 B' });
+    const picture = within(files).getByRole('listitem', { name: 'hinge.png, 45 B' });
     await waitFor(() => expect(picture.querySelector('img')).toHaveAttribute('src', 'blob:test'));
-    // Kept under the SHA-256 of their bytes: "hinge" hashes to this.
+    // Kept under the SHA-256 of their bytes: the PNG above hashes to this.
     const stored = store.getState().workspace!.entities.attachments;
     expect(stored.map((each) => each.name)).toEqual(['hinge.png', 'quote.pdf']);
     expect(stored[0]!.sha256).toBe(
-      '7706c3c94d5f9b598a2bc7385eb7c51aba74f4eed2aa467bfcb2c611a0897fa2',
+      'd2ffaa2b035c31159faa9382c09b7b4bf8417c0df79eb3a4479aee8a1854a436',
     );
 
     await userEvent.click(within(files).getByRole('button', { name: 'Remove quote.pdf' }));
