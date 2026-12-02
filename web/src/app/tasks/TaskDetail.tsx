@@ -2,8 +2,8 @@ import CalendarMonthOutlined from '@mui/icons-material/CalendarMonthOutlined';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import DeleteOutlineRounded from '@mui/icons-material/DeleteOutlineRounded';
 import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
-import AttachFileRounded from '@mui/icons-material/AttachFileRounded';
 import { AttachmentList } from '../attachments/Attachments.tsx';
+import { AttachButtons } from '../attachments/AttachButtons.tsx';
 import { useAttachFiles } from '../attachments/useAttachFiles.tsx';
 import { usePasteToAttach } from '../attachments/usePasteToAttach.ts';
 import TaskAltRounded from '@mui/icons-material/TaskAltRounded';
@@ -351,12 +351,14 @@ export function TaskDetail({
             }
           />
           <Box sx={{ flexGrow: 1 }} />
+          {/* The paperclip, and the camera: on a phone, one quick pick, so the date keeps its room. */}
           {!readOnly && attach.allowed && (
-            <Tooltip title={t('files.attach')}>
-              <IconButton aria-label={t('files.attach')} onClick={attach.pick}>
-                <AttachFileRounded fontSize="small" />
-              </IconButton>
-            </Tooltip>
+            <AttachButtons
+              phone={phone}
+              onPick={attach.pick}
+              add={attach.add}
+              onProblem={attach.report}
+            />
           )}
           {!readOnly && (
             <Tooltip title={t('task.actions')}>

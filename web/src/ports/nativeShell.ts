@@ -36,6 +36,11 @@ export interface ShellInfo {
    * ahead of the language's. Absent: an older shell.
    */
   clock24?: boolean;
+  /**
+   * Whether the phone has a camera, for the camera button (the camera app takes the photo, so the
+   * app holds no camera permission). Absent: an older shell, read as yes.
+   */
+  camera?: boolean;
 }
 
 /** A list for the launcher's long-press menu (api 11). */
@@ -250,6 +255,11 @@ export interface NativeShell {
   takeAddText?(): Promise<string | null>;
   /** Api 14: the WebView's cookies written to disk now, so a sign-in just made survives the app being stopped. */
   saveSignIn?(): Promise<void>;
+  /**
+   * Api 19: the phone camera app's original photos deleted, once the photo attached has been
+   * re-encoded from one (they may carry where they were taken).
+   */
+  discardCaptures?(): Promise<void>;
   /** Api 15: the language picked in Settings for the phone's own text too (notifications, widgets); null: the phone's. */
   setLanguage?(language: string | null): Promise<void>;
   /**

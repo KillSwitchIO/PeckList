@@ -47,6 +47,7 @@ interface ShellPlugin {
   setWidgetTasks(feed: WidgetFeed): Promise<void>;
   takeAddText(): Promise<{ text?: unknown }>;
   saveSignIn(): Promise<void>;
+  discardCaptures(): Promise<void>;
   setLanguage(options: { language: string | null }): Promise<void>;
   setClock(options: { twentyFour: boolean | null }): Promise<void>;
   storeLoad(options: { origin: string; after: string | null; budget?: number }): Promise<unknown>;
@@ -316,6 +317,7 @@ export function createCapacitorShell(): NativeShell | null {
         () => null,
       ),
     saveSignIn: () => plugin.saveSignIn(),
+    discardCaptures: () => plugin.discardCaptures(),
     setLanguage: (language) => plugin.setLanguage({ language }),
     setClock: (twentyFour) => plugin.setClock({ twentyFour }),
     store: nativeStoreCalls(plugin),

@@ -17,15 +17,21 @@ const unnamed = (file: File) =>
 
 const two = (n: number) => String(n).padStart(2, '0');
 
+/** "2026-12-01 143005": the local time a pasted picture or a photo is named by. */
+export function fileStamp(now: Date): string {
+  return (
+    `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ` +
+    `${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`
+  );
+}
+
 /**
  * A pasted file as it is attached: a picture with no name of its own becomes "Pasted image
  * 2026-12-01 143005.png" (local time, the extension from its type); a file with a name keeps it.
  */
 export function namePasted(file: File, now: Date): File {
   if (!unnamed(file)) return file;
-  const when =
-    `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ` +
-    `${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
+  const when = fileStamp(now);
   const name = `${t('files.pastedImage', { when })}.${extensionOf(file.type, file.name)}`;
   return new File([file], name, { type: file.type, lastModified: file.lastModified });
 }

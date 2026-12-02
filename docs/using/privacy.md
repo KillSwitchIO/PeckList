@@ -18,6 +18,18 @@ you turn it on, say so to the people who use your server. With
 [`UMAMI_RECORDER`](../configuration/reference.md#umami_recorder) it also records sessions, and
 those replays show what is on screen, people's task titles included.
 
+## The camera
+
+**Take a photo** on a task (the camera button, or the paperclip on a phone) attaches a photo. A
+browser asks for the camera the first time you use it, and the camera runs only while its picture
+shows in the dialog: it stops when you take the shot, close the dialog or attach. The Android app
+has no camera permission at all: your phone's own camera app takes the photo and hands it over, and
+the app deletes the camera app's copy as soon as it has made its own, or when you leave the app if
+that comes first. Either way, the photo is drawn again before it is attached, so it carries no
+location or other details the camera wrote, and it is at most 2560 pixels on its longest side. It is
+then a file on the task like any other: it goes to your server, and the people who can see the task
+see it.
+
 ## These websites
 
 The websites are not the app you run, and they do record visits. pecklist.com,

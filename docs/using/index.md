@@ -195,7 +195,10 @@ their start; the due date is the deadline.
 - **Assigned**: a task you add to a shared list starts assigned to you.
 - **Files**: the paperclip at the top of a task's details attaches files, or drop them on the
   details, or paste them there: a screenshot or a copied picture is named "Pasted image" and
-  the time. In the title, notes or a comment, copied text pastes as text. Pictures show as
+  the time. Where your device has a camera, **Take a photo** (the camera beside the paperclip,
+  or in the paperclip's menu on a phone) attaches a photo as "Photo" and the time: the phone's own camera in the Android app, a preview with
+  **Take photo**, **Retake** and **Attach** in a browser. Photos carry no location (see
+  [Privacy](privacy.md#the-camera)). In the title, notes or a comment, copied text pastes as text. Pictures show as
   thumbnails and open large (a picture over 5 MB that is not on this device yet shows as a file
   until it is opened); other files download. Everyone who sees the task sees its files; whoever
   added one, or the list's owner, removes it. Whoever added a file renames it from its menu
