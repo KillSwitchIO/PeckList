@@ -27,7 +27,6 @@ import { MAX_NOTES_LENGTH, setCompletedAt, updateTask } from '../../core/tasks.t
 import { DateProperty } from '../dates/DateProperty.tsx';
 import { NotesEditor } from '../editor/NotesEditor.tsx';
 import { CollapseIcon, DueIcon, ExpandIcon } from '../icons/icons.tsx';
-import { useLongPress } from '../hooks/useLongPress.ts';
 import { CompleteCheckbox } from './CompleteCheckbox.tsx';
 import { isBlankDraft } from './drafts.ts';
 import { freshCopy, freshlyMade, keyboardOpen } from './detailFocus.ts';
@@ -199,7 +198,6 @@ export function TaskDetail({
     if (!phone || !box) return;
     return pullFrom(box, () => box.scrollTop + box.clientHeight >= box.scrollHeight - 2);
   }, [pullFrom, phone, hasTask]);
-  const titleLongPress = useLongPress((position) => setMenu({ position }));
   const phase = useSyncState((state) => state.phase);
   const authMode = useSyncState((state) => state.account?.authMode);
   // Opened from a notification before the first sync of this run has fetched the task: it is
@@ -419,14 +417,10 @@ export function TaskDetail({
           }}
         >
           <ParentTrail task={task} />
-          {/* Right-click or long-press the title for Won't do, Progress and the other actions. */}
-          <Box
-            onContextMenu={(event) => {
-              event.preventDefault();
-              setMenu({ position: { top: event.clientY, left: event.clientX } });
-            }}
-            {...titleLongPress}
-          >
+          {/* The title is text: a right-click or long-press there gets the browser's or phone's own
+              menu (cut, copy, paste). The task's menu is the actions button above, or its row's
+              right-click (Ben, 0.16.0-rc.4). */}
+          <Box>
             <CommitField
               label={t('task.title')}
               value={task.title}

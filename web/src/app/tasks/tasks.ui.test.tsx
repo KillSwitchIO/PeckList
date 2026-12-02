@@ -423,8 +423,8 @@ describe('task details', () => {
     await addTasks('Mow');
     await userEvent.click(screen.getByRole('button', { name: 'Open Mow' }));
     const details = await screen.findByRole('region', { name: 'Task details' });
-    // Won't do lives in the title's right-click menu.
-    fireEvent.contextMenu(within(details).getByLabelText('Title'));
+    // Won't do lives in the task's menu: the details' actions button.
+    await userEvent.click(within(details).getByRole('button', { name: 'Task actions' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: "Won't do" }));
     expect(screen.getByText("Marked won't do")).toBeInTheDocument();
     // The header checkbox reopens, completes and reopens again.

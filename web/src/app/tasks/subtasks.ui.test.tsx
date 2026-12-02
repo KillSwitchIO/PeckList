@@ -312,7 +312,8 @@ describe('subtask lines in details', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Open Plan trip' }));
     const details = await screen.findByRole('region', { name: 'Task details' });
     expect(within(details).getByTestId('subtask-date')).toHaveTextContent('Today');
-    fireEvent.contextMenu(within(details).getByDisplayValue('Book flights'));
+    // The line's title is text with the browser's own menu: the line's checkbox has the task's.
+    fireEvent.contextMenu(within(details).getByRole('checkbox', { name: 'Complete Book flights' }));
     expect(await screen.findByRole('menuitem', { name: "Won't do" })).toBeInTheDocument();
   });
 });

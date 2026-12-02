@@ -229,17 +229,25 @@ function SubtaskLine({
   const title = task.title || t('task.untitled');
   const [menu, setMenu] = useState<TaskMenuAnchor | null>(null);
   const longPress = useLongPress((position) => setMenu({ position }));
+  // The line's title is text: a right-click or long-press there gets the browser's or phone's own
+  // menu (cut, copy, paste), as the task's title does. The rest of the line (its checkbox) keeps
+  // the subtask's menu (Ben, 0.16.0-rc.4).
+  const inTitle = (event: { target: EventTarget }) =>
+    event.target instanceof Element && event.target.id === inputId(task.id);
   const readOnly = !useCanEditTask(task);
   return (
     <TaskReadOnly value={readOnly}>
       <Box
         onContextMenu={(event) => {
           // A right click in the row's date picker is the picker's.
-          if (!ownEvent(event)) return;
+          if (!ownEvent(event) || inTitle(event)) return;
           event.preventDefault();
           setMenu({ position: { top: event.clientY, left: event.clientX } });
         }}
         {...longPress}
+        onPointerDown={(event) => {
+          if (!inTitle(event)) longPress.onPointerDown(event);
+        }}
         data-subtask-row={task.id}
         sx={{
           display: 'flex',
