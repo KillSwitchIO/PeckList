@@ -7,6 +7,7 @@ import { createList, inboxList } from '../../core/lists.ts';
 import { createEntity } from '../../core/ops.ts';
 import { createTask } from '../../core/tasks.ts';
 import type { ListMember } from '../../core/types.ts';
+import { avifBytes, pngBytes } from '../../test/pictureBytes.ts';
 import { mockViewport, renderApp, testStore } from '../../test/renderApp.tsx';
 
 const SAM = '01JBSAM0000000000000000002';
@@ -43,7 +44,7 @@ function paste(target: Element, files: File[], also: 'text' | 'html' | null = nu
   });
 }
 
-const screenshot = () => new File(['hinge'], 'image.png', { type: 'image/png' });
+const screenshot = () => new File([pngBytes(640, 480)], 'image.png', { type: 'image/png' });
 
 async function openTask(title: string) {
   const store = testStore();
@@ -67,7 +68,7 @@ describe('pasting files on a task (Ben, 2026-12-01)', () => {
     paste(within(details).getByRole('textbox', { name: 'Title' }), [screenshot()]);
     const files = await within(details).findByRole('region', { name: 'Files' });
     const tile = await within(files).findByRole('listitem', { name: /^Pasted image / });
-    expect(tile).toHaveAccessibleName(/^Pasted image \d{4}-\d{2}-\d{2} \d{6}\.png, 5 B$/);
+    expect(tile).toHaveAccessibleName(/^Pasted image \d{4}-\d{2}-\d{2} \d{6}\.png, 45 B$/);
     await waitFor(() => expect(tile.querySelector('img')).toHaveAttribute('src', 'blob:test'));
     expect(names(store)).toHaveLength(1);
   });
@@ -155,5 +156,21 @@ describe('thumbnails of large pictures (2026-12-01)', () => {
     // Its name and size, as other files show: not "Not available", and no picture fetched.
     await within(tile).findByText('6.0 MB');
     expect(tile.querySelector('img')).toBeNull();
+  });
+
+  it('draws none for a picture declaring 30000 x 30000: a file tile, the page left alone', async () => {
+    const { details } = await openTask('Fix the gate');
+    const bomb = new File([pngBytes(30000, 30000)], 'huge.png', { type: 'image/png' });
+    paste(within(details).getByRole('textbox', { name: 'Title' }), [bomb]);
+    const tile = await within(details).findByRole('listitem', { name: 'huge.png, 45 B' });
+    // Its name and size, as other files show (Security H1): never decoded for a thumbnail.
+    await within(tile).findByText('45 B');
+    expect(tile.querySelector('img')).toBeNull();
+    // An AVIF, whatever size it says, shows as a file too (Security recheck).
+    const avif = new File([avifBytes([[100, 100]])], 'small.avif', { type: 'image/avif' });
+    paste(within(details).getByRole('textbox', { name: 'Title' }), [avif]);
+    const avifTile = await within(details).findByRole('listitem', { name: /^small\.avif, / });
+    await waitFor(() => expect(avifTile.querySelector('svg')).not.toBeNull());
+    expect(avifTile.querySelector('img')).toBeNull();
   });
 });

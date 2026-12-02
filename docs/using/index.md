@@ -200,7 +200,8 @@ their start; the due date is the deadline.
   **Take photo**, **Retake** and **Attach** in a browser. Photos carry no location (see
   [Privacy](privacy.md#the-camera)). In the title, notes or a comment, copied text pastes as text. Pictures show as
   thumbnails and open large (a picture over 5 MB that is not on this device yet shows as a file
-  until it is opened); other files download. Everyone who sees the task sees its files; whoever
+  until it is opened, and so does an AVIF, one over 50 megapixels, or one whose size can't be
+  read from the file); other files download. Everyone who sees the task sees its files; whoever
   added one, or the list's owner, removes it. Whoever added a file renames it from its menu
   (right-click it, or press and hold on a phone); the name before the extension is selected, so
   the extension stays unless you change it. Files sync through the
