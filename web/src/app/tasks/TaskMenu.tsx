@@ -148,8 +148,8 @@ export function MoveToListDialog({ task, onClose }: { task: Task; onClose: () =>
 export type TaskMenuAnchor = { element: HTMLElement } | { position: { top: number; left: number } };
 
 /**
- * Actions on one task: from a row's right-click (or long-press), the details title's right-click
- * (or long-press) and the details' actions button.
+ * Actions on one task: from a row's right-click (or long-press) and the details' actions button.
+ * Not from the details' title, which is text with the browser's own menu (Ben, 0.16.0-rc.4).
  */
 export function TaskMenu({
   task,
