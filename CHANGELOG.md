@@ -4,6 +4,17 @@ All notable changes to PeckList. Each release adds its section from [Conventiona
 with `pnpm release`; the version follows [Semantic Versioning](https://semver.org/). Before 1.0.0 a
 minor release may break things; every break is listed under **Breaking changes** with what to do.
 
+## [0.17.0-rc.1] - 2026-12-02
+
+### Added
+
+- Attach pasted files in the full editor, quick add and keyboard
+
+### Fixed
+
+- Give the open task's title the browser's own text menu
+- Give the quick-add file tile's remove button a thumb-sized target
+
 ## [0.16.0] - 2026-12-02
 
 ### Added
