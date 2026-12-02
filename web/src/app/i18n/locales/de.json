@@ -48,6 +48,8 @@
   "quickAdd.due": "Fällig {date}",
   "quickAdd.recognised": "In der Aufgabe erkannt",
   "quickAdd.keepAsText": "„{text}“ als Text behalten",
+  "quickAdd.pendingFiles": "{count, plural, one {Eine Datei zum Anhängen: {names}} other {# Dateien zum Anhängen: {names}}}",
+  "quickAdd.dropFiles": "{count, plural, one {Datei entfernen} other {Dateien entfernen}}",
   "shortcut.title": "Tastenkürzel",
   "shortcut.general": "Allgemein",
   "shortcut.go": "Gehe zu",

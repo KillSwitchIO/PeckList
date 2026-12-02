@@ -48,6 +48,8 @@
   "quickAdd.due": "Due {date}",
   "quickAdd.recognised": "Recognised in the task",
   "quickAdd.keepAsText": "Keep \"{text}\" as text",
+  "quickAdd.pendingFiles": "{count, plural, one {A file to attach: {names}} other {# files to attach: {names}}}",
+  "quickAdd.dropFiles": "{count, plural, one {Remove the file} other {Remove the files}}",
   "shortcut.title": "Keyboard shortcuts",
   "shortcut.general": "General",
   "shortcut.go": "Go to",

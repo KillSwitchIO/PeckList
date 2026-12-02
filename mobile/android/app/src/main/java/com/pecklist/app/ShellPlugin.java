@@ -9,6 +9,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.text.format.DateFormat;
+import android.util.Base64;
 import androidx.activity.result.ActivityResult;
 import androidx.browser.customtabs.CustomTabsIntent;
 import com.getcapacitor.JSObject;
@@ -1022,6 +1023,24 @@ public class ShellPlugin extends Plugin {
         super.load();
         if (getActivity() != null) opened(getActivity().getIntent());
         Held.listen(() -> notifyListeners("held", new JSObject(), true));
+        // A picture the keyboard inserted (KeyboardContent), for the web app to paste where it went.
+        // Offered only while the web app listens (an older one never does). No name: the web app
+        // names it as a pasted picture.
+        KeyboardContent.listen(new KeyboardContent.Listener() {
+            @Override
+            public boolean listening() {
+                return hasListeners("keyboardFile");
+            }
+
+            @Override
+            public void received(String mime, byte[] bytes) {
+                JSObject file = new JSObject();
+                file.put("name", "");
+                file.put("mime", mime);
+                file.put("data", Base64.encodeToString(bytes, Base64.NO_WRAP));
+                notifyListeners("keyboardFile", file);
+            }
+        });
     }
 
     /**

@@ -210,11 +210,8 @@ export function TaskDetail({
   const [dropping, setDropping] = useState(false);
   // Files pasted on the details attach to the task, as a drop does.
   const section = useRef<HTMLElement | null>(null);
-  usePasteToAttach(
-    section,
-    attach.add,
-    attach.allowed && task !== undefined && canEditTask(workspace, me, task),
-  );
+  const pasteAllowed = attach.allowed && task !== undefined && canEditTask(workspace, me, task);
+  usePasteToAttach(section, attach.add, pasteAllowed);
   const [byKeyboard] = useState(() => keyboardOpen(taskId));
   // A copy just made by Duplicate: its title selected, so typing renames it (PL-139).
   const [asCopy] = useState(() => freshCopy(taskId));
@@ -502,6 +499,7 @@ export function TaskDetail({
               readOnly={readOnly}
               maxLength={MAX_NOTES_LENGTH}
               onCommit={(notes) => apply((ctx, ws) => updateTask(ctx, ws, task.id, { notes }))}
+              {...(pasteAllowed ? { onPasteFiles: attach.add } : {})}
             />
           )}
           <AttachmentList

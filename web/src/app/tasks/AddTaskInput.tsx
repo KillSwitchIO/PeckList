@@ -43,6 +43,9 @@ import { loadQuickAddParser } from './quickAddParser.ts';
 import { quickAddWhen } from './quickAddWhen.ts';
 import { useSyncState } from '../sync/syncContext.ts';
 import { countUse } from '../telemetry/usage.ts';
+import { PendingFilesTile } from '../attachments/PendingFilesTile.tsx';
+import { usePendingFiles } from '../attachments/usePendingFiles.ts';
+import { takePastedFiles } from '../attachments/usePasteToAttach.ts';
 
 /** What a chip says and shows for one recognised piece of the text. */
 function chipFor(
@@ -94,7 +97,8 @@ export function AddToInbox() {
 /**
  * Soft, filled task entry bar with quick add (PL-022): type "Call mom tomorrow 3pm #family
  * !high" and chips show what will be set before Enter saves it. A chip's x keeps those words
- * in the title instead.
+ * in the title instead. Files pasted here wait beside the words and attach to the task once it is
+ * made (usePendingFiles); Escape on an empty bar, or the tile's x, lets them go.
  */
 export function AddTaskInput({
   defaults,
@@ -138,6 +142,7 @@ export function AddTaskInput({
   const [picked, setPicked] = useState<DateValue | null>(null);
   const [dating, setDating] = useState<HTMLElement | null>(null);
   const field = useRef<HTMLTextAreaElement | null>(null);
+  const pending = usePendingFiles();
   // A title from outside the app (shared, selected or spoken: fillAddTask), one line, to check and add.
   useEffect(() => {
     const input = field.current;
@@ -215,7 +220,7 @@ export function AddTaskInput({
           localTimeZone(),
         );
         id = made.id;
-        return made.workspace;
+        return pending.attachTo(ctx, made.workspace, made.id, me);
       });
     } else {
       apply((ctx, ws) => {
@@ -236,9 +241,10 @@ export function AddTaskInput({
             : {}),
         });
         id = made.task.id;
-        return made.workspace;
+        return pending.attachTo(ctx, made.workspace, made.task.id, me);
       });
     }
+    pending.taken();
     setTitle('');
     setIgnore(new Set());
     setPicked(null);
@@ -251,10 +257,9 @@ export function AddTaskInput({
     }
     return id;
   };
-  const submit = () => void make();
   const { open } = useTaskSelection();
   // The full task form: what is typed so far becomes the task, opened full screen.
-  const expand = () => {
+  const expandNow = () => {
     const id = make(true);
     if (!id) return;
     if (title.trim() === '') markDraft(id);
@@ -264,8 +269,7 @@ export function AddTaskInput({
   // A task template (PL-140): made in this place's list, its dates counted from the place's day
   // (the calendar's) or today; the words typed so far become its title. Opened full screen.
   const hasTemplates = templatesOf(workspace, 'task').length > 0;
-  const fromTemplate = (template: Template) => {
-    setPicking(null);
+  const templateNow = (template: Template) => {
     let id: string | null = null;
     apply((ctx, ws) => {
       const base = placed(ws);
@@ -289,8 +293,9 @@ export function AddTaskInput({
         },
       );
       id = made.taskId;
-      return made.workspace;
+      return pending.attachTo(ctx, made.workspace, made.taskId, me);
     }, t('undo.templateUsed'));
+    pending.taken();
     setTitle('');
     setIgnore(new Set());
     setPicked(null);
@@ -298,6 +303,33 @@ export function AddTaskInput({
       openingMade(id);
       open(id, { full: true });
     }
+  };
+
+  // Asked for a task (Enter, Expand, a template) while a pasted file is still being read: the
+  // task is made once, when it is held, from what the bar holds then. Asking again meanwhile does
+  // nothing more (Dev 1: two Enters made two tasks).
+  const latest = useRef({ make, expandNow, templateNow });
+  useEffect(() => {
+    latest.current = { make, expandNow, templateNow };
+  });
+  const waiting = useRef(false);
+  const whenHeld = (run: () => void) => {
+    if (!pending.reading()) {
+      run();
+      return;
+    }
+    if (waiting.current) return;
+    waiting.current = true;
+    void pending.ready().then(() => {
+      waiting.current = false;
+      run();
+    });
+  };
+  const submit = () => whenHeld(() => void latest.current.make());
+  const expand = () => whenHeld(() => latest.current.expandNow());
+  const fromTemplate = (template: Template) => {
+    setPicking(null);
+    whenHeld(() => latest.current.templateNow(template));
   };
 
   const names = {
@@ -338,6 +370,8 @@ export function AddTaskInput({
             value={title}
             autoFocus={autoFocus}
             onFocus={readWords}
+            // Files pasted (a picture, a screenshot) wait to attach; text pastes as text.
+            onPaste={(event) => void takePastedFiles(event, pending.hold)}
             // A title is one line: a pasted line break becomes a space.
             onChange={(event) => setTitle(event.target.value.replace(/\s*[\r\n]+\s*/g, ' '))}
             onKeyDown={(event) => {
@@ -345,7 +379,9 @@ export function AddTaskInput({
                 event.preventDefault();
                 submit();
               } else if (event.key === 'Escape' && title === '') {
-                // Leave the field, so the keyboard shortcuts work again.
+                // Let go of any files waiting, and leave the field, so the keyboard shortcuts
+                // work again.
+                pending.drop();
                 event.currentTarget.blur();
               }
             }}
@@ -354,6 +390,7 @@ export function AddTaskInput({
             inputRef={field}
             sx={{ color: 'text.primary', p: 0 }}
           />
+          <PendingFilesTile files={pending.files} onDrop={pending.drop} />
           {/* Once there is something to date. It comes in on the left of the buttons, so the
               template and expand buttons stay where they are. */}
           {(title.trim() !== '' || picked) && (
@@ -424,6 +461,11 @@ export function AddTaskInput({
             onClose={() => setPicking(null)}
             onPick={fromTemplate}
           />
+        )}
+        {pending.problem && (
+          <Box role="alert" sx={{ typography: 'caption', color: 'error.main', mt: 0.5, pl: 3.5 }}>
+            {pending.problem}
+          </Box>
         )}
         {quick && (
           <Box

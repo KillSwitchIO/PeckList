@@ -250,6 +250,19 @@ app (ADR-0017 in the project notes). There is no second copy of the UI.
   them as soon as they are not needed: when the web app has re-encoded one (`discardCaptures`,
   shell api 19), when the app leaves the screen (`onStop`; an empty file is a capture still being
   written and stays), and any left over once 10 minutes old, on every resume.
+- **Keyboard pictures** (web: `KeyboardFiles`): the WebView offers keyboards no picture types, so
+  Gboard said the app does not support image pasting. `ShellWebView` (Capacitor's WebView, put in
+  place by `res/layout/capacitor_bridge_layout_main.xml`, which overrides the library's) wraps each
+  field's input connection in `KeyboardContent.wrap`: it offers `image/*`, unless the WebView
+  already offers some. A picture inserted is checked (a content address, not served by the app's
+  own provider, an `image/` type, with the keyboard's read grant), read once, one at a time, off
+  the keyboard's thread, at most 25 MB, and the grant let go. It goes to the web app as the
+  `keyboardFile` event (base64, no name), which pastes it where the focus is, so the details, the
+  full notes editor and the add bar each take it as any pasted picture. Pictures are offered only
+  while the web app listens for the event, so with an older web app from the server the keyboard
+  says the app takes none, as before. No permission, no api level: an older shell never sends one.
+  On a Capacitor upgrade, compare the layout with the library's own and carry over any change
+  (`KeyboardContentTest` pins only the class and the id).
 - **Icon and launch screen**: vector drawables drawn from `web/public/icon.svg` (adaptive icon
   with a monochrome layer for themed icons, and a legacy one for Android 7); the launch screen
   uses the web app's background colors, light and dark.

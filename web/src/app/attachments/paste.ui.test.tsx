@@ -97,7 +97,7 @@ describe('pasting files on a task (Ben, 2026-12-01)', () => {
     expect(names(store)).toEqual(['Gate quote.pdf']);
   });
 
-  it('leaves pastes in other panes alone, such as the add bar', async () => {
+  it('leaves pastes in other panes to them, such as the add bar (it holds its own)', async () => {
     const { store } = await openTask('Fix the gate');
     paste(screen.getByRole('textbox', { name: /add task/i }), [screenshot()]);
     await new Promise((resolve) => setTimeout(resolve, 50));

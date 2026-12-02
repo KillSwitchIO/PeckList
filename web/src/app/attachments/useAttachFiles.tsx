@@ -7,7 +7,7 @@ import { useSyncState } from '../sync/syncContext.ts';
 import { hashFile } from './fileStore.ts';
 
 /** The largest file when the server names none (or there is no server). */
-const DEFAULT_MAX_MB = 25;
+export const DEFAULT_MAX_MB = 25;
 
 /**
  * Adding files to a task (spec: PL-051): from a file picker or dropped on the details. Each is

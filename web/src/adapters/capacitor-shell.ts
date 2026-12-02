@@ -21,6 +21,14 @@ import type {
 } from '../ports/nativeShell.ts';
 import type { ServerInfo } from '../ports/sync.ts';
 
+/** A file's bytes as the shell sends them (base64). */
+function fromBase64(data: string): Uint8Array<ArrayBuffer> {
+  const text = atob(data);
+  const bytes = new Uint8Array(text.length);
+  for (let index = 0; index < text.length; index += 1) bytes[index] = text.charCodeAt(index);
+  return bytes;
+}
+
 /** `ShellPlugin.java` in mobile/android: what it takes and answers. */
 interface ShellPlugin {
   info(): Promise<ShellInfo>;
@@ -38,6 +46,10 @@ interface ShellPlugin {
   clearCarried(): Promise<void>;
   held(): Promise<{ presses?: unknown }>;
   addListener(event: 'held', listener: () => void): Promise<PluginListenerHandle>;
+  addListener(
+    event: 'keyboardFile',
+    listener: (file: { name?: string; mime?: string; data?: string }) => void,
+  ): Promise<PluginListenerHandle>;
   exactAlarms(): Promise<ExactAlarms>;
   allowExactAlarms(): Promise<ExactAlarms>;
   notificationChannels(): Promise<Partial<PhoneChannels>>;
@@ -318,6 +330,13 @@ export function createCapacitorShell(): NativeShell | null {
       ),
     saveSignIn: () => plugin.saveSignIn(),
     discardCaptures: () => plugin.discardCaptures(),
+    onKeyboardFile(listener) {
+      const listening = plugin.addListener('keyboardFile', ({ name, mime, data }) => {
+        if (typeof data !== 'string') return;
+        listener(new File([fromBase64(data)], name ?? '', { type: mime ?? '' }));
+      });
+      return () => void listening.then((handle) => handle.remove());
+    },
     setLanguage: (language) => plugin.setLanguage({ language }),
     setClock: (twentyFour) => plugin.setClock({ twentyFour }),
     store: nativeStoreCalls(plugin),
