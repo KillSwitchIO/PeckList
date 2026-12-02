@@ -239,6 +239,17 @@ app (ADR-0017 in the project notes). There is no second copy of the UI.
   just opens. A notification shown before the update has no token and opens the app once. A news
   notification's thumbs up and dibs buttons also send `like` or `dibs` with the task as the
   `notificationOpen` action, so the web app need not act on an address alone.
+- **Camera button** (web: `AttachButtons`): the web app's hidden
+  `<input type="file" accept="image/*" capture="environment">`, which Capacitor's
+  `BridgeWebChromeClient` hands to the phone's camera app (`ACTION_IMAGE_CAPTURE`, writing to a
+  FileProvider file in the app's own `Pictures` folder). The manifest declares no `CAMERA`
+  permission, so the camera app needs none and Capacitor asks for nothing; keep it that way, or
+  Capacitor starts asking on the tap. `info().camera` (`FEATURE_CAMERA_ANY`; part of the answer,
+  no api level) hides the button on a phone without one. The web app re-encodes the photo (no
+  location, at most 2560 px). The originals may carry where they were taken, so `Captures` deletes
+  them as soon as they are not needed: when the web app has re-encoded one (`discardCaptures`,
+  shell api 19), when the app leaves the screen (`onStop`; an empty file is a capture still being
+  written and stays), and any left over once 10 minutes old, on every resume.
 - **Icon and launch screen**: vector drawables drawn from `web/public/icon.svg` (adaptive icon
   with a monochrome layer for themed icons, and a legacy one for Android 7); the launch screen
   uses the web app's background colors, light and dark.

@@ -26,6 +26,9 @@ const headless: Record<string, Record<string, unknown>> = {
       args: [
         '--headless=new',
         '--window-size=1400,900',
+        // A fake camera, allowed without asking (camera.e2e.ts).
+        '--use-fake-device-for-media-stream',
+        '--use-fake-ui-for-media-stream',
         // Root in a container has no sandbox to drop into.
         ...(process.env.CI ? ['--no-sandbox', '--disable-dev-shm-usage'] : []),
       ],
@@ -33,10 +36,21 @@ const headless: Record<string, Record<string, unknown>> = {
     },
     ...(CHROMEDRIVER_BIN ? { 'wdio:chromedriverOptions': { binary: CHROMEDRIVER_BIN } } : {}),
   },
-  edge: { 'ms:edgeOptions': { args: ['--headless=new', '--window-size=1400,900'] } },
+  edge: {
+    'ms:edgeOptions': {
+      args: [
+        '--headless=new',
+        '--window-size=1400,900',
+        '--use-fake-device-for-media-stream',
+        '--use-fake-ui-for-media-stream',
+      ],
+    },
+  },
   firefox: {
     'moz:firefoxOptions': {
       args: ['-headless', '--width=1400', '--height=900'],
+      // A fake camera, allowed without asking (camera.e2e.ts).
+      prefs: { 'media.navigator.streams.fake': true, 'media.navigator.permission.disabled': true },
       ...(FIREFOX_BIN ? { binary: FIREFOX_BIN } : {}),
     },
   },

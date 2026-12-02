@@ -19,6 +19,8 @@ export function useAttachFiles(task: Task | undefined): {
   add: (files: Iterable<File>) => Promise<void>;
   input: ReactNode;
   problem: string | null;
+  /** Says what went wrong in the files' own line (the camera's photo that can't be read). */
+  report: (problem: string) => void;
   clearProblem: () => void;
 } {
   const workspace = useWorkspace();
@@ -80,6 +82,7 @@ export function useAttachFiles(task: Task | undefined): {
     add,
     input,
     problem,
+    report: setProblem,
     clearProblem: () => setProblem(null),
   };
 }

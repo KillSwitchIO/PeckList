@@ -30,6 +30,10 @@ export class FakeShell implements NativeShell {
   installRequestedBy: string | null | undefined = undefined;
   /** The phone's 12/24-hour setting (`info().clock24`, api 17); undefined: not sent. */
   clock24: boolean | undefined = undefined;
+  /** Whether the phone has a camera (`info().camera`); undefined: an older shell's answer. */
+  camera: boolean | undefined = undefined;
+  /** How many times the web app asked for the camera app's originals to go (api 19). */
+  capturesDiscarded = 0;
 
   constructor(
     public api = 9,
@@ -48,7 +52,12 @@ export class FakeShell implements NativeShell {
         ? {}
         : { installRequestedBy: this.installRequestedBy }),
       ...(this.clock24 === undefined ? {} : { clock24: this.clock24 }),
+      ...(this.camera === undefined ? {} : { camera: this.camera }),
     });
+  }
+  discardCaptures() {
+    this.capturesDiscarded++;
+    return Promise.resolve();
   }
   checkServer() {
     return Promise.resolve({ ok: false as const, problem: 'unreachable' as const });

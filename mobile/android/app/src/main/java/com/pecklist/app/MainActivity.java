@@ -220,7 +220,18 @@ public class MainActivity extends BridgeActivity {
             // Widget ticks a stopped process never sent (Widgets.tick).
             Widgets.sendDue(app);
             Widgets.redraw(app);
+            // Camera captures left over, ten minutes on (Captures).
+            Captures.sweep(app);
         }, "pecklist-pending").start();
+    }
+
+    @Override
+    public void onStop() {
+        // Off screen, nothing is reading a photo: the camera app's originals go, all but an empty
+        // one the camera app (now on screen) has yet to write (Captures, Security M1).
+        Context app = getApplicationContext();
+        new Thread(() -> Captures.discard(app, true), "pecklist-captures").start();
+        super.onStop();
     }
 
     @Override

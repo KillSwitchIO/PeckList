@@ -42,10 +42,10 @@ public class ShellPlugin extends Plugin {
      * 10 brought both notification channels and scheduleReminders' keep (they shipped together in
      * 0.14.0, so a shell at 10 has both), 11 setShortcuts and showKeyboard, 12 setWidgetTasks, 13
      * takeAddText, 14 saveSignIn, 15 setLanguage, 16 the native store (storeLoad and the rest), 17
-     * setClock, 18 the whole store in one read (WholeStoreRead, not a plugin method). The next
-     * method is 19.
+     * setClock, 18 the whole store in one read (WholeStoreRead, not a plugin method), 19
+     * discardCaptures. The next method is 20.
      */
-    private static final int API = 18;
+    private static final int API = 19;
 
     static final String NOTIFICATIONS = "notifications";
 
@@ -125,6 +125,9 @@ public class ShellPlugin extends Plugin {
         // Api 17: the phone's own 12/24-hour setting, which an automatic clock follows on the phone,
         // ahead of the language's (Clock).
         result.put("clock24", DateFormat.is24HourFormat(getContext()));
+        // Whether the phone has a camera, for the web app's camera button (Captures). An answer, not
+        // a method, so no new api level; an older shell leaves it out.
+        result.put("camera", getContext().getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY));
         call.resolve(result);
     }
 
@@ -439,6 +442,20 @@ public class ShellPlugin extends Plugin {
     public void saveSignIn(PluginCall call) {
         android.webkit.CookieManager.getInstance().flush();
         call.resolve();
+    }
+
+    /**
+     * Api 19: the camera app's original photos deleted, once the web app has re-encoded the one it
+     * attaches (web/src/app/attachments/AttachButtons.tsx); they may carry where they were taken
+     * (Captures, Security M1).
+     */
+    @PluginMethod
+    public void discardCaptures(PluginCall call) {
+        Context app = getContext().getApplicationContext();
+        new Thread(() -> {
+            Captures.discard(app, false);
+            call.resolve();
+        }, "pecklist-captures").start();
     }
 
     /**
