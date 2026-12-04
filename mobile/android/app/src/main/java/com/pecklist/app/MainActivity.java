@@ -47,6 +47,9 @@ public class MainActivity extends BridgeActivity {
      */
     private static final long LAUNCH_SCREEN_AT_MOST_MS = 1000;
 
+    /** The launch screen's fade into the page. */
+    private static final long HAND_OVER_MS = 150;
+
     /** The page has shown something (ShellWebViewClient.onPageCommitVisible). Main thread. */
     private boolean pageShown;
 
@@ -129,16 +132,24 @@ public class MainActivity extends BridgeActivity {
     }
 
     /**
-     * The launch screen draws its icon in the middle of the whole screen, while the page's bird is
-     * in the middle of the WebView, which sits between the system bars (keepClearOfSystemBars): the
-     * icon moves there before the screen fades, so the hand-over doesn't jump. Before Android 12 the
-     * launch screen is drawn inside the bars already.
+     * The page's bird is in the middle of the WebView, which sits between the system bars
+     * (keepClearOfSystemBars). The launch screen's icon moves there as the screen fades, from
+     * wherever it is now (LaunchHandOver): on Android 16 the app's window has already laid the
+     * launch screen out inside the bars, and a fixed offset moved it twice (QA, 2026-12-04). That
+     * first move is the system's, drawn before this runs. Before Android 12 there is no icon view.
      */
     private void handOver(SplashScreenViewProvider launchScreen) {
         View icon = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? launchScreen.getIconView() : null;
-        View root = getWindow().getDecorView();
-        if (icon != null) icon.setTranslationY((root.getPaddingTop() - root.getPaddingBottom()) / 2f);
-        launchScreen.getView().animate().alpha(0f).setDuration(150).withEndAction(launchScreen::remove).start();
+        View page = bridge != null ? bridge.getWebView() : null;
+        if (icon != null && page != null) {
+            int[] iconAt = new int[2];
+            int[] pageAt = new int[2];
+            icon.getLocationOnScreen(iconAt);
+            page.getLocationOnScreen(pageAt);
+            float move = LaunchHandOver.iconMove(iconAt[1], icon.getHeight(), pageAt[1], page.getHeight());
+            icon.animate().translationYBy(move).setDuration(HAND_OVER_MS).start();
+        }
+        launchScreen.getView().animate().alpha(0f).setDuration(HAND_OVER_MS).withEndAction(launchScreen::remove).start();
     }
 
     @Override
