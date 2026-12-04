@@ -1,6 +1,6 @@
 import type { GroupTarget } from '../../core/groupDrop.ts';
 import { Box, Button } from '@mui/material';
-import { useState } from 'react';
+import { startTransition, useEffect, useState } from 'react';
 import { subtaskTree } from '../../core/queries.ts';
 import { t } from '../i18n/i18n.ts';
 import type { Task, WorkspaceFile } from '../../core/types.ts';
@@ -44,6 +44,17 @@ function nestsUnderAncestor(
 /** Rows drawn at first, and how many more each "Show more" adds. */
 export const ROW_PAGE = 200;
 const MORE_ROWS = 500;
+
+/** The shortest a row is (one line, compact), for how many fit on the screen. */
+const SHORTEST_ROW = 40;
+
+/**
+ * How many rows a tree draws in the render that puts it on the page: as many as fit on the screen,
+ * and a few more for a scroll that starts at once. The rest follow straight after (TaskTree).
+ */
+function firstScreenRows(height = typeof window === 'undefined' ? 0 : window.innerHeight) {
+  return Math.ceil(height / SHORTEST_ROW) + 5;
+}
 
 /** Where rows dragged in a tree may go: a list's own order, or a group standing for a value. */
 export type DragZone = { listId: string } | { group: GroupTarget | null };
@@ -116,7 +127,19 @@ export function TaskTree({
   );
   // Thousands of rows take seconds to draw: the first ones now, more on asking.
   const [limit, setLimit] = useState(ROW_PAGE);
-  const shown = visible.length > limit ? visible.slice(0, limit) : visible;
+  // A long view comes on the page with the rows that fit on the screen, and the rest are drawn
+  // straight after as a transition, which React draws in slices between the page's own work: the
+  // rows a start shows came 0.4 s sooner with 171 on Today (4x CPU). Every row is then on the page,
+  // as before, for the keyboard, drags and the browser's find. Held until the tree first has more
+  // rows than fit: in the Android app a view can be on the page before its tasks are (they arrive
+  // from the app's own storage), and they then came in whole.
+  const [firstScreen] = useState(() => firstScreenRows());
+  const [allDrawn, setAllDrawn] = useState(false);
+  const overflows = visible.length > firstScreen;
+  useEffect(() => {
+    if (overflows && !allDrawn) startTransition(() => setAllDrawn(true));
+  }, [overflows, allDrawn]);
+  const shown = visible.slice(0, allDrawn ? limit : Math.min(limit, firstScreen));
   const hidden = visible.length - shown.length;
 
   return (
@@ -152,7 +175,8 @@ export function TaskTree({
           />
         </li>
       ))}
-      {hidden > 0 && (
+      {/* Not for the rows still to come straight after: only those past the limit. */}
+      {hidden > 0 && shown.length >= limit && (
         <li>
           <Button
             size="small"
