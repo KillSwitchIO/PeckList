@@ -46,7 +46,7 @@ import { useListView, type ListViewSettings } from './listGrouping.ts';
 import { SortGroupButton, type ListLayout } from '../views/SortGroupButton.tsx';
 import { useNarrowed } from '../views/useNarrowed.tsx';
 import { useListLayout } from './listLayout.ts';
-import { TimelineView } from './TimelineView.tsx';
+import { TimelineView } from '../lazyParts.ts';
 import { ConfirmDialog, ListDialog } from './ListDialog.tsx';
 import { ShareDialog } from './ShareDialog.tsx';
 import { listMembersOf, myRole, type Role } from '../../core/sharing.ts';

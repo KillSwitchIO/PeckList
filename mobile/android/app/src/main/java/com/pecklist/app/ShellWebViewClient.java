@@ -65,6 +65,24 @@ class ShellWebViewClient extends BridgeWebViewClient {
         }
     }
 
+    /** The page's first paint is ready: the launch screen can go (MainActivity.holdLaunchScreen). */
+    @Override
+    public void onPageCommitVisible(WebView view, String url) {
+        super.onPageCommitVisible(view, url);
+        if (activity instanceof MainActivity) ((MainActivity) activity).pageShown();
+    }
+
+    /**
+     * The page has loaded, its start-up screen long since in it. Also lets the launch screen go,
+     * in case a WebView only reports the first paint once it draws, which the launch screen holds
+     * back.
+     */
+    @Override
+    public void onPageFinished(WebView view, String url) {
+        super.onPageFinished(view, url);
+        if (activity instanceof MainActivity) ((MainActivity) activity).pageShown();
+    }
+
     /** The server (or its proxy) wants a client certificate: mutual TLS (R-FB-158). */
     @Override
     public void onReceivedClientCertRequest(WebView view, ClientCertRequest request) {

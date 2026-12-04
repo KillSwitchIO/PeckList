@@ -1,8 +1,10 @@
-import { useEffect, type ReactNode } from 'react';
+import { Suspense, useEffect, type ReactNode } from 'react';
 import { DemoBanner } from '../demo/DemoBanner.tsx';
 import { PhoneSignedOut } from '../native/signedOut.ts';
 import { useViewAs } from '../store/viewAs.ts';
-import { AuthPages } from './AuthPages.tsx';
+import { LoadBoundary, PageLoadFailed } from '../layout/LoadBoundary.tsx';
+import { LoadingScreen } from '../layout/LoadingScreen.tsx';
+import { AuthPages } from '../lazyParts.ts';
 import { JoinQuestion } from './JoinQuestion.tsx';
 import { ViewEnded } from './ViewAsBanner.tsx';
 import { SyncContext, useSyncState } from './syncContext.ts';
@@ -49,7 +51,15 @@ function AuthGate({ children }: { children: ReactNode }) {
   // Viewing as someone: no sign-in here, only the way back.
   const viewAs = useViewAs();
   if (viewAs && phase === 'signed-out') return <ViewEnded />;
-  if (phase === 'signed-out' || phase === 'password-change') return <AuthPages phase={phase} />;
+  // The sign-in pages load when wanted (lazyParts.ts), not with every signed-in start.
+  if (phase === 'signed-out' || phase === 'password-change')
+    return (
+      <LoadBoundary fallback={<PageLoadFailed />}>
+        <Suspense fallback={<LoadingScreen />}>
+          <AuthPages phase={phase} />
+        </Suspense>
+      </LoadBoundary>
+    );
   if (phase === 'join-question') return <JoinQuestion />;
   return <>{children}</>;
 }

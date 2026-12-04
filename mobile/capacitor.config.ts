@@ -8,7 +8,8 @@ const config: CapacitorConfig = {
   appName: 'PeckList',
   webDir: '../web/dist',
   android: {
-    // Matches the PWA manifest's background, so no white flash before the app paints.
+    // Matches the PWA manifest's background, so no white flash before the app paints. MainActivity
+    // sets the WebView's background again from res/values(-night), so a dark phone starts dark.
     backgroundColor: '#FAFAF7',
   },
   plugins: {

@@ -9,6 +9,7 @@ import { createMemoryStorage } from '../adapters/memory-storage.ts';
 import { createUlidGenerator } from '../adapters/ulid-ids.ts';
 import { AppProviders } from '../app/providers.tsx';
 import { preloadPages } from '../app/lazyPages.ts';
+import { preloadParts } from '../app/lazyParts.ts';
 import { AppRoutes } from '../app/routes.tsx';
 import { createAppTheme } from '../app/theme/theme.ts';
 import { createWorkspaceStore, type WorkspaceStore } from '../app/store/workspaceStore.ts';
@@ -59,8 +60,8 @@ export async function renderApp(
   store: WorkspaceStore = testStore(),
   sync?: SyncEngine,
 ) {
-  // Pages that load on first visit are fetched first, as the app does once idle.
-  await preloadPages();
+  // What loads on first use is fetched first, as the app does once the lists are up.
+  await Promise.all([preloadPages(), preloadParts()]);
   const result = render(
     <AppProviders store={store} {...(sync ? { sync } : {})}>
       <MemoryRouter initialEntries={[path]}>

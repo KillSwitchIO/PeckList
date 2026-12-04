@@ -444,15 +444,16 @@ export function TaskDragProvider({
   const api = useMemo<DragApi>(
     () => ({
       dimmed: active?.hidden ?? EMPTY,
-      gesture: (task, depth, onMenu) => ({
+      gesture: (task, depth) => ({
         onPointerDown: (event) => {
           // A press in a popup the row opened (its date picker) never drags the row.
           if (event.button !== 0 || active || !ownEvent(event)) return;
+          // A hold on the checkbox opens the task menu (its own long press); the rest of the row,
+          // its date, tags, marks and subtask toggle included, drags.
+          if ((event.target as Element).closest('[data-row-checkbox]')) return;
           const startX = event.clientX;
           const startY = event.clientY;
           const source = event.currentTarget;
-          // Only a hold on the checkbox opens the menu; a hold on the rest of the row drags.
-          const fromCheckbox = (event.target as Element).closest('[data-row-checkbox]') !== null;
           const touch = event.pointerType === 'touch';
           let armed = !touch;
           let started = false;
@@ -493,12 +494,9 @@ export function TaskDragProvider({
           };
           const up = () => {
             cleanup();
-            // A held finger let go without moving: on the checkbox, the task menu; elsewhere
-            // nothing (and not a tap that opens the task).
-            if (touch && armed && !started) {
-              swallowSoon();
-              if (fromCheckbox) onMenu({ top: startY, left: startX });
-            }
+            // A held finger let go without moving: nothing (and not a tap that opens the task,
+            // its date picker or its subtasks).
+            if (touch && armed && !started) swallowSoon();
           };
           // A phone may cancel a held finger's pointer: its touch events carry on.
           const cancel = () => {
