@@ -2,6 +2,7 @@ package com.pecklist.app;
 
 import android.content.Context;
 import android.content.Intent;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.View;
@@ -11,6 +12,8 @@ import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.content.ContextCompat;
+import androidx.core.splashscreen.SplashScreen;
+import androidx.core.splashscreen.SplashScreenViewProvider;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -37,6 +40,16 @@ public class MainActivity extends BridgeActivity {
 
     private static volatile boolean showing;
 
+    /**
+     * The launch screen stays until the page has painted its own start-up screen, the same bird in
+     * the same place (web/src/app/layout/bootScreen.ts), but never longer than this: past it the
+     * page's screen shows its spinner, which the launch screen cannot.
+     */
+    private static final long LAUNCH_SCREEN_AT_MOST_MS = 1000;
+
+    /** The page has shown something (ShellWebViewClient.onPageCommitVisible). Main thread. */
+    private boolean pageShown;
+
     private long backPressedAt;
 
     /** Whether the app is on screen, where the web app itself shows what is new (BackgroundCheck). */
@@ -46,6 +59,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        SplashScreen launchScreen = SplashScreen.installSplashScreen(this);
         ServerChoice.keepEarlierAgreements(this);
         Consent.Answer leaving = leaveServerIfAsked(getIntent());
         boolean choosing = leaving == Consent.Answer.GO;
@@ -56,7 +70,11 @@ public class MainActivity extends BridgeActivity {
         Usage.watchForCrashes(this);
         config = RuntimeConfig.load(this, ServerChoice.get(this));
         super.onCreate(savedInstanceState);
+        holdLaunchScreen(launchScreen);
         if (bridge != null) {
+            // The app's own background behind the page until it paints, light or dark (Capacitor's
+            // backgroundColor is one color for both: a dark phone saw a light flash).
+            bridge.getWebView().setBackgroundColor(ContextCompat.getColor(this, R.color.launch_background));
             ShellWebViewClient client = new ShellWebViewClient(bridge);
             bridge.setWebViewClient(client);
             checkForGate(client);
@@ -92,6 +110,35 @@ public class MainActivity extends BridgeActivity {
         });
         if (choosing && bridge != null) bridge.getWebView().loadUrl(bridge.getLocalUrl() + "/connect");
         if (leaving == Consent.Answer.ASK) askToChangeServer();
+    }
+
+    /**
+     * Keeps the launch screen up until the page has painted (or for {@link #LAUNCH_SCREEN_AT_MOST_MS}),
+     * so a start goes from the launch screen's bird to the page's with no blank page between.
+     */
+    private void holdLaunchScreen(SplashScreen launchScreen) {
+        long since = SystemClock.uptimeMillis();
+        launchScreen.setKeepOnScreenCondition(
+            () -> !pageShown && SystemClock.uptimeMillis() - since < LAUNCH_SCREEN_AT_MOST_MS);
+        launchScreen.setOnExitAnimationListener(this::handOver);
+    }
+
+    /** The page has shown its first paint. */
+    void pageShown() {
+        pageShown = true;
+    }
+
+    /**
+     * The launch screen draws its icon in the middle of the whole screen, while the page's bird is
+     * in the middle of the WebView, which sits between the system bars (keepClearOfSystemBars): the
+     * icon moves there before the screen fades, so the hand-over doesn't jump. Before Android 12 the
+     * launch screen is drawn inside the bars already.
+     */
+    private void handOver(SplashScreenViewProvider launchScreen) {
+        View icon = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? launchScreen.getIconView() : null;
+        View root = getWindow().getDecorView();
+        if (icon != null) icon.setTranslationY((root.getPaddingTop() - root.getPaddingBottom()) / 2f);
+        launchScreen.getView().animate().alpha(0f).setDuration(150).withEndAction(launchScreen::remove).start();
     }
 
     @Override

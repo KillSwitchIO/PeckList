@@ -1,6 +1,6 @@
 import { Suspense } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router';
-import { PasskeyEnroll } from './sync/AuthPages.tsx';
+import { PasskeyEnroll } from './lazyParts.ts';
 import { t } from './i18n/i18n.ts';
 import { DayView } from './views/DayView.tsx';
 import { AppShell } from './layout/AppShell.tsx';
@@ -24,6 +24,7 @@ import {
 import { DueDatesView } from './views/DueDatesView.tsx';
 import { CompletedView } from './views/CompletedView.tsx';
 import { useShellInfo } from './native/shell.ts';
+import { START_PATH } from './startPath.ts';
 import {
   AdminPage,
   CalendarPage,
@@ -73,7 +74,8 @@ export function AppRoutes() {
     // Pages inside the shell wait inside it (AppShell); this covers the ones outside it.
     <Suspense fallback={<LoadingScreen />}>
       <Routes>
-        <Route path="/" element={<Navigate to="/today" replace />} />
+        {/* Only a page that moved here by itself: a start at the root opens on Today (main.tsx). */}
+        <Route path="/" element={<Navigate to={START_PATH} replace />} />
         <Route path="/login" element={<SignedInAlready />} />
         <Route path="/signup" element={<SignedInAlready />} />
         <Route path="/join/:token" element={<SignedInAlready />} />

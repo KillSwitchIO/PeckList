@@ -211,8 +211,9 @@ their start; the due date is the deadline.
   it. Files sync through the server (up to `ATTACHMENT_MAX_MB`, 25 MB by default); a larger one is
   refused before it is added.
 - **Complete**: the circle on the left, or <kbd>Space</kbd>. **Won't do** is in the task's menu.
-- **Move**: drag it up or down (on a phone, hold it a moment first); the task rides along under
-  your finger, and near the top or bottom of the screen the page scrolls on. In a list's own order a
+- **Move**: drag it up or down (on a phone, hold it a moment first, anywhere on the row but its
+  checkbox: the title, date, tags or the space around them); the task rides along under your
+  finger, and near the top or bottom of the screen the page scrolls on. In a list's own order a
   line shows where it will land: drag it right to make it a subtask, left to undo that, or drop it
   on the middle of another task to nest it there; a list sorted another way switches to its own
   order when you drop. Into another group, the whole group lights up and the task takes its value:

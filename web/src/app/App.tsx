@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { BrowserRouter } from 'react-router';
 import { BackgroundCheckPrompt } from './native/BackgroundCheck.tsx';
 import { NativeFirstRun } from './native/FirstRun.tsx';
@@ -15,11 +15,8 @@ import { installBackHandler } from './native/back.ts';
 import { forgetServiceWorker, isBundledApp, nativeShell } from './native/shell.ts';
 import { AppProviders } from './providers.tsx';
 import { UpdatePrompt } from './pwa/UpdatePrompt.tsx';
-import { preloadEditor } from './editor/preloadEditor.ts';
-import { preloadPages } from './lazyPages.ts';
-import { preloadQuickAddParser } from './tasks/quickAddParser.ts';
-import { loadSymbolCatalog } from './lists/listSymbols.ts';
 import { AppRoutes } from './routes.tsx';
+import { FetchAhead } from './FetchAhead.tsx';
 import { CrashBoundary, NativeCrashOffer } from './telemetry/CrashBoundary.tsx';
 import { browserApp } from './store/browserStore.ts';
 import { ViewAsContext } from './store/viewAs.ts';
@@ -31,26 +28,6 @@ if (nativeShell()) installBackHandler();
 
 export function App() {
   const [{ store, sync, viewAs }] = useState(browserApp);
-  // Once the lists are up and the page is idle, fetch what loads on first use (R-FB-94): the
-  // pages split off the first load, and the notes editor, so the first task opened is quick too.
-  useEffect(() => {
-    const later = (work: () => void) =>
-      typeof requestIdleCallback === 'function'
-        ? requestIdleCallback(work, { timeout: 5000 })
-        : setTimeout(work, 2000);
-    // Only ahead of time: what fails here is fetched again when it is wanted.
-    later(() => {
-      // Quick add's date parser too, so it reads dates offline on a page without a service worker.
-      for (const fetchAhead of [
-        preloadEditor,
-        preloadPages,
-        loadSymbolCatalog,
-        preloadQuickAddParser,
-      ]) {
-        fetchAhead().catch(() => undefined);
-      }
-    });
-  }, []);
   return (
     <ViewAsContext.Provider value={viewAs}>
       <AppProviders store={store} sync={sync}>
@@ -70,6 +47,8 @@ export function App() {
           <NativeClock />
           <PushClock />
           <BackgroundCheckPrompt />
+          {/* Inside the providers: only once the workspace is open (FetchAhead). */}
+          <FetchAhead />
         </BrowserRouter>
         {viewAs && <ViewAsBanner view={viewAs} />}
         {!bundled && <UpdatePrompt />}

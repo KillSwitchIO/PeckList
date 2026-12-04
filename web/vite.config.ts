@@ -48,14 +48,17 @@ export default defineConfig({
     react(),
     // The start-up screen in the page itself, so the first paint is PeckList and not a blank page
     // while the app's code loads (src/app/layout/bootScreen.ts). public/boot.js picks light or dark.
+    // Both go first in the head, ahead of the app's script and its preloads: boot.js holds the page
+    // until it has arrived, and behind fifty preloads on a server that takes six requests at a time
+    // the start-up screen came 0.2 s late (4x CPU).
     {
       name: 'pecklist-boot-screen',
       transformIndexHtml: (html) =>
         html
           .replace('<div id="root"></div>', `<div id="root">${BOOT_SCREEN_HTML}</div>`)
           .replace(
-            '</head>',
-            `<style>${BOOT_SCREEN_CSS}</style><script src="/boot.js"></script></head>`,
+            '<meta charset="UTF-8" />',
+            `<meta charset="UTF-8" /><style>${BOOT_SCREEN_CSS}</style><script src="/boot.js"></script>`,
           ),
     },
     workspaceValidator(fileURLToPath(new URL('../schema/workspace.schema.json', import.meta.url))),

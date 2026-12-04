@@ -112,12 +112,20 @@ export const config: WebdriverIO.Config = {
     // A cold browser on a busy CI runner can take longer than waitforTimeout to start the app the
     // first time (the bundle parsed and compiled, the service worker installed): the first test
     // then found no page at all. Start it once here, with room to spare, so tests begin warm.
+    // Started means drawn: the start-up and loading screens gone and the app's own page there (the
+    // lists, or a server's sign-in page). Not the address: the root becomes /today before the first
+    // render (startPath.ts), and a test that went on while this page still made its databases found
+    // them held for good; nor the navigation, which a signed-out server page does not have.
     await browser.url('/');
-    await browser.waitUntil(async () => (await browser.getUrl()).includes('/today'), {
-      timeout: 90_000,
-      interval: 500,
-      timeoutMsg: 'the app did not start within 90 s',
-    });
+    await browser.waitUntil(
+      () =>
+        browser.execute(
+          () =>
+            document.querySelector('.pl-boot') === null &&
+            document.querySelector('#root > *') !== null,
+        ),
+      { timeout: 90_000, interval: 500, timeoutMsg: 'the app did not start within 90 s' },
+    );
   },
   // A failed test leaves what the browser showed: a screenshot, the page and its address (kept by
   // CI as job artifacts).

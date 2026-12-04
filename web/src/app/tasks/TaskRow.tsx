@@ -253,16 +253,26 @@ function TaskRowContent({
   const [moving, setMoving] = useState(false);
   // A hold on the row starts picking where the page picks (Due dates); the menu is the checkbox's.
   const longPress = useLongPress(() => onHold?.());
+  // Not from a hold on the checkbox: that one is the menu's.
+  const rowHold = {
+    ...longPress,
+    onPointerDown: (event: React.PointerEvent) => {
+      if ((event.target as Element).closest('[data-row-checkbox]')) return;
+      longPress.onPointerDown(event);
+    },
+  };
   const checkboxHold = useLongPress((position) => {
     // Until the finger lifts (and a moment after), closing is the lift's click, not a choice.
+    // Android may end the held touch with a cancel instead (its own long press, or the finger
+    // moving on): no click follows that, and the menu must close on the next tap or Back.
     heldOpen.current = Infinity;
-    window.addEventListener(
-      'pointerup',
-      () => {
-        heldOpen.current = performance.now();
-      },
-      { once: true, capture: true },
-    );
+    const lifted = () => {
+      heldOpen.current = performance.now();
+      window.removeEventListener('pointerup', lifted, true);
+      window.removeEventListener('pointercancel', lifted, true);
+    };
+    window.addEventListener('pointerup', lifted, true);
+    window.addEventListener('pointercancel', lifted, true);
     setMenu({ position });
   });
   // A menu a hold opened ignores the click that lifting the finger sends onto its backdrop.
@@ -277,7 +287,7 @@ function TaskRowContent({
   const apply = useApply();
   const drag = useTaskDrag();
   const dragging = draggable && canEdit && drag !== null;
-  const gesture = dragging ? drag.gesture(task, depth, (position) => setMenu({ position })) : null;
+  const gesture = dragging ? drag.gesture(task, depth) : null;
   const dimmed = drag?.dimmed.has(task.id) ?? false;
   // Keyboard moves: Alt+Up/Down among its siblings, Alt+Right/Left to nest and outdent.
   const keyMove = (key: string): boolean => {
@@ -398,7 +408,6 @@ function TaskRowContent({
       openedFromRow(task.id, event.detail === 0);
       open(task.id);
     },
-    ...(gesture ?? {}),
     ...(dragging
       ? {
           onKeyDown: (event: React.KeyboardEvent) => {
@@ -494,11 +503,19 @@ function TaskRowContent({
             // A right click in a popup the row opened (its date picker) is the popup's.
             if (!ownEvent(event)) return;
             event.preventDefault();
-            if (pointerKind.current === 'touch' || pointerKind.current === 'pen') return;
+            // A finger's long press is not a right click. Chrome says which it was on the event
+            // itself, and must be asked: it may send a long press's menu to the row next to the
+            // finger (it nudges a long press toward something to press), which saw no press.
+            const kind =
+              (event.nativeEvent as Partial<PointerEvent>).pointerType || pointerKind.current;
+            if (kind === 'touch' || kind === 'pen') return;
             setMenu({ position: { top: event.clientY, left: event.clientX } });
           }}
-          // A draggable row's own gesture covers the touch long-press (menu, or drag on moving).
-          {...(gesture || !onHold ? {} : longPress)}
+          // A hold anywhere on the row but its checkbox: the drag where rows drag, else picking
+          // where the page picks (Due dates). On the whole row, not the title button alone: a
+          // phone's row is mostly its details line, date and padding (0.17.0 dragged from the
+          // title only).
+          {...(gesture ?? (onHold ? rowHold : {}))}
           data-compact={compact ? '' : undefined}
           sx={{
             position: 'relative',

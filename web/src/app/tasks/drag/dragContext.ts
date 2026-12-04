@@ -12,11 +12,13 @@ export const DRAG_START_PX = 6;
 export interface DragApi {
   /** Ids dimmed while dragging (the task and its subtasks) */
   dimmed: ReadonlySet<Id>;
-  /** Pointer handlers for a row's main area; `onMenu` is a touch hold on its checkbox, let go without a drag. */
+  /**
+   * Pointer handlers for a whole row: a press anywhere on it drags, except on its checkbox (a
+   * hold there is the checkbox's own: the task menu).
+   */
   gesture: (
     task: Task,
     depth: number,
-    onMenu: (point: { top: number; left: number }) => void,
   ) => {
     onPointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
     onClickCapture: (event: { preventDefault: () => void; stopPropagation: () => void }) => void;

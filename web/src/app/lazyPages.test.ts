@@ -26,3 +26,25 @@ describe('the pages that load on first visit', () => {
     expect(preloaded.split(/[\s,]+/)).toContain(name);
   });
 });
+
+// The parts of the frame split off the first load (lazyParts.ts), held to the same two rules.
+describe('the parts of the frame that load on first use', () => {
+  const source = readFileSync('src/app/lazyParts.ts', 'utf8');
+  const parts = [...source.matchAll(/export const (\w+) = lazyPart\(\(\) =>([\s\S]*?)\n\);/g)];
+
+  it('are all found', () => {
+    expect(parts.length).toBeGreaterThanOrEqual(5);
+  });
+
+  it.each(parts.map(([, name, body]) => [name, body] as const))(
+    '%s is fetched again after a failure',
+    (_, body) => {
+      expect(body).toMatch(/^\s*importAgain\(\(\) => import\(/);
+    },
+  );
+
+  it.each(parts.map(([, name]) => name))('%s is fetched ahead', (name) => {
+    const preloaded = /export function preloadParts[\s\S]*?\[([\s\S]*?)\]/.exec(source)?.[1] ?? '';
+    expect(preloaded.split(/[\s,]+/)).toContain(name);
+  });
+});

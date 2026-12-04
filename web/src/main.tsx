@@ -6,9 +6,14 @@ import { createRoot } from 'react-dom/client';
 import { App } from './app/App.tsx';
 import { applyLanguageChoice, rememberedChoice } from './app/i18n/language.ts';
 import { browserApp } from './app/store/browserStore.ts';
+import { startOnToday } from './app/startPath.ts';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('missing #root element');
+
+// The root address opens on Today before the first render, not through the route's redirect after
+// it (startPath.ts): the Android app opens its server at the root on every start.
+startOnToday();
 
 // The workspace, unsynced changes and files move to the new databases before anything opens them.
 // Never for long: a slow disk or a deletion held up by another tab must not leave a blank page.

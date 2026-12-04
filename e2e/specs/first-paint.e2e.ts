@@ -65,6 +65,9 @@ describe('opening the app (PL-149)', () => {
     // web/src/app/layout/bootScreen.ts, written in by web/vite.config.ts; boot.js picks the theme.
     expect(html).toContain('<div class="pl-boot"');
     expect(html).toContain('<script src="/boot.js"></script>');
+    // Ahead of the app's script and its preloads, which boot.js would otherwise queue behind.
+    expect(html.indexOf('/boot.js')).toBeLessThan(html.indexOf('rel="modulepreload"'));
+    expect(html.indexOf('/boot.js')).toBeLessThan(html.indexOf('type="module"'));
     // The app's first render takes its place: left behind, it would cover the app.
     await expect($("//h1[normalize-space()='All']")).toBeDisplayed();
     expect(await browser.execute(() => document.querySelectorAll('.pl-boot').length)).toBe(0);

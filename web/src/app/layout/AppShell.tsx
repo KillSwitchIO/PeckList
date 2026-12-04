@@ -49,7 +49,7 @@ import { SidebarLists } from '../lists/SidebarLists.tsx';
 import { SidebarTags } from '../tags/SidebarTags.tsx';
 import { useTaskSelection } from '../tasks/selection.ts';
 import { focusRow } from '../tasks/detailFocus.ts';
-import { TaskDetail } from '../tasks/TaskDetail.tsx';
+import { EasterEggs, TaskDetail } from '../lazyParts.ts';
 import { isBlankDraft, settleDraft } from '../tasks/drafts.ts';
 import { UndoToast } from '../tasks/UndoToast.tsx';
 import { ProfileButton } from './ProfileButton.tsx';
@@ -71,7 +71,6 @@ import { AppLogo } from '../views/EmptyMark.tsx';
 import { mayCleanUp, useSyncState } from '../sync/syncContext.ts';
 import { BottomSheet } from './BottomSheet.tsx';
 import { NotificationLinks } from '../notifications/NotificationLinks.tsx';
-import { EasterEggs } from '../fun/EasterEggs.tsx';
 import { useHoldToHatch } from '../fun/useHoldToHatch.ts';
 import { UpdateNotice } from './VersionStatus.tsx';
 import { PeekSidebar } from './PeekSidebar.tsx';
@@ -375,21 +374,26 @@ function AppFrame() {
       ? DETAIL_WIDTH
       : `clamp(${DETAIL_MIN}px, ${detailWidth}px, calc(100vw - ${drawerWidth + LIST_MIN}px))`;
 
+  // The details load on first use (lazyParts.ts): fetched ahead once the lists are up, so by the
+  // first task opened they are usually here; one that could not be fetched says so in the panel.
   const detail = selectedId ? (
-    <TaskDetail
-      key={selectedId}
-      taskId={selectedId}
-      onClose={close}
-      expanded={expanded}
-      {...(isPhone
-        ? {}
-        : {
-            onToggleExpanded: () => {
-              if (expanded && full) leaveFull();
-              setExpandedId(expanded ? null : selectedId);
-            },
-          })}
-    />
+    <LoadBoundary key={selectedId} fallback={<PageLoadFailed />}>
+      <Suspense fallback={null}>
+        <TaskDetail
+          taskId={selectedId}
+          onClose={close}
+          expanded={expanded}
+          {...(isPhone
+            ? {}
+            : {
+                onToggleExpanded: () => {
+                  if (expanded && full) leaveFull();
+                  setExpandedId(expanded ? null : selectedId);
+                },
+              })}
+        />
+      </Suspense>
+    </LoadBoundary>
   ) : null;
 
   return (
@@ -598,7 +602,12 @@ function AppFrame() {
         <PullToRefresh />
         <ReminderScheduler />
         <NotificationLinks />
-        <EasterEggs />
+        {/* Loads on first use, as the details do; nothing to say if it could not. */}
+        <LoadBoundary fallback={null}>
+          <Suspense fallback={null}>
+            <EasterEggs />
+          </Suspense>
+        </LoadBoundary>
         <ProviderPhotoSync />
         <ShortcutsDialog open={shortcuts.helpOpen} onClose={shortcuts.closeHelp} />
 
