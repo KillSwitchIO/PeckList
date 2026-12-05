@@ -2,6 +2,9 @@ import { browser } from '@wdio/globals';
 
 // The app's storage in a real browser (IndexedDB), written as a version of PeckList left it.
 
+/** A page of the app's origin that runs none of it: a static file, served by the worker as is. */
+const NO_APP = '/favicon.svg';
+
 export interface Document {
   schemaVersion: number;
   entities: Record<string, { id: string }[]>;
@@ -19,6 +22,12 @@ export interface Document {
  * `tasks`: that many tasks in place of the document's own, each a copy of its first one with its
  * own id and title ("Task 1" and on). They are made in the page: a big document sent through
  * WebDriver stalls Chrome's session. `today`: that many of them start today, the rest undated.
+ *
+ * Written from a page of the app's origin with no app in it (a static file), not from the app the
+ * last step left open: that app keeps its workspace in memory and can save it back over what was
+ * just written. The import spec in file-versions found its storage still holding the tasks the
+ * test before had imported ("Imported: 0 new tasks"), on every CI run of !616 from 2026-12-04
+ * 23:59 UTC.
  */
 export async function store(
   document: Document | null,
@@ -26,6 +35,7 @@ export async function store(
   tasks = 0,
   today = 0,
 ) {
+  await browser.url(NO_APP);
   await browser.execute(
     async (document, form, tasks, today) => {
       if (document && tasks > 0) {
