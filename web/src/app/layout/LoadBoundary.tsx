@@ -3,6 +3,7 @@ import { Component, type ReactNode } from 'react';
 import { t } from '../i18n/i18n.ts';
 import { forgetFailedLoads } from '../lazyAgain.tsx';
 import { isLoadFailure } from '../loadOnce.ts';
+import { useDropStartSnapshot } from '../startup/useDropStartSnapshot.ts';
 
 /**
  * Around a part of the screen that loads on first use (a page, the notes editor). When that part
@@ -44,6 +45,8 @@ export class LoadBoundary extends Component<
 
 /** In the page area: the page could not be fetched. Nothing broke, so there is nothing to report. */
 export function PageLoadFailed() {
+  // Not a screen of rows: the last-seen start screen goes (startSnapshot.ts).
+  useDropStartSnapshot();
   return (
     <Box sx={{ maxWidth: 520, py: 3, display: 'grid', gap: 1.5, justifyItems: 'start' }}>
       <Typography variant="h5" component="h1">

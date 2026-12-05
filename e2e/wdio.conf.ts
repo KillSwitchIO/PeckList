@@ -126,6 +126,10 @@ export const config: WebdriverIO.Config = {
         ),
       { timeout: 90_000, interval: 500, timeoutMsg: 'the app did not start within 90 s' },
     );
+    // No last-seen screen over the page at later starts (web/src/app/startup/startSnapshot.ts):
+    // its text would match a spec's selectors while taps on it do nothing. start-snapshot.e2e.ts
+    // turns it back on.
+    await browser.execute(() => localStorage.setItem('pecklist.startSnapshot.off', '1'));
   },
   // A failed test leaves what the browser showed: a screenshot, the page and its address (kept by
   // CI as job artifacts).

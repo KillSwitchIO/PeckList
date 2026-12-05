@@ -24,6 +24,13 @@ with Obtainium), connecting, the browser sign-in and notifications are on their 
 Each device keeps a full copy of everything its person can see, so the app works without a
 connection: add, edit, complete, move. Changes wait on the device and sync when it is back online.
 
+To start faster, PeckList shows the screen you last saw (Today, say) the moment it opens, and your
+live lists take its place a second later. That screen is for looking at only: taps on it do
+nothing until the live one is there. It shows only if nothing has changed since, so a new day, a
+new version, another language or theme, or a different window width shows the usual start-up screen
+instead. It holds what the screen showed (task titles, list and tag names, never notes or pictures)
+and sits in the browser's storage with the rest of your data.
+
 ## How sync works
 
 - Every change is stored per field with a timestamp. When two devices change the same task, each
@@ -116,8 +123,8 @@ Several lists for Todoist, Microsoft To Do or iCalendar download as one .zip; pi
 ## Signing out
 
 **Log out** is in the profile menu (your picture in the top right). It sends any changes still
-waiting first, then signs out and clears this device: your tasks, files and sync progress are
-removed from the browser or the app, so nobody opening it afterwards (offline included) can read
+waiting first, then signs out and clears this device: your tasks, files, sync progress and the
+last-seen start screen are removed from the browser or the app, so nobody opening it afterwards (offline included) can read
 them, and this device stops getting your notifications. Sign in again and everything comes back
 from the server. When some changes could not reach the server (you are offline), it asks before
 logging out, since clearing the device would lose them. The cloud next to it shows how syncing

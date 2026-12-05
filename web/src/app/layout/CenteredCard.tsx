@@ -1,9 +1,11 @@
 import { Box, Paper, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
+import { useDropStartSnapshot } from '../startup/useDropStartSnapshot.ts';
 
 /**
  * A page that is one card in the middle: signing in, making an account, connecting to a server.
- * `footer` goes under the card (the privacy policy link on the sign-in pages).
+ * `footer` goes under the card (the privacy policy link on the sign-in pages). The last-seen start
+ * screen (startSnapshot.ts) goes when one shows: the join question, a crash, a part that did not load.
  */
 export function CenteredCard({
   title,
@@ -16,6 +18,7 @@ export function CenteredCard({
   children: ReactNode;
   footer?: ReactNode;
 }) {
+  useDropStartSnapshot();
   return (
     <Box
       component="main"

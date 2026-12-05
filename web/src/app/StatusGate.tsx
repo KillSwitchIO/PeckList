@@ -5,18 +5,25 @@ import { alpha, Box, Button, Typography, useTheme } from '@mui/material';
 import { useState, type ReactNode } from 'react';
 import { t } from './i18n/i18n.ts';
 import { LoadingScreen } from './layout/LoadingScreen.tsx';
+import { useDropStartSnapshot } from './startup/useDropStartSnapshot.ts';
 import { useStoreState } from './store/hooks.ts';
 
 /** Renders the app only once the workspace is open; explains anything that stops it opening. */
 export function StatusGate({ children }: { children: ReactNode }) {
+  const status = useStoreState((state) => state.status);
+  if (status === 'ready') return <>{children}</>;
+  if (status === 'loading') return <LoadingScreen label={t('status.loading')} />;
+  return <StoreProblem />;
+}
+
+/** Why the workspace did not open, and the one thing to do. */
+function StoreProblem() {
   const theme = useTheme();
   const status = useStoreState((state) => state.status);
   const problem = useStoreState((state) => state.problem);
   const upgrade = useStoreState((state) => state.upgrade);
   const [upgrading, setUpgrading] = useState(false);
-
-  if (status === 'ready') return <>{children}</>;
-  if (status === 'loading') return <LoadingScreen label={t('status.loading')} />;
+  useDropStartSnapshot();
 
   const details =
     problem?.kind === 'needs-app-update'
