@@ -2,6 +2,7 @@ package com.pecklist.app;
 
 import android.app.Activity;
 import android.content.Context;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.webkit.ClientCertRequest;
 import android.webkit.WebResourceError;
@@ -15,7 +16,8 @@ import org.json.JSONObject;
 
 /**
  * Capacitor's WebView client, plus a page of our own when the server cannot be reached on a
- * start with nothing cached yet (once the app has loaded, its service worker serves it offline).
+ * start with nothing cached yet (once the app has loaded, its service worker serves it offline,
+ * after a try or two more: {@link StartRetry}).
  * Capacitor's own error page would load at https://localhost, where the bridge is not injected in
  * server mode; this one is shown at the server's origin, so its "Use another server" button can
  * reach the PeckListShell plugin.
@@ -25,6 +27,13 @@ class ShellWebViewClient extends BridgeWebViewClient {
     private final Context context;
     private final Activity activity;
     private final Bridge shellBridge;
+    private final StartRetry retry = new StartRetry();
+    /**
+     * A failed load is being tried again. Until the server's page shows, an end reported meanwhile
+     * is the failed load's (its error page, or a late onPageFinished after the retry has started:
+     * the launch screen went 0.6-1.2 s early on the emulator, leaving an empty screen).
+     */
+    private volatile boolean retrying;
 
     ShellWebViewClient(Bridge bridge) {
         super(bridge);
@@ -69,7 +78,7 @@ class ShellWebViewClient extends BridgeWebViewClient {
     @Override
     public void onPageCommitVisible(WebView view, String url) {
         super.onPageCommitVisible(view, url);
-        if (activity instanceof MainActivity) ((MainActivity) activity).pageShown();
+        shown(view);
     }
 
     /**
@@ -80,7 +89,22 @@ class ShellWebViewClient extends BridgeWebViewClient {
     @Override
     public void onPageFinished(WebView view, String url) {
         super.onPageFinished(view, url);
-        if (activity instanceof MainActivity) ((MainActivity) activity).pageShown();
+        shown(view);
+    }
+
+    /** The launch screen can go, unless a retry is on its way and this is not yet the web app's page. */
+    private void shown(WebView view) {
+        if (!(activity instanceof MainActivity)) return;
+        if (!retrying) {
+            ((MainActivity) activity).pageShown();
+            return;
+        }
+        // The web app's page has its root (with the start-up screen in it) from its first paint.
+        view.evaluateJavascript("document.getElementById('root')!==null", painted -> {
+            if (!retrying || !"true".equals(painted)) return;
+            retrying = false;
+            ((MainActivity) activity).pageShown();
+        });
     }
 
     /** The server (or its proxy) wants a client certificate: mutual TLS (R-FB-158). */
@@ -93,18 +117,40 @@ class ShellWebViewClient extends BridgeWebViewClient {
         ClientCert.answer(activity, request);
     }
 
+    /**
+     * The server's page failed to load. For a reason that may pass (no network, a name not found,
+     * refused, timed out: {@link StartRetry#outage}), once or twice more first, as the service
+     * worker may have the page cached and only have been starting; then the offline page.
+     */
     @Override
     public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
         super.onReceivedError(view, request, error);
-        if (request.isForMainFrame()) showOffline(view, request);
+        if (!request.isForMainFrame()) return;
+        if (StartRetry.outage(error.getErrorCode())) failed(view, request);
+        else showOffline(view, request);
     }
 
     @Override
     public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
         super.onReceivedHttpError(view, request, response);
         // A proxy that cannot reach the server answers for it; any other status is the server's own.
-        int status = response.getStatusCode();
-        if (request.isForMainFrame() && (status == 502 || status == 503 || status == 504)) showOffline(view, request);
+        // The worker may have the page cached here too: the proxy's answer can come first.
+        if (request.isForMainFrame() && StartRetry.proxyOutage(response.getStatusCode())) failed(view, request);
+    }
+
+    /** A main-frame load failed for a reason that may pass: load it again, or the offline page. */
+    private void failed(WebView view, WebResourceRequest request) {
+        String url = request.getUrl().toString();
+        String server = ServerChoice.get(context);
+        boolean ours = server != null && ServerChoice.sameOrigin(server, url);
+        long wait = retry.next(SystemClock.uptimeMillis(), ours, request.getMethod());
+        if (wait >= 0) {
+            // The launch screen stays up meanwhile (onPageFinished comes for the failed load too).
+            retrying = true;
+            view.postDelayed(() -> view.loadUrl(url), wait);
+            return;
+        }
+        showOffline(view, request);
     }
 
     /**
@@ -133,14 +179,15 @@ class ShellWebViewClient extends BridgeWebViewClient {
     private void showOffline(WebView view, WebResourceRequest request) {
         String server = ServerChoice.get(context);
         if (server == null || !ServerChoice.sameOrigin(server, request.getUrl().toString())) return;
+        retrying = false;
         String host = server.replaceFirst("^https?://", "");
         // Quoted as JavaScript, then as an attribute (audit A5): safe whatever the address holds,
         // not only because ServerChoice.normalize keeps it an origin.
-        String retry = TextUtils.htmlEncode("location.replace(" + JSONObject.quote(server + "/") + ")");
+        String tryAgain = TextUtils.htmlEncode("location.replace(" + JSONObject.quote(server + "/") + ")");
         view.loadDataWithBaseURL(server + "/", card(
             context.getString(R.string.offline_title),
             context.getString(R.string.offline_body, host),
-            "<button class=\"go\" onclick=\"" + retry + "\">" + E(R.string.offline_retry) + "</button>" +
+            "<button class=\"go\" onclick=\"" + tryAgain + "\">" + E(R.string.offline_retry) + "</button>" +
             shellButton("other", R.string.offline_other, "chooseServer", "{}")
         ), "text/html", "utf-8", null);
     }
@@ -149,6 +196,7 @@ class ShellWebViewClient extends BridgeWebViewClient {
     void showGate(WebView view) {
         String server = ServerChoice.get(context);
         if (server == null) return;
+        retrying = false;
         String host = server.replaceFirst("^https?://", "");
         view.post(() -> view.loadDataWithBaseURL(server + "/", card(
             context.getString(R.string.gate_title),
