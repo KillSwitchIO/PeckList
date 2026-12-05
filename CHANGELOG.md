@@ -16,10 +16,13 @@ minor release may break things; every break is listed under **Breaking changes**
 - Hold a task row anywhere on Android 16, and start faster
 - Launch screen bird no longer drops twice at the hand-over
 - The Android app starts offline from its cache again
+- A signed-out server opened offline shows the sign-in page
 
 ### Performance
 
 - Draw a long view's first screen of rows first
+- A start shows the last-seen first screen while the live one loads
+- The build's hashed files come straight from the precache
 
 ## [0.18.0-rc.1] - 2026-12-05
 
