@@ -262,6 +262,27 @@ public abstract class CalendarProviderContract
     }
 
     [Fact]
+    public async Task A_created_calendar_can_be_deleted_with_its_events_and_deleting_it_again_is_done()
+    {
+        var target = await TargetAsync(Cancel);
+        if (!target.Provider.Capabilities.CreateCalendar) return;
+        var made = await target.Provider.CreateCalendarAsync(target.Connection, "PeckList", Cancel);
+        await target.Provider.CreateEventAsync(target.Connection, made.Id,
+            new EventData("First", "", CalendarTime.Date("2026-11-03"), CalendarTime.Date("2026-11-04")), Cancel);
+
+        await target.Provider.DeleteCalendarAsync(target.Connection, made.Id, Cancel);
+
+        var listed = await target.Provider.CalendarsAsync(target.Connection, Cancel);
+        Assert.DoesNotContain(listed, each => each.Id == made.Id);
+        // The account's own calendar is untouched.
+        Assert.Contains(listed, each => each.Id == target.CalendarId);
+        var gone = await Assert.ThrowsAsync<CalendarProblem>(() => target.Provider.ChangesAsync(target.Connection, made.Id, null, Cancel));
+        Assert.Equal((CalendarProblemKind.NotFound, "calendar_not_found"), (gone.Kind, gone.Code));
+        // Gone already counts as deleted.
+        await target.Provider.DeleteCalendarAsync(target.Connection, made.Id, Cancel);
+    }
+
+    [Fact]
     public async Task Watching_opens_a_channel_exactly_when_the_provider_can_push()
     {
         var target = await TargetAsync(Cancel);

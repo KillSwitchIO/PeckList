@@ -97,6 +97,16 @@ public sealed partial class GoogleCalendarProvider(HttpClient http, IGoogleClien
     }
 
     /// <inheritdoc />
+    public async Task DeleteCalendarAsync(CalendarConnection connection, string calendarId, CancellationToken cancellation)
+    {
+        // The calendar.app.created scope lets the app delete the calendars it made, and only those.
+        var (response, body) = await SendAsync(connection, () => new HttpRequestMessage(HttpMethod.Delete, Api("calendars/" + Escape(calendarId))), cancellation);
+        // Gone already counts as deleted.
+        if (response.IsSuccessStatusCode || response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone) return;
+        throw GoogleHttp.Problem(response, body);
+    }
+
+    /// <inheritdoc />
     public async Task<RemoteChanges> ChangesAsync(CalendarConnection connection, string calendarId, string? syncToken, CancellationToken cancellation)
     {
         var changed = new List<RemoteEvent>();

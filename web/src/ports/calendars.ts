@@ -96,9 +96,19 @@ export interface CalendarsApi {
   }): Promise<CalendarResult<CalendarAccountInfo>>;
   /** Disconnect an account; tasks and the calendar's events both stay. */
   disconnect(accountId: string): Promise<void>;
+  /**
+   * How a calendar is used. With Sync, the review's choices: tasks to leave out and events to
+   * skip (at most 5000 ids together).
+   */
   setMode(
     linkId: string,
-    input: { mode: CalendarMode; tagId?: string; listId?: string },
+    input: {
+      mode: CalendarMode;
+      tagId?: string;
+      listId?: string;
+      leaveOut?: string[];
+      skip?: string[];
+    },
   ): Promise<CalendarResult<CalendarLinkInfo>>;
   /** "Make a PeckList calendar" in an account, synced with a tag. */
   createCalendar(

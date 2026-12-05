@@ -1,7 +1,8 @@
-import { Box, Button, ButtonBase, IconButton, Typography } from '@mui/material';
+import { Box, Button, ButtonBase, Checkbox, IconButton, Typography } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
 import type { ReactNode } from 'react';
 import type { ManagerItem } from '../../../ports/calendarManager.ts';
+import { useLongPress } from '../../hooks/useLongPress.ts';
 import { t } from '../../i18n/i18n.ts';
 import {
   AlertIcon,
@@ -56,6 +57,20 @@ export function StateIcon({ item, size = 22 }: { item: ManagerItem; size?: numbe
   );
 }
 
+/** Chosen rows for a mass action (plan: bulk bar on desktop, long press on a phone). */
+export interface RowSelection {
+  selected: ReadonlySet<string>;
+  /** Every row the filter matches is chosen, shown or not. */
+  all: boolean;
+  /** Phone: a tap chooses a row instead of opening it. */
+  selecting: boolean;
+  onToggle: (item: ManagerItem) => void;
+  /** A section's header box: choose or unchoose all its shown rows. */
+  onToggleMany: (items: readonly ManagerItem[], on: boolean) => void;
+  /** Phone: a long press on a row starts choosing with it. */
+  onStart: (item: ManagerItem) => void;
+}
+
 interface RowsProps {
   title: string;
   items: readonly ManagerItem[];
@@ -70,6 +85,7 @@ interface RowsProps {
   onAction: (item: ManagerItem, action: RowAction) => void;
   /** An action is going: the rows' own actions wait (Dev 1 R5). */
   busy: boolean;
+  selection: RowSelection;
 }
 
 const muted = { color: 'text.secondary', typography: 'body2' } as const;
@@ -114,11 +130,15 @@ export function ManagerTable({
   onOpen,
   onAction,
   busy,
+  selection,
 }: RowsProps) {
   const calendarRows = items[0]?.section === 'calendar';
   const columns = showCalendar
-    ? 'minmax(0,1fr) 120px 120px 120px 90px 36px'
-    : 'minmax(0,1fr) 120px 120px 90px 36px';
+    ? '32px minmax(0,1fr) 120px 120px 120px 90px 36px'
+    : '32px minmax(0,1fr) 120px 120px 90px 36px';
+  const chosen = (item: ManagerItem) => selection.all || selection.selected.has(item.id);
+  const chosenHere = items.filter(chosen).length;
+  const allHere = items.length > 0 && chosenHere === items.length;
   const cells = (item: ManagerItem): ReactNode[] => {
     const parts: ReactNode[] = [];
     if (showCalendar) parts.push(item.calendar);
@@ -141,8 +161,29 @@ export function ManagerTable({
     <Box role="table" aria-label={title}>
       <Box
         role="row"
-        sx={{ display: 'grid', gridTemplateColumns: columns, gap: 1, px: 1.5, pb: 0.5, pt: 1.5 }}
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: columns,
+          gap: 1,
+          alignItems: 'center',
+          px: 1.5,
+          pb: 0.5,
+          pt: 1.5,
+        }}
       >
+        <Box role="columnheader">
+          <Checkbox
+            size="small"
+            sx={{ p: 0.5 }}
+            checked={allHere}
+            indeterminate={chosenHere > 0 && !allHere}
+            disabled={selection.all}
+            onChange={() => selection.onToggleMany(items, !allHere)}
+            slotProps={{
+              input: { 'aria-label': t('calendars.manager.select.page') + ' · ' + title },
+            }}
+          />
+        </Box>
         <Typography role="columnheader" variant="caption" color="text.secondary" sx={cut}>
           {title}
         </Typography>
@@ -172,8 +213,25 @@ export function ManagerTable({
             minHeight: 40,
             borderTop: 1,
             borderColor: 'divider',
+            bgcolor: chosen(item) ? 'action.selected' : undefined,
           }}
         >
+          <Box role="cell">
+            <Checkbox
+              size="small"
+              sx={{ p: 0.5 }}
+              checked={chosen(item)}
+              disabled={selection.all}
+              onChange={() => selection.onToggle(item)}
+              slotProps={{
+                input: {
+                  'aria-label': t('calendars.manager.select.row', {
+                    title: item.title || untitled(item),
+                  }),
+                },
+              }}
+            />
+          </Box>
           <Box role="cell" sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
             <StateIcon item={item} />
             <Typography
@@ -209,11 +267,93 @@ export function ManagerTable({
   );
 }
 
+/** One row of the phone list: a tap opens it (or, while choosing, chooses it); a long press starts choosing. */
+function PhoneRow({
+  item,
+  showCalendar,
+  today,
+  onOpen,
+  selection,
+}: Pick<RowsProps, 'showCalendar' | 'today' | 'onOpen' | 'selection'> & { item: ManagerItem }) {
+  const hold = useLongPress(() => {
+    if (!selection.selecting) selection.onStart(item);
+  });
+  const chosen = selection.all || selection.selected.has(item.id);
+  const second =
+    item.state === 'attention'
+      ? stateText(item.state)
+      : item.section === 'calendar'
+        ? (reasonText(item) ?? stateText(item.state))
+        : item.state === 'synced'
+          ? showCalendar
+            ? item.calendar
+            : ''
+          : stateText(item.state);
+  const date = rowDate(item.date, today);
+  const title = item.title || untitled(item);
+  return (
+    <Box component="li" sx={{ borderTop: 1, borderColor: 'divider' }}>
+      <ButtonBase
+        {...hold}
+        onClick={(click) => {
+          if (!selection.selecting) onOpen(item, click.currentTarget);
+          else if (!selection.all) selection.onToggle(item);
+        }}
+        {...(selection.selecting
+          ? { role: 'checkbox', 'aria-checked': chosen, 'aria-label': title }
+          : { 'aria-haspopup': 'dialog' as const })}
+        sx={{
+          width: '100%',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 1.25,
+          px: 2,
+          py: 1,
+          minHeight: 52,
+          textAlign: 'left',
+          bgcolor: selection.selecting && chosen ? 'action.selected' : undefined,
+        }}
+      >
+        {selection.selecting && (
+          <Checkbox
+            size="small"
+            tabIndex={-1}
+            checked={chosen}
+            sx={{ p: 0, pointerEvents: 'none' }}
+            slotProps={{ input: { 'aria-hidden': true } }}
+          />
+        )}
+        <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+          <Typography
+            sx={{
+              ...cut,
+              color: item.state === 'left_out' ? 'text.secondary' : 'text.primary',
+            }}
+          >
+            {title}
+          </Typography>
+          <Typography
+            variant="caption"
+            component="div"
+            sx={{
+              ...cut,
+              color: item.state === 'attention' ? 'warning.main' : 'text.secondary',
+            }}
+          >
+            {[date, second].filter(Boolean).join(' · ')}
+          </Typography>
+        </Box>
+        <StateIcon item={item} size={20} />
+      </ButtonBase>
+    </Box>
+  );
+}
+
 /**
  * One section of the phone list (mockup): title, a line with the date and the calendar or state,
- * and the state icon. Tapping a row opens its sheet.
+ * and the state icon. Tapping a row opens its sheet; a long press starts choosing rows.
  */
-export function ManagerList({ title, items, showCalendar, today, onOpen }: RowsProps) {
+export function ManagerList({ title, items, showCalendar, today, onOpen, selection }: RowsProps) {
   return (
     <Box component="section" aria-label={title}>
       <Typography
@@ -225,59 +365,16 @@ export function ManagerList({ title, items, showCalendar, today, onOpen }: RowsP
         {title}
       </Typography>
       <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
-        {items.map((item) => {
-          const second =
-            item.state === 'attention'
-              ? stateText(item.state)
-              : item.section === 'calendar'
-                ? (reasonText(item) ?? stateText(item.state))
-                : item.state === 'synced'
-                  ? showCalendar
-                    ? item.calendar
-                    : ''
-                  : stateText(item.state);
-          const date = rowDate(item.date, today);
-          return (
-            <Box component="li" key={item.id} sx={{ borderTop: 1, borderColor: 'divider' }}>
-              <ButtonBase
-                onClick={(click) => onOpen(item, click.currentTarget)}
-                aria-haspopup="dialog"
-                sx={{
-                  width: '100%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 1.25,
-                  px: 2,
-                  py: 1,
-                  minHeight: 52,
-                  textAlign: 'left',
-                }}
-              >
-                <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-                  <Typography
-                    sx={{
-                      ...cut,
-                      color: item.state === 'left_out' ? 'text.secondary' : 'text.primary',
-                    }}
-                  >
-                    {item.title || untitled(item)}
-                  </Typography>
-                  <Typography
-                    variant="caption"
-                    component="div"
-                    sx={{
-                      ...cut,
-                      color: item.state === 'attention' ? 'warning.main' : 'text.secondary',
-                    }}
-                  >
-                    {[date, second].filter(Boolean).join(' · ')}
-                  </Typography>
-                </Box>
-                <StateIcon item={item} size={20} />
-              </ButtonBase>
-            </Box>
-          );
-        })}
+        {items.map((item) => (
+          <PhoneRow
+            key={item.id}
+            item={item}
+            showCalendar={showCalendar}
+            today={today}
+            onOpen={onOpen}
+            selection={selection}
+          />
+        ))}
       </Box>
     </Box>
   );

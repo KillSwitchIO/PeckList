@@ -133,6 +133,31 @@ public sealed partial class CalDavClient(HttpClient http, CalDavCredentials cred
     }
 
     /// <summary>
+    /// Deletes a calendar <see cref="MakeCalendarAsync"/> made, with its events: only a collection
+    /// directly in the home, on the home's own host, as MKCALENDAR made it, never the home itself or
+    /// anything elsewhere. A calendar already gone counts as deleted.
+    /// </summary>
+    public async Task DeleteCalendarAsync(Uri home, Uri calendar, CancellationToken cancellationToken)
+    {
+        var parent = Collection(home);
+        var url = Collection(calendar);
+        var rest = url.AbsolutePath.StartsWith(parent.AbsolutePath, StringComparison.Ordinal) ? url.AbsolutePath[parent.AbsolutePath.Length..] : "";
+        var name = rest.TrimEnd('/');
+        var plain = Uri.UnescapeDataString(name);
+        if (!SameOrigin(url, parent) || name.Length == 0 || name.Contains('/', StringComparison.Ordinal) || rest != name + "/"
+            || plain.AsSpan().IndexOfAny('/', '\\') >= 0 || plain is "." or ".." || !string.IsNullOrEmpty(url.Query) || !string.IsNullOrEmpty(url.Fragment))
+            throw new CalDavException(CalDavFailure.Rejected, "that calendar is not one PeckList made in this account's home");
+        try
+        {
+            await SendAsync(HttpMethod.Delete, url, null, null, crossHost: false, cancellationToken);
+        }
+        catch (CalDavException e) when (e.Failure == CalDavFailure.NotFound)
+        {
+            // Already gone: that's what was asked for.
+        }
+    }
+
+    /// <summary>
     /// What changed since <paramref name="token"/> (null for everything), through sync-collection.
     /// A truncated answer (507) is followed until the server has sent it all.
     /// </summary>

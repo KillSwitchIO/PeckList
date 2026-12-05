@@ -21,6 +21,7 @@ import {
   RefreshIcon,
   UnlinkIcon,
 } from '../../icons/icons.tsx';
+import { t } from '../../i18n/i18n.ts';
 import { BottomSheet } from '../../layout/BottomSheet.tsx';
 import { actionText, reasonText } from './managerText.ts';
 import { rowActions, safeEventUrl, type RowAction } from './model.ts';
@@ -100,11 +101,14 @@ export function RowSheet({
   busy,
   onClose,
   onAction,
+  onSelect,
 }: {
   item: ManagerItem | null;
   busy: boolean;
   onClose: () => void;
   onAction: (item: ManagerItem, action: RowAction) => void;
+  /** Start choosing rows with this one (the touch-free way to a long press). */
+  onSelect?: (item: ManagerItem) => void;
 }) {
   // The row stays in the sheet while it slides away, so its words don't vanish mid-slide.
   const [last, setLast] = useState(item);
@@ -143,6 +147,20 @@ export function RowSheet({
                 <ListItemText primary={actionText(action)} />
               </ListItemButton>
             ))}
+            {onSelect && (
+              <ListItemButton
+                onClick={() => {
+                  onClose();
+                  onSelect(shown);
+                }}
+                sx={{ px: 0, minHeight: 44 }}
+              >
+                <ListItemIcon sx={{ minWidth: 36 }}>
+                  <CheckIcon fontSize="small" />
+                </ListItemIcon>
+                <ListItemText primary={t('calendars.manager.select.start')} />
+              </ListItemButton>
+            )}
           </List>
         </Box>
       )}

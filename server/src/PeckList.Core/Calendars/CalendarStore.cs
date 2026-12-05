@@ -100,6 +100,12 @@ public static class CalendarPause
 
     /// <summary>A run would have deleted more than <see cref="CalendarGuard.Limit"/> on one side, and wrote nothing.</summary>
     public const string DeleteGuard = "delete_guard";
+
+    /// <summary>
+    /// The calendar answered that it is gone (deleted outside PeckList): runs stop rather than fail
+    /// every pass, and the person removes the link (or resumes, if it comes back).
+    /// </summary>
+    public const string Gone = "calendar_gone";
 }
 
 /// <summary>

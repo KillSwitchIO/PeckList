@@ -3,6 +3,8 @@ import {
   Button,
   CircularProgress,
   IconButton,
+  Menu,
+  MenuItem,
   Snackbar,
   Stack,
   Typography,
@@ -13,12 +15,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { getEntity } from '../../../core/collections.ts';
 import { visibleLists } from '../../../core/lists.ts';
+import { visibleTags } from '../../../core/tags.ts';
 import type {
   CalendarManagerApi,
   HistoryEntry,
   ManagerFilter,
   ManagerItem,
   ManagerPage as Page,
+  MassAction,
+  MassActionName,
+  MassResult,
 } from '../../../ports/calendarManager.ts';
 import type {
   CalendarAccountInfo,
@@ -28,13 +34,21 @@ import type {
 } from '../../../ports/calendars.ts';
 import { useToday } from '../../hooks/useToday.ts';
 import { t } from '../../i18n/i18n.ts';
-import { FilterIcon, PauseIcon, PlayIcon, RefreshIcon } from '../../icons/icons.tsx';
+import {
+  CloseIcon,
+  FilterIcon,
+  MoreIcon,
+  PauseIcon,
+  PlayIcon,
+  RefreshIcon,
+} from '../../icons/icons.tsx';
 import { Page as AppPage } from '../../layout/Page.tsx';
 import { ProblemAlert } from '../../layout/ProblemAlert.tsx';
 import { useWorkspace } from '../../store/hooks.ts';
 import { useSyncState } from '../../sync/syncContext.ts';
-import { pausedText, problemText } from '../calendarText.ts';
+import { accountTitle, pausedText, problemText } from '../calendarText.ts';
 import { useCalendarsApi } from '../useCalendarEvents.ts';
+import { BulkBar, PhoneBulkBar } from './BulkBar.tsx';
 import { GuardDialog, PairDialog, PausedBanner } from './ManagerDialogs.tsx';
 import {
   ManagerFilterBar,
@@ -43,11 +57,20 @@ import {
   type FilterChoices,
 } from './ManagerFilters.tsx';
 import { HistoryDialog, HistoryLine } from './ManagerHistory.tsx';
-import { ManagerList, ManagerTable } from './ManagerRows.tsx';
+import { ManagerList, ManagerTable, type RowSelection } from './ManagerRows.tsx';
 import { managerProblemText } from './managerText.ts';
 import {
+  CleanUpDialog,
+  DeleteCalendarDialog,
+  MassActionDialog,
+  ReviewDialog,
+} from './MassDialogs.tsx';
+import {
+  actionApplies,
   bySection,
   filterFromSearch,
+  massTarget,
+  matchingCount,
   safeEventUrl,
   searchFromFilter,
   type RowAction,
@@ -64,7 +87,8 @@ const CALENDAR_STATES = ['shown', 'skipped'] as const;
 /**
  * The calendar Sync Manager (spec: PL-134, Sync Manager): every synced task and calendar-only
  * event of the person's calendars, filtered, with each row's actions, paused calendars at the top
- * and the sync history at the foot. Mass actions and the review come in part 2b.
+ * and the sync history at the foot. Rows can be chosen for a mass action; the header's More has
+ * Add tasks, and Review and Clean up for the filtered calendar.
  */
 export function CalendarManagerPage() {
   const api = useCalendarsApi();
@@ -84,6 +108,16 @@ export function CalendarManagerPage() {
     );
   return <Manager calendars={api} api={api.manager} />;
 }
+
+/** Chosen rows, kept with the filter they were chosen under: a new filter starts with none. */
+interface Chosen {
+  key: string;
+  ids: ReadonlySet<string>;
+  all: boolean;
+  /** Phone: choosing (long press or Select), so taps choose. */
+  selecting: boolean;
+}
+const none = (key: string): Chosen => ({ key, ids: new Set(), all: false, selecting: false });
 
 const syncingIn = (accounts: readonly CalendarAccountInfo[] | null) =>
   accounts?.some((account) =>
@@ -119,6 +153,16 @@ function Manager({ calendars, api }: { calendars: CalendarsApi; api: CalendarMan
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // A mass action's history batch, for the snackbar's Undo.
+  const [undoable, setUndoable] = useState<string | null>(null);
+  const [chosenState, setChosen] = useState<Chosen>(() => none(filterKey));
+  const [mass, setMass] = useState<{ request: MassAction; count: number; key: number } | null>(
+    null,
+  );
+  const [reviewing, setReviewing] = useState<CalendarLinkInfo | null>(null);
+  const [cleaning, setCleaning] = useState<CalendarLinkInfo | null>(null);
+  const [deleting, setDeleting] = useState<CalendarLinkInfo | null>(null);
+  const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null);
   // The newest read wins: a slow answer for an older filter never replaces a newer one.
   const reads = useRef(0);
   // The same for the history: the newest read wins across filter changes and re-reads (Dev 1 R2).
@@ -274,6 +318,7 @@ function Manager({ calendars, api }: { calendars: CalendarsApi; api: CalendarMan
 
   const run = async <T,>(work: () => Promise<CalendarResult<T>>, done: (value: T) => string) => {
     setBusy(true);
+    setUndoable(null);
     try {
       const answer = await work();
       if (answer.ok) {
@@ -319,9 +364,9 @@ function Manager({ calendars, api }: { calendars: CalendarsApi; api: CalendarMan
     );
   };
 
-  const undo = (entry: HistoryEntry) =>
+  const undoBatch = (batchId: string) =>
     void run(
-      () => api.undo(entry.batchId),
+      () => api.undo(batchId),
       (result) =>
         result.notUndone > 0
           ? t('calendars.manager.undoneSome', {
@@ -330,6 +375,7 @@ function Manager({ calendars, api }: { calendars: CalendarsApi; api: CalendarMan
             })
           : t('calendars.manager.undone', { undone: result.undone }),
     );
+  const undo = (entry: HistoryEntry) => undoBatch(entry.batchId);
 
   const allow = (link: CalendarLinkInfo) => {
     setGuard(null);
@@ -339,6 +385,65 @@ function Manager({ calendars, api }: { calendars: CalendarsApi; api: CalendarMan
         t('calendars.manager.guard.allowed', { calendar: link.name || t('calendars.untitled') }),
     );
   };
+
+  // Chosen rows belong to the filter they were chosen under.
+  const chosen = chosenState.key === filterKey ? chosenState : none(filterKey);
+  const choose = (change: (was: Chosen) => Partial<Chosen>) =>
+    setChosen((was) => {
+      const current = was.key === filterKey ? was : none(filterKey);
+      return { ...current, ...change(current) };
+    });
+  const clearChosen = () => setChosen(none(filterKey));
+  const matching = matchingCount(page?.counts ?? {}, filter);
+  const chosenCount = chosen.all ? matching : chosen.ids.size;
+  const chosenRows = (page?.items ?? []).filter((item) => chosen.ids.has(item.id));
+  // "All for this filter": the server skips rows an action doesn't apply to and says how many.
+  const applies = (action: MassActionName) =>
+    chosen.all || chosenRows.some((item) => actionApplies(action, item));
+  const toggle = (item: ManagerItem) =>
+    choose((was) => {
+      const ids = new Set(was.ids);
+      if (!ids.delete(item.id)) ids.add(item.id);
+      return { ids, selecting: was.selecting && ids.size > 0 };
+    });
+  const selection: RowSelection = {
+    selected: chosen.ids,
+    all: chosen.all,
+    selecting: chosen.selecting,
+    onToggle: toggle,
+    onToggleMany: (items, on) =>
+      choose((was) => {
+        const ids = new Set(was.ids);
+        for (const item of items) {
+          if (on) ids.add(item.id);
+          else ids.delete(item.id);
+        }
+        return { ids };
+      }),
+    onStart: (item) => choose(() => ({ ids: new Set([item.id]), selecting: true })),
+  };
+  const massOn = (action: MassActionName) =>
+    setMass({
+      request: { action, target: massTarget(chosen.ids, chosen.all, filter) },
+      count: chosenCount,
+      key: Date.now(),
+    });
+  const massDone = (result: MassResult) => {
+    setMass(null);
+    clearChosen();
+    setNotice(
+      result.refused > 0
+        ? t('calendars.manager.mass.doneRefused', {
+            changed: result.changed,
+            refused: result.refused,
+          })
+        : t('calendars.manager.mass.done', { changed: result.changed }),
+    );
+    setUndoable(result.batchId);
+    void readAll();
+  };
+  const choosing = chosen.all || chosen.ids.size > 0;
+  const phoneChoosing = phone && (chosen.selecting || choosing);
 
   const choices: FilterChoices = useMemo(() => {
     const tagIds = [...new Set(links.map((link) => link.tagId).filter((id): id is string => !!id))];
@@ -352,6 +457,11 @@ function Manager({ calendars, api }: { calendars: CalendarsApi; api: CalendarMan
     };
   }, [links, workspace, page?.counts]);
 
+  // Retag offers every tag, synced or not (one no calendar syncs takes the tasks off).
+  const allTags = useMemo(
+    () => visibleTags(workspace).map((tag) => ({ id: tag.id, name: tag.name })),
+    [workspace],
+  );
   const listName = (id: string | null) =>
     id ? (getEntity(workspace, 'lists', id)?.name ?? '') : '';
   const tagName = (id: string | null) => (id ? (getEntity(workspace, 'tags', id)?.name ?? '') : '');
@@ -363,9 +473,18 @@ function Manager({ calendars, api }: { calendars: CalendarsApi; api: CalendarMan
   const paused = links.filter(
     (link) =>
       link.pausedAt &&
-      link.mode === 'sync' &&
-      (link.pauseReason === 'delete_guard' || link.id !== filteredLink?.id),
+      (link.pauseReason === 'calendar_gone' ||
+        (link.mode === 'sync' &&
+          (link.pauseReason === 'delete_guard' || link.id !== filteredLink?.id))),
   );
+  // Where a calendar is, for the delete's words: Google Calendar, or the CalDAV account's name.
+  const whereOf = (link: CalendarLinkInfo | null) => {
+    const account = accounts?.find((each) => each.calendars.some((one) => one.id === link?.id));
+    if (!account) return '';
+    return account.provider === 'google'
+      ? t('calendars.delete.whereGoogle')
+      : accountTitle(account);
+  };
   // The counts are per state under the rest of the filter: a section's heading adds up its states
   // (only the picked one, when the filter picks a state).
   const total = (section: 'synced' | 'calendar') =>
@@ -380,10 +499,87 @@ function Manager({ calendars, api }: { calendars: CalendarsApi; api: CalendarMan
     onOpen: open,
     onAction: act,
     busy,
+    selection: { ...selection, selecting: phoneChoosing },
   };
   const Rows = phone ? ManagerList : ManagerTable;
 
-  const headerActions = (
+  const syncLinks = links.filter((link) => link.mode === 'sync');
+  const moreItems = [
+    ...(syncLinks.length > 0
+      ? [
+          {
+            key: 'add',
+            label: t('calendars.manager.addTasks'),
+            run: () =>
+              setMass({
+                request: {
+                  action: 'add',
+                  ...(filteredLink?.mode === 'sync' ? { linkId: filteredLink.id } : {}),
+                },
+                count: 0,
+                key: Date.now(),
+              }),
+          },
+        ]
+      : []),
+    ...(filteredLink?.mode === 'sync' && filteredLink.tagId
+      ? [
+          {
+            key: 'review',
+            label: t('calendars.manager.review.open'),
+            run: () => setReviewing(filteredLink),
+          },
+        ]
+      : []),
+    ...(filteredLink?.madeByPeckList && !filteredLink.readOnly
+      ? [
+          {
+            key: 'delete',
+            label: t('calendars.row.deleteCalendar'),
+            run: () => setDeleting(filteredLink),
+          },
+        ]
+      : []),
+    ...(filteredLink && !filteredLink.readOnly
+      ? [
+          {
+            key: 'cleanup',
+            label: t('calendars.row.cleanup'),
+            run: () => setCleaning(filteredLink),
+          },
+        ]
+      : []),
+  ];
+  const moreButton = moreItems.length > 0 && (
+    <IconButton
+      aria-label={t('calendars.manager.moreActions')}
+      aria-haspopup="menu"
+      onClick={(click) => setMoreAnchor(click.currentTarget)}
+    >
+      <MoreIcon />
+    </IconButton>
+  );
+
+  const choosingActions = (
+    <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
+      {!chosen.all && matching > chosen.ids.size && (
+        <Button
+          size="small"
+          color="inherit"
+          onClick={() => choose(() => ({ all: true, selecting: true }))}
+        >
+          {t('calendars.manager.select.everything')}
+        </Button>
+      )}
+      <IconButton aria-label={t('calendars.manager.select.clear')} onClick={clearChosen}>
+        <CloseIcon />
+      </IconButton>
+    </Stack>
+  );
+
+  const headerActions = phoneChoosing ? (
+    choosingActions
+  ) : (
     <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
       {filteredLink?.mode === 'sync' &&
         (phone ? (
@@ -465,12 +661,17 @@ function Manager({ calendars, api }: { calendars: CalendarsApi; api: CalendarMan
           <FilterIcon />
         </IconButton>
       )}
+      {moreButton}
     </Stack>
   );
 
   return (
     <AppPage
-      title={t('calendars.manager.title')}
+      title={
+        phoneChoosing
+          ? t('calendars.manager.select.count', { count: chosenCount })
+          : t('calendars.manager.title')
+      }
       backTo="/settings/calendars"
       actions={headerActions}
     >
@@ -485,6 +686,17 @@ function Manager({ calendars, api }: { calendars: CalendarsApi; api: CalendarMan
               choices={choices}
               today={today}
               onChange={setFilter}
+            />
+          ) : choosing ? (
+            <BulkBar
+              count={chosenCount}
+              matching={matching}
+              all={chosen.all}
+              applies={applies}
+              busy={busy}
+              onSelectAll={() => choose(() => ({ all: true }))}
+              onClear={clearChosen}
+              onAction={massOn}
             />
           ) : (
             <ManagerFilterBar
@@ -511,6 +723,7 @@ function Manager({ calendars, api }: { calendars: CalendarsApi; api: CalendarMan
                   () => t('calendars.row.syncing'),
                 )
               }
+              onRemove={() => setDeleting(link)}
             />
           ))}
         </Stack>
@@ -559,6 +772,7 @@ function Manager({ calendars, api }: { calendars: CalendarsApi; api: CalendarMan
           onOpen={() => setHistoryOpen(true)}
           onUndo={undo}
         />
+        {phoneChoosing && <PhoneBulkBar applies={applies} busy={busy} onAction={massOn} />}
       </Box>
       <RowMenu
         item={menu?.item ?? null}
@@ -567,7 +781,99 @@ function Manager({ calendars, api }: { calendars: CalendarsApi; api: CalendarMan
         onClose={() => setMenu(null)}
         onAction={act}
       />
-      <RowSheet item={sheet} busy={busy} onClose={() => setSheet(null)} onAction={act} />
+      <RowSheet
+        item={sheet}
+        busy={busy}
+        onClose={() => setSheet(null)}
+        onAction={act}
+        onSelect={selection.onStart}
+      />
+      <Menu anchorEl={moreAnchor} open={moreAnchor !== null} onClose={() => setMoreAnchor(null)}>
+        {moreItems.map((item) => (
+          <MenuItem
+            key={item.key}
+            onClick={() => {
+              setMoreAnchor(null);
+              item.run();
+            }}
+          >
+            {item.label}
+          </MenuItem>
+        ))}
+      </Menu>
+      <MassActionDialog
+        key={mass?.key ?? 'none'}
+        api={api}
+        request={mass?.request ?? null}
+        count={mass?.count ?? 0}
+        phone={phone}
+        tags={allTags}
+        lists={choices.lists}
+        calendars={syncLinks.map((link) => ({
+          id: link.id,
+          name: link.name || t('calendars.untitled'),
+        }))}
+        onClose={() => setMass(null)}
+        onDone={massDone}
+      />
+      <ReviewDialog
+        key={reviewing ? `review-${reviewing.id}` : 'review'}
+        calendars={calendars}
+        api={api}
+        link={reviewing}
+        tagId={reviewing?.tagId ?? ''}
+        tagName={tagName(reviewing?.tagId ?? null)}
+        listId={reviewing?.listId ?? undefined}
+        saveLabel={t('calendars.manager.review.save')}
+        today={today}
+        phone={phone}
+        onClose={() => setReviewing(null)}
+        onSaved={(link) => {
+          setReviewing(null);
+          setNotice(
+            t('calendars.manager.review.saved', {
+              calendar: link.name || t('calendars.untitled'),
+            }),
+          );
+          void readAll();
+        }}
+      />
+      <DeleteCalendarDialog
+        key={deleting ? `delete-${deleting.id}` : 'delete'}
+        api={api}
+        link={deleting}
+        where={whereOf(deleting)}
+        phone={phone}
+        onClose={() => setDeleting(null)}
+        onDone={(link, removed) => {
+          setDeleting(null);
+          const calendar = link.name || t('calendars.untitled');
+          setNotice(
+            removed
+              ? t('calendars.removed', { calendar })
+              : t('calendars.delete.done', { calendar }),
+          );
+          // The calendar's rows went with it: show every calendar again.
+          if (filter.link === link.id) setFilter({});
+          void readAll();
+        }}
+      />
+      <CleanUpDialog
+        key={cleaning ? `cleanup-${cleaning.id}` : 'cleanup'}
+        api={api}
+        link={cleaning}
+        phone={phone}
+        onClose={() => setCleaning(null)}
+        onStarted={(link) => {
+          setCleaning(null);
+          setNotice(
+            t('calendars.manager.cleanup.started', {
+              calendar: link.name || t('calendars.untitled'),
+            }),
+          );
+          void readAll();
+        }}
+      />
       <PairDialog
         key={pairing?.id ?? 'none'}
         api={api}
@@ -613,9 +919,30 @@ function Manager({ calendars, api }: { calendars: CalendarsApi; api: CalendarMan
       />
       <Snackbar
         open={notice !== null}
-        autoHideDuration={5000}
-        onClose={() => setNotice(null)}
+        autoHideDuration={undoable ? 8000 : 5000}
+        onClose={() => {
+          setNotice(null);
+          setUndoable(null);
+        }}
         message={notice ?? ''}
+        {...(undoable
+          ? {
+              action: (
+                <Button
+                  color="inherit"
+                  size="small"
+                  onClick={() => {
+                    const batch = undoable;
+                    setNotice(null);
+                    setUndoable(null);
+                    undoBatch(batch);
+                  }}
+                >
+                  {t('common.undo')}
+                </Button>
+              ),
+            }
+          : {})}
       />
     </AppPage>
   );

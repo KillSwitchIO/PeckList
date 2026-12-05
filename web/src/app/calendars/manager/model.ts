@@ -7,6 +7,8 @@ import {
   type ManagerFilter,
   type ManagerItem,
   type ManagerState,
+  type MassActionName,
+  type MassTarget,
 } from '../../../ports/calendarManager.ts';
 
 /** Where the manager lives (spec: Settings > Calendars, "Manage synced tasks"). */
@@ -182,4 +184,45 @@ export function historyTitles(summary: Record<string, unknown> | null): string[]
   return Array.isArray(titles)
     ? titles.filter((each): each is string => typeof each === 'string')
     : [];
+}
+
+/** The mass actions on chosen rows, in the bulk bar's order (Add stands apart, in the header). */
+export const BULK_ACTIONS = [
+  'retag',
+  'remove',
+  'leave_out',
+  'move',
+  'complete',
+  'hide',
+  'delete',
+] as const satisfies readonly MassActionName[];
+
+/** Whether a mass action applies to a row: hide to shown events, the rest to synced tasks. */
+export function actionApplies(action: MassActionName, item: ManagerItem): boolean {
+  if (action === 'hide') return item.state === 'shown';
+  if (action === 'add') return false;
+  return item.section === 'synced' && item.taskId !== null;
+}
+
+/** The rows a mass action takes: every row the filter matches, or the chosen ones. */
+export function massTarget(
+  selected: ReadonlySet<string>,
+  all: boolean,
+  filter: ManagerFilter,
+): MassTarget {
+  return all ? { filter } : { ids: [...selected] };
+}
+
+/** How many rows the filter matches, from the page's counts (only the picked state, when it picks one). */
+export function matchingCount(
+  counts: Partial<Record<ManagerState, number>>,
+  filter: ManagerFilter,
+): number {
+  return MANAGER_STATES.filter((state) => !filter.state || state === filter.state)
+    .filter(
+      (state) =>
+        !filter.section ||
+        (filter.section === 'calendar') === (state === 'shown' || state === 'skipped'),
+    )
+    .reduce((sum, state) => sum + (counts[state] ?? 0), 0);
 }
