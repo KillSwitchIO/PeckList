@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays, localTimeZone, todayIn } from '../../core/dates.ts';
 import { isLive } from '../../core/collections.ts';
 import { createList } from '../../core/lists.ts';
@@ -14,12 +14,21 @@ beforeEach(() => {
   vi.unstubAllGlobals();
   mockViewport('desktop');
 });
+afterEach(() => vi.useRealTimers());
+
+/** The clock at noon on a fixed day (Wednesday 11 March 2026), still going. */
+function middayClock() {
+  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+  vi.setSystemTime(new Date(2026, 2, 11, 12, 0));
+}
 
 const today = () => todayIn(localTimeZone(), Date.now());
 const tasks = (ws: WorkspaceFile) => ws.entities.tasks.filter(isLive);
 
 describe('templates (PL-140)', () => {
   it('are made, filled in and used from their own page', async () => {
+    // A fixed clock at noon: a run across midnight saw the app's day and this test's differ.
+    middayClock();
     const store = testStore();
     await renderApp('/templates', store);
     expect(await screen.findByText(/No task templates yet/)).toBeInTheDocument();
