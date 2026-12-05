@@ -231,7 +231,14 @@ public sealed partial class CalendarEndpointTests
         step["parentId"] = "BT01";
         await PushAsync(client, ("tasks", Entity("BS01", userId, step)),
             ("lists", Entity("BLIST2", userId, new JsonObject { ["name"] = "Errands", ["visibility"] = "private", ["isInbox"] = false, ["order"] = "a1" })));
+        // The push's run pairs the subtask in the background: wait for both rows to be synced.
         var rows = await RowsAsync(client);
+        for (var tries = 0; rows.Count(row => (string)row!["state"]! == "synced") < 2; tries++)
+        {
+            if (tries == 400) throw new TimeoutException("the subtask never synced");
+            await Task.Delay(25, Token);
+            rows = await RowsAsync(client);
+        }
         var both = new[] { (string)Row(rows, "Task 1")["id"]!, (string)Row(rows, "Task 1, step")["id"]! };
 
         var preview = await ActAsync(client, new { action = "delete", ids = both }, "/api/calendars/manager/actions/preview");
