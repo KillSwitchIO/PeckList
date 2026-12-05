@@ -29,6 +29,7 @@ public sealed class StartOver(
     SharingState sharing,
     ServerClock clock,
     ServerEpoch epoch,
+    Core.Calendars.ICalendarStore calendars,
     ILogger<StartOver> logger)
 {
     /// <summary>What starting over erases of what the person owns.</summary>
@@ -75,6 +76,9 @@ public sealed class StartOver(
                 writes.Add(new IncomingEntity(entity.Collection, ServerEntities.Tombstone(entity.Id, clock)));
             }
             if (writes.Count > 0) await sync.WriteAsServerAsync(account.Id, writes, cancellation);
+            // Their calendar marks and sync history name the tasks just erased (PL-134, Sync Manager);
+            // the connections and links stay.
+            await calendars.ForgetMarksAndHistoryAsync(account.Id, cancellation);
             // Who sees what is worked out again: lists handed on, places left.
             await sharing.LoadAsync(entities, (await accounts.ListAsync(cancellation)).Select(each => each.Id), cancellation);
             // And again after, for a device that started over while this ran: it pulls the result.

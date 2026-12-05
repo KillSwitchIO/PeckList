@@ -73,12 +73,14 @@ public sealed class FakeCalendarProvider : ICalendarProvider
 
     /// <summary>An event added by another client. <paramref name="raw"/> stands for what the fake does not map.</summary>
     /// <param name="foreign">Not the person's to own (an invitation from someone else, a birthday): never imported.</param>
-    public RemoteEvent Seed(string calendarId, EventData data, string? raw = null, bool foreign = false)
+    /// <param name="foreignReason">Why, when it isn't someone else's invitation (<see cref="ForeignReasons"/>).</param>
+    public RemoteEvent Seed(string calendarId, EventData data, string? raw = null, bool foreign = false, string? foreignReason = null)
     {
         lock (gate)
         {
             var calendar = CalendarOf(calendarId);
-            var created = new RemoteEvent(NewId("ev"), NewEtag(), data, time.GetUtcNow(), Raw: raw, Foreign: foreign);
+            var created = new RemoteEvent(NewId("ev"), NewEtag(), data, time.GetUtcNow(), Raw: raw,
+                ForeignReason: foreignReason ?? (foreign ? ForeignReasons.NotOrganizer : null));
             Put(calendar, created);
             return created;
         }
@@ -175,6 +177,20 @@ public sealed class FakeCalendarProvider : ICalendarProvider
     {
         lock (gate) refusing[eventId] = problem ?? new CalendarProblem(CalendarProblemKind.Refused, "calendar_refused", "Google answered 400 (eventTypeRestriction)");
     }
+
+    /// <summary>The service takes writes to this event again.</summary>
+    public void AllowWrites(string eventId)
+    {
+        lock (gate) refusing.Remove(eventId);
+    }
+
+    /// <summary>The service refuses new events while <paramref name="refuse"/> holds (a calendar that takes none): creates throw a 403.</summary>
+    public void RefuseCreates(bool refuse = true)
+    {
+        lock (gate) refusingCreates = refuse ? new CalendarProblem(CalendarProblemKind.Refused, "calendar_forbidden", "Google answered 403 (forbidden)") : null;
+    }
+
+    private CalendarProblem? refusingCreates;
 
     /// <summary>The service stops answering partway through a run: an update of this event waits until cancelled. <paramref name="hang"/> false lets it answer again.</summary>
     public void HangWrites(string eventId, bool hang = true)
@@ -345,6 +361,7 @@ public sealed class FakeCalendarProvider : ICalendarProvider
         lock (gate)
         {
             var calendar = Writable(Owned(Enter(connection), calendarId));
+            if (refusingCreates is { } refusal) throw refusal;
             var created = new RemoteEvent(NewId("ev"), NewEtag(), Stored(data), time.GetUtcNow());
             Put(calendar, created);
             return Task.FromResult(created);

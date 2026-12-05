@@ -63,8 +63,8 @@ public sealed class CalDavProviderContractTests(RadicaleServer radicale) : Calen
 
         var listed = (await provider.ChangesAsync(connection, calendar.Id, null, cancellation)).Changed;
 
-        Assert.True(Assert.Single(listed, e => e.Id == "invite.ics").Foreign);
-        Assert.False(Assert.Single(listed, e => e.Id == "mine.ics").Foreign);
+        Assert.Equal(ForeignReasons.NotOrganizer, Assert.Single(listed, e => e.Id == "invite.ics").ForeignReason);
+        Assert.Null(Assert.Single(listed, e => e.Id == "mine.ics").ForeignReason);
     }
 
     // The event as another app writes it: with a location and an alarm, which the port doesn't map.

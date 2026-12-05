@@ -44,14 +44,23 @@ internal static class GoogleEvents
     }
 
     /// <summary>
-    /// Not the person's to own (spec: PL-134, decision 8): any kind but a plain event (Google's
+    /// Why it isn't the person's to own, or null (spec: PL-134, decision 8): any kind but a plain event (Google's
     /// <c>birthday</c>, <c>outOfOffice</c>, <c>focusTime</c>, <c>workingLocation</c>, <c>fromGmail</c>,
     /// and any kind added later), or an event this calendar didn't organise (<c>organizer.self</c> not
     /// true: an invitation). Google names the organizer on every event.
     /// </summary>
-    internal static bool Foreign(JsonObject item) =>
-        (Text(item, "eventType") ?? "default") != "default"
-        || !(item["organizer"] is JsonObject organizer && organizer["self"] is JsonValue self && self.TryGetValue<bool>(out var mine) && mine);
+    internal static string? Foreign(JsonObject item) => (Text(item, "eventType") ?? "default") switch
+    {
+        "default" => item["organizer"] is JsonObject organizer && organizer["self"] is JsonValue self && self.TryGetValue<bool>(out var mine) && mine
+            ? null
+            : ForeignReasons.NotOrganizer,
+        "birthday" => ForeignReasons.Birthday,
+        "outOfOffice" => ForeignReasons.OutOfOffice,
+        "focusTime" => ForeignReasons.FocusTime,
+        "workingLocation" => ForeignReasons.WorkingLocation,
+        "fromGmail" => ForeignReasons.FromGmail,
+        _ => ForeignReasons.OtherKind,
+    };
 
     /// <summary>A new event's body. An event without an end gets 30 minutes or one day (decision 5): Google needs one.</summary>
     public static JsonObject Create(EventData data)

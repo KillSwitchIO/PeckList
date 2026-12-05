@@ -26,9 +26,15 @@ public sealed record CalendarAccountView(
 /// </summary>
 public sealed record CalendarImportPreview(int Events);
 
+/// <param name="PausedAt">Set while runs are paused: by the person, or by the delete guard (<see cref="PauseReason"/>).</param>
+/// <param name="PauseReason"><c>person</c> or <c>delete_guard</c>.</param>
+/// <param name="GuardEvents">Paused by the delete guard: how many events the run would have deleted.</param>
+/// <param name="GuardTasks">Paused by the delete guard: how many tasks the run would have sent to Trash.</param>
+/// <param name="KeptTagId">Off, with the items of its sync kept: Sync again with this tag goes on from them.</param>
 public sealed record CalendarLinkView(
     string Id, string Name, string? Color, bool ReadOnly, string Mode, string? TagId, string? ListId, bool MadeByPeckList,
-    DateTimeOffset? SyncedAt, string? Problem, DateTimeOffset? NextAttempt, bool Syncing);
+    DateTimeOffset? SyncedAt, string? Problem, DateTimeOffset? NextAttempt, bool Syncing,
+    DateTimeOffset? PausedAt = null, string? PauseReason = null, int? GuardEvents = null, int? GuardTasks = null, string? KeptTagId = null);
 
 /// <summary>The person's accounts, and the kinds this server can connect now (<c>caldav</c>, and <c>google</c> when a Google client is set up).</summary>
 public sealed record CalendarAccountsView(IReadOnlyList<CalendarAccountView> Accounts, IReadOnlyList<string> Providers);
@@ -208,23 +214,36 @@ public static class CalendarEndpoints
                 tagId = request.TagId;
                 listId = request.ListId;
             }
-            var restart = request.Mode != link.Mode || tagId != link.TagId;
+            // Off from Sync keeps the items, and Sync again with the same tag goes on from them: the pairs
+            // keep their snapshots, so the normal three-way merge runs and nothing pairs by marker alone
+            // (PL-134 F17). Any other change of use starts over.
+            var keep = link.Mode == CalendarModes.Sync && request.Mode == CalendarModes.Off;
+            var resume = link.Mode == CalendarModes.Off && request.Mode == CalendarModes.Sync && link.ItemsTagId is not null && tagId == link.ItemsTagId;
+            var restart = (request.Mode != link.Mode || tagId != link.TagId) && !keep && !resume;
             var changed = link with { Mode = request.Mode!, TagId = tagId, ListId = listId };
+            if (keep) changed = changed with { ItemsTagId = link.TagId };
+            if (resume) changed = changed with { ItemsTagId = null };
             if (restart)
             {
                 // Another use starts over: a fresh listing, and the markers pair PeckList's own events again.
                 // A calendar still backing off keeps its backoff: changing the mode is no way around it.
-                changed = changed with { SyncToken = null, TaskCursor = 0, SyncedAt = null };
+                // Nothing of the old use is left to guard.
+                changed = changed with
+                {
+                    SyncToken = null, TaskCursor = 0, SyncedAt = null, ItemsTagId = null, PausedAt = null, PauseReason = null, PauseDetail = null,
+                    AllowDeletes = false,
+                };
                 if (link.NextAttempt is not { } wait || wait <= time.GetUtcNow()) changed = changed with { Problem = null, Failures = 0, NextAttempt = null };
             }
-            await store.SaveLinkAsync(changed, cancellation);
+            // Only the use (and a restart's resets): a run going now keeps its own writes (Dev 1 D2).
+            await store.SetUseAsync(changed, restart, cancellation);
             // The new use first, then the items: a run of the old use still going can't save its items
             // after they are cleared (the store checks the use it went by).
             if (restart) await store.ClearItemsAsync(link.Id, cancellation);
             // Off: its calendar's pushes are no longer wanted.
             if (changed.Mode == CalendarModes.Off) await channels.StopAsync(link, cancellation);
             // Queued, not run here: a first sync can outlast the request (PL-134 live test).
-            if (restart && changed.Mode != CalendarModes.Off) await runs.QueueAsync(link.Id, cancellation);
+            if ((restart || resume) && changed.Mode != CalendarModes.Off) await runs.QueueAsync(link.Id, cancellation);
             return Results.Ok(View((await store.LinkAsync(link.Id, cancellation))!, runs));
         }).Doc<CalendarLinkView>("Choose how a calendar is used: off, show events, or sync with a tag").Refuses(400, 404);
 
@@ -354,10 +373,11 @@ public static class CalendarEndpoints
             return Results.Ok(new CalendarTaskMade(taskId));
         }).Doc<CalendarTaskMade>("Make a shown event a task in the inbox, and hide the event").Refuses(400, 404, 409);
 
+        calendars.MapCalendarManager();
         return api;
     }
 
-    private static IResult Refuse(int status, string error, string message) => Results.Json(new AdminError(error, message), statusCode: status);
+    internal static IResult Refuse(int status, string error, string message) => Results.Json(new AdminError(error, message), statusCode: status);
 
     /// <summary>A link to a calendar of an account, as connecting makes them.</summary>
     internal static CalendarLink NewLink(string id, CalendarAccount account, RemoteCalendar remote, string mode, string? tagId, string? listId, bool made) =>
@@ -374,9 +394,12 @@ public static class CalendarEndpoints
             [.. links[account.Id].Select(link => View(link, runs))]))];
     }
 
-    private static CalendarLinkView View(CalendarLink link, CalendarRuns runs) =>
-        new(link.Id, link.Name, link.Color, link.ReadOnly, link.Mode, link.TagId, link.ListId, link.MadeByPeckList, link.SyncedAt, link.Problem, link.NextAttempt,
-            runs.IsSyncing(link.Id));
+    internal static CalendarLinkView View(CalendarLink link, CalendarRuns runs)
+    {
+        var guard = link.PauseReason == CalendarPause.DeleteGuard ? CalendarJson.FromJson<CalendarGuard>(link.PauseDetail) : null;
+        return new(link.Id, link.Name, link.Color, link.ReadOnly, link.Mode, link.TagId, link.ListId, link.MadeByPeckList, link.SyncedAt, link.Problem, link.NextAttempt,
+            runs.IsSyncing(link.Id), link.PausedAt, link.PauseReason, guard?.Events, guard?.Tasks, link.Mode == CalendarModes.Off ? link.ItemsTagId : null);
+    }
 
     /// <summary>The kinds people can connect here: CalDAV when the server has it, Google when a client is set up and its name is free.</summary>
     private static IReadOnlyList<string> Providers(CalendarSync engine, GoogleConnect google) =>

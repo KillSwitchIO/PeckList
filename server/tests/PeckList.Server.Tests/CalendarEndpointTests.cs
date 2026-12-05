@@ -531,4 +531,199 @@ public sealed class CalendarEndpointTests(ServerFixture fixture) : IClassFixture
 
         Assert.Empty((await client.GetFromJsonAsync<JsonObject>("/api/calendars", Token))!["accounts"]!.AsArray());
     }
+
+    private static JsonObject TaskFields(string title, string? day, string tag, string list = "BINBOX") => new()
+    {
+        ["title"] = title, ["notes"] = "", ["listId"] = list, ["sectionId"] = null, ["parentId"] = null, ["order"] = "a0",
+        ["status"] = "open", ["completedAt"] = null, ["completedBy"] = null, ["priority"] = 0,
+        ["schedule"] = day is null ? null : new JsonObject { ["start"] = day, ["end"] = null, ["allDay"] = true, ["timeZone"] = "Europe/London" },
+        ["due"] = null, ["tags"] = new JsonObject { [tag] = new JsonObject { ["in"] = true, ["hlc"] = "2026-11-24T10:00:00.000Z-0000-dev1" } },
+        ["assignees"] = new JsonObject(), ["blockedBy"] = new JsonObject(), ["recurrence"] = null, ["progress"] = 0,
+    };
+
+    private static string Day(int from) => DateOnly.FromDateTime(DateTime.UtcNow).AddDays(from).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static async Task<JsonArray> RowsAsync(HttpClient client, string query = "") =>
+        (await client.GetFromJsonAsync<JsonObject>($"/api/calendars/manager/items{query}", Token))!["items"]!.AsArray();
+
+    private static JsonNode Row(JsonArray rows, string title) => rows.Single(each => (string)each!["title"]! == title)!;
+
+    /// <summary>Ben, his inbox and tag, a task "Dentist" tagged for next week, and a calendar synced with the tag.</summary>
+    private async Task<(HttpClient Client, string UserId, string LinkId, string CalendarId)> SyncedAsync(WebApplicationFactory<Program> server, Action<string>? seed = null)
+    {
+        var (client, userId) = await SignIn(server, "ben");
+        await WorkspaceAsync(client, userId, "B");
+        await PushAsync(client, ("tasks", Entity("BTASK1", userId, TaskFields("Dentist", Day(7), "BTAG"))));
+        var account = await ConnectAsync(client);
+        var linkId = LinkOf(account);
+        var calendarId = (await server.Services.GetRequiredService<ICalendarStore>().LinkAsync(linkId, Token))!.RemoteId;
+        seed?.Invoke(calendarId);
+        await UseAsync(client, linkId, new { mode = "sync", tagId = "BTAG" });
+        return (client, userId, linkId, calendarId);
+    }
+
+    [Fact]
+    public async Task The_manager_lists_synced_tasks_and_skipped_events_with_their_reasons_and_counts()
+    {
+        await using var server = Server();
+        var (client, userId, linkId, _) = await SyncedAsync(server, calendarId =>
+        {
+            fake.Seed(calendarId, new EventData("Old party", "", CalendarTime.Date(Day(-7)), CalendarTime.Date(Day(-6))));
+            fake.Seed(calendarId, new EventData("Kim's birthday", "", CalendarTime.Date(Day(9)), CalendarTime.Date(Day(10))), foreignReason: ForeignReasons.Birthday);
+            fake.Seed(calendarId, new EventData("Team lunch", "", CalendarTime.Date(Day(3)), CalendarTime.Date(Day(4))));
+        });
+        // Paused, so the next task waits for a run that doesn't come.
+        (await client.PostAsync($"/api/calendars/{linkId}/pause", null, Token)).EnsureSuccessStatusCode();
+        await PushAsync(client, ("tasks", Entity("BTASK2", userId, TaskFields("Packing", Day(5), "BTAG"))));
+
+        var page = (await client.GetFromJsonAsync<JsonObject>("/api/calendars/manager/items", Token))!;
+        var rows = page["items"]!.AsArray();
+
+        Assert.Equal(["Team lunch", "Packing", "Dentist"], rows.Where(each => (string)each!["section"]! == "synced").Select(each => (string)each!["title"]!));
+        Assert.Equal(["Old party", "Kim's birthday"], rows.Where(each => (string)each!["section"]! == "calendar").Select(each => (string)each!["title"]!));
+        Assert.Equal(("synced", "Personal", "BTAG", "BINBOX"), ((string)Row(rows, "Dentist")["state"]!, (string)Row(rows, "Dentist")["calendar"]!,
+            (string)Row(rows, "Dentist")["tagId"]!, (string)Row(rows, "Dentist")["listId"]!));
+        Assert.Equal("waiting", (string?)Row(rows, "Packing")["state"]);
+        Assert.Equal(("skipped", "in_the_past"), ((string)Row(rows, "Old party")["state"]!, (string)Row(rows, "Old party")["reason"]!));
+        Assert.Equal(("skipped", "birthday"), ((string)Row(rows, "Kim's birthday")["state"]!, (string)Row(rows, "Kim's birthday")["reason"]!));
+        Assert.Equal(2, (int)page["counts"]!["synced"]!);
+        Assert.Equal(1, (int)page["counts"]!["waiting"]!);
+        Assert.Equal(2, (int)page["counts"]!["skipped"]!);
+
+        Assert.Equal(["Packing"], (await RowsAsync(client, "?state=waiting")).Select(each => (string)each!["title"]!));
+        Assert.Equal(["Dentist"], (await RowsAsync(client, "?q=dent")).Select(each => (string)each!["title"]!));
+        Assert.Equal(2, (await RowsAsync(client, "?section=calendar")).Count);
+        var first = (await client.GetFromJsonAsync<JsonObject>("/api/calendars/manager/items?limit=2", Token))!;
+        Assert.Equal(2, first["items"]!.AsArray().Count);
+        var rest = await RowsAsync(client, $"?limit=10&cursor={(string)first["next"]!}");
+        Assert.Equal(3, rest.Count);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/calendars/manager/items?state=lost", Token)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Actions_on_one_row_mark_it_and_the_next_run_does_the_writing()
+    {
+        await using var server = Server();
+        var (client, _, linkId, calendarId) = await SyncedAsync(server,
+            calendarId => fake.Seed(calendarId, new EventData("Old party", "", CalendarTime.Date(Day(-7)), CalendarTime.Date(Day(-6)))));
+        var rows = await RowsAsync(client);
+        var dentist = (string)Row(rows, "Dentist")["id"]!;
+
+        (await client.PostAsJsonAsync("/api/calendars/manager/items/action", new { action = "leave_out", id = dentist }, Token)).EnsureSuccessStatusCode();
+        Assert.Equal("left_out", (string?)Row(await RowsAsync(client), "Dentist")["state"]);
+
+        var party = (string)Row(rows, "Old party")["id"]!;
+        (await client.PostAsJsonAsync("/api/calendars/manager/items/action", new { action = "import", id = party }, Token)).EnsureSuccessStatusCode();
+        await SettledAsync(client, linkId);
+        Assert.Equal("synced", (string?)Row(await RowsAsync(client), "Old party")["state"]);
+        Assert.NotNull(fake.Events(calendarId).Single(each => each.Data.Summary == "Old party").Data.Marker);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/calendars/manager/items/action", new { action = "explode", id = dentist }, Token)).StatusCode);
+        // Dentist is left out: Pair again would be dropped by the run, so the route says so (Dev 1).
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await client.PostAsJsonAsync("/api/calendars/manager/items/action", new { action = "pair", id = dentist, eventId = party }, Token)).StatusCode);
+        // A shared task's writer can store a short date: the date filter reads it as it is (Dev 1 D3).
+        Assert.Equal("2026", CalendarManagerEndpoints.Day("2026"));
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/calendars/manager/items?from=2026-01-01&to=2099-12-31", Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync("/api/calendars/manager/items/action", new { action = "retry", id = "bm9wZQ" }, Token)).StatusCode);
+
+        var (kim, kimId) = await SignIn(server, "kim");
+        Assert.Equal(HttpStatusCode.NotFound, (await kim.PostAsJsonAsync("/api/calendars/manager/items/action", new { action = "include", id = dentist }, Token)).StatusCode);
+        Assert.Empty(await RowsAsync(kim));
+        // Ben's own calendar, naming a task of Kim's he can't see (Security N2).
+        await PushAsync(kim, ("lists", Entity("KINBOX", kimId, new JsonObject { ["name"] = "Inbox", ["visibility"] = "private", ["isInbox"] = true, ["order"] = "a0" })),
+            ("tasks", Entity("KTASK1", kimId, TaskFields("Kim's secret", Day(7), "KTAG", "KINBOX"))));
+        var hers = CalendarManagerEndpoints.RowId(CalendarMarks.Task, linkId, "KTASK1");
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync("/api/calendars/manager/items/action", new { action = "leave_out", id = hers }, Token)).StatusCode);
+
+        // Someone else's invitation, a birthday, and an item stored before the reasons: never imported (Security M1).
+        var store = server.Services.GetRequiredService<ICalendarStore>();
+        var invite = fake.Seed(calendarId, new EventData("Kim's party", "", CalendarTime.Date(Day(5)), CalendarTime.Date(Day(6))), foreign: true);
+        var birthday = fake.Seed(calendarId, new EventData("Mum", "", CalendarTime.Date(Day(6)), CalendarTime.Date(Day(7))), foreignReason: ForeignReasons.Birthday);
+        (await client.PostAsync($"/api/calendars/{linkId}/sync", null, Token)).EnsureSuccessStatusCode();
+        await SettledAsync(client, linkId);
+        var old = fake.Seed(calendarId, new EventData("Old invite", "", CalendarTime.Date(Day(8)), CalendarTime.Date(Day(9))), foreign: true);
+        var oldJson = CalendarJson.Write(old with { ForeignReason = null }).Replace("\"foreignReason\":null", "\"foreign\":true", StringComparison.Ordinal);
+        await store.SaveItemsAsync(linkId, [new CalendarItem(linkId, old.Id, null, old.Etag, oldJson, CalendarJson.Write(old.Data), null, DateTimeOffset.UtcNow)], [], Token);
+        foreach (var eventId in new[] { invite.Id, birthday.Id, old.Id })
+        {
+            var refused = await client.PostAsJsonAsync("/api/calendars/manager/items/action",
+                new { action = "import", id = CalendarManagerEndpoints.RowId(CalendarMarks.Event, linkId, eventId) }, Token);
+            Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        }
+        Assert.Equal("left_out", (string?)Row(await RowsAsync(client), "Dentist")["state"]);
+    }
+
+    [Fact]
+    public async Task Pause_resume_and_allow_once_and_a_guard_pause_shows_on_the_link_in_settings()
+    {
+        await using var server = Server();
+        var (client, _, linkId, _) = await SyncedAsync(server);
+
+        var paused = (await (await client.PostAsync($"/api/calendars/{linkId}/pause", null, Token)).Content.ReadFromJsonAsync<JsonObject>(Token))!;
+        Assert.Equal("person", (string?)paused["pauseReason"]);
+        Assert.NotNull(paused["pausedAt"]);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsync($"/api/calendars/{linkId}/allow-deletes", null, Token)).StatusCode);
+        var resumed = (await (await client.PostAsync($"/api/calendars/{linkId}/resume", null, Token)).Content.ReadFromJsonAsync<JsonObject>(Token))!;
+        Assert.Null(resumed["pausedAt"]);
+
+        var store = server.Services.GetRequiredService<ICalendarStore>();
+        await store.PauseLinkAsync((await store.LinkAsync(linkId, Token))!, CalendarPause.DeleteGuard,
+            CalendarJson.ToJson(new CalendarGuard(38, 0, [], ["e1"])), DateTimeOffset.UtcNow, anyUse: true, Token);
+        var listed = await ListedAsync(client, linkId);
+        Assert.Equal(("delete_guard", 38, 0), ((string)listed["pauseReason"]!, (int)listed["guardEvents"]!, (int)listed["guardTasks"]!));
+
+        (await client.PostAsync($"/api/calendars/{linkId}/allow-deletes", null, Token)).EnsureSuccessStatusCode();
+        var allowed = await SettledAsync(client, linkId);
+        Assert.Null(allowed["pausedAt"]);
+        Assert.False((await store.LinkAsync(linkId, Token))!.AllowDeletes);
+
+        var (kim, _) = await SignIn(server, "kim");
+        Assert.Equal(HttpStatusCode.NotFound, (await kim.PostAsync($"/api/calendars/{linkId}/pause", null, Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await kim.PostAsync($"/api/calendars/{linkId}/resume", null, Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await kim.PostAsync($"/api/calendars/{linkId}/allow-deletes", null, Token)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Off_and_sync_again_with_the_same_tag_keeps_the_items_and_another_tag_starts_over()
+    {
+        await using var server = Server();
+        var (client, userId, linkId, calendarId) = await SyncedAsync(server);
+        var store = server.Services.GetRequiredService<ICalendarStore>();
+        var made = Assert.Single(fake.Events(calendarId));
+
+        var off = await UseAsync(client, linkId, new { mode = "off" });
+        Assert.Equal("BTAG", (string?)off["keptTagId"]);
+        Assert.Single(await store.ItemsAsync(linkId, Token));
+
+        // Deleted on the calendar while off: on again, the task goes to Trash as for any calendar delete.
+        fake.Remove(calendarId, made.Id);
+        await UseAsync(client, linkId, new { mode = "sync", tagId = "BTAG" });
+        var task = (await server.Services.GetRequiredService<Core.Storage.IEntityStore>().GetAsync("BTASK1", Token))!.Doc;
+        Assert.NotNull(task["deletedAt"]);
+        Assert.Empty(fake.Events(calendarId));
+
+        await PushAsync(client, ("tags", Entity("BTAG2", userId, new JsonObject { ["name"] = "work", ["color"] = "#33AA66", ["order"] = "a1" })));
+        await UseAsync(client, linkId, new { mode = "off" });
+        var other = await UseAsync(client, linkId, new { mode = "sync", tagId = "BTAG2" });
+        Assert.Null(other["keptTagId"]);
+        Assert.Null((await store.LinkAsync(linkId, Token))!.ItemsTagId);
+    }
+
+    [Fact]
+    public async Task The_history_lists_a_persons_runs_with_their_titles_and_nobody_elses()
+    {
+        await using var server = Server();
+        var (client, _, linkId, _) = await SyncedAsync(server);
+
+        var history = (await client.GetFromJsonAsync<JsonObject>("/api/calendars/manager/history", Token))!["entries"]!.AsArray();
+        var entry = Assert.Single(history)!;
+        Assert.Equal(("run", "Personal", 1), ((string)entry["kind"]!, (string)entry["calendar"]!, (int)entry["summary"]!["eventsCreated"]!));
+        Assert.Equal("Dentist", (string?)entry["summary"]!["titles"]![0]);
+        Assert.Single((await client.GetFromJsonAsync<JsonObject>($"/api/calendars/{linkId}/history", Token))!["entries"]!.AsArray());
+
+        var (kim, _) = await SignIn(server, "kim");
+        Assert.Empty((await kim.GetFromJsonAsync<JsonObject>("/api/calendars/manager/history", Token))!["entries"]!.AsArray());
+        Assert.Equal(HttpStatusCode.NotFound, (await kim.GetAsync($"/api/calendars/{linkId}/history", Token)).StatusCode);
+    }
 }

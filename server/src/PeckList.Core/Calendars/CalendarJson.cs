@@ -21,6 +21,23 @@ public static class CalendarJson
     public static EventData ReadData(string json) =>
         JsonSerializer.Deserialize<EventData>(json, Options) ?? throw new JsonException("not event data");
 
+    /// <summary>Anything else the calendar tables keep as JSON (a guard's count, a mark's data), in the same form.</summary>
+    public static string ToJson<T>(T value) => JsonSerializer.Serialize(value, Options);
+
+    /// <summary>The value back, or null when it isn't one.</summary>
+    public static T? FromJson<T>(string? json) where T : class
+    {
+        if (json is null) return null;
+        try
+        {
+            return JsonSerializer.Deserialize<T>(json, Options);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Whether two events agree on every mapped part (records holding lists do not compare by value).</summary>
     public static bool Same(EventData a, EventData b) =>
         a.Summary == b.Summary && a.Description == b.Description && SameWhen(a, b) && a.Marker == b.Marker;

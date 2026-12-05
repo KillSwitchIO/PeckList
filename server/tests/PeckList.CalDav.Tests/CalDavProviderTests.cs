@@ -121,7 +121,7 @@ public sealed class CalDavProviderTests
 
         var listed = Assert.Single((await Provider(server).ChangesAsync(connection, Calendar, null, Token)).Changed);
 
-        Assert.Equal(foreign, listed.Foreign);
+        Assert.Equal(foreign ? ForeignReasons.NotOrganizer : null, listed.ForeignReason);
         // Who the account is is asked only when an event names an organizer.
         Assert.Equal(organizer is not null, server.Requests.Any(request => request.RequestUri!.AbsolutePath == "/.well-known/caldav"));
     }

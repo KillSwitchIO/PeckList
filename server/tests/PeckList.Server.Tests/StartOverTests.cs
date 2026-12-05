@@ -214,6 +214,27 @@ public sealed class StartOverTests(ServerFixture fixture) : IClassFixture<Server
     }
 
     [Fact]
+    public async Task Their_calendar_marks_and_sync_history_go_and_their_calendar_connections_stay()
+    {
+        // The history and the marks name tasks that start over erases (PL-134, Sync Manager).
+        using var server = fixture.Factory(("ADMIN_PASSWORD", AdminPassword));
+        var (sam, samId) = await NewUser(server, "sam");
+        var calendars = server.Services.GetRequiredService<Core.Calendars.ICalendarStore>();
+        var now = DateTimeOffset.UtcNow;
+        await calendars.SaveAccountAsync(new Core.Calendars.CalendarAccount("acct", samId, "caldav", "sam", "https://calendar.example.com", "sam", "enc", "ok", null, now), Token);
+        await calendars.SaveLinkAsync(new Core.Calendars.CalendarLink("link", "acct", samId, "/cal/", "Personal", null, false, "sync", "tag", null, false, null, 0,
+            null, null, null, null, 0, null), Token);
+        await calendars.SaveMarksAsync("link", [new Core.Calendars.CalendarMark("link", "task", "t1", "left_out", null, null, now)], [], Token);
+        await calendars.AddHistoryAsync([new Core.Calendars.CalendarHistoryEntry("h1", "h1", samId, "link", "run", "run", "{\"titles\":[\"Dentist\"]}", null, now)], Token);
+
+        Assert.Equal(HttpStatusCode.OK, (await StartOver(sam, Password)).StatusCode);
+
+        Assert.Empty(await calendars.MarksAsync("link", Token));
+        Assert.Empty(await calendars.HistoryAsync(samId, null, null, 10, Token));
+        Assert.NotNull(await calendars.LinkAsync("link", Token));
+    }
+
+    [Fact]
     public async Task Without_a_password_it_takes_a_sign_in_in_the_last_ten_minutes()
     {
         var time = new ManualTime(DateTimeOffset.UtcNow);

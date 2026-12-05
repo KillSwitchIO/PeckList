@@ -54,10 +54,11 @@ public sealed record RemoteChanges(IReadOnlyList<RemoteEvent> Changed, IReadOnly
 /// The adapter's own copy (ICS text, Google's JSON). The engine stores it unread and hands it back as
 /// the basis of an update, so what the engine does not map survives.
 /// </param>
-/// <param name="Foreign">
-/// An event the person can't own, so it never becomes a task (spec: PL-134, decision 8): a kind the
-/// service keeps to itself (Google's birthdays, out of office, focus time, working location, events
-/// from Gmail) or an invitation someone else organises.
+/// <param name="ForeignReason">
+/// Why the person can't own the event, so it never becomes a task (spec: PL-134, decision 8): one of
+/// <see cref="ForeignReasons"/>, a kind the service keeps to itself (Google's birthdays, out of office,
+/// focus time, working location, events from Gmail) or an invitation someone else organises. Null for
+/// the person's own events.
 /// </param>
 public sealed record RemoteEvent(
     string Id,
@@ -68,7 +69,44 @@ public sealed record RemoteEvent(
     CalendarTime? OriginalStart = null,
     bool Cancelled = false,
     string? Raw = null,
-    bool Foreign = false);
+    string? ForeignReason = null)
+{
+    /// <summary>Whether the person can't own the event (<see cref="ForeignReason"/> is set).</summary>
+    [JsonIgnore]
+    public bool Foreign => ForeignReason is not null;
+
+    /// <summary>
+    /// Items stored before the reasons (a bare <c>foreign: true</c>) read as someone else's invitation
+    /// until the event is listed again. Never written.
+    /// </summary>
+    [JsonInclude]
+    [JsonPropertyName("foreign")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    private bool StoredForeign
+    {
+        get => false;
+        init
+        {
+            if (value) ForeignReason ??= ForeignReasons.NotOrganizer;
+        }
+    }
+}
+
+/// <summary>Why an event can't become a task (spec: Sync Manager, the skipped events' reasons).</summary>
+public static class ForeignReasons
+{
+    public const string Birthday = "birthday";
+    public const string OutOfOffice = "out_of_office";
+    public const string FocusTime = "focus_time";
+    public const string WorkingLocation = "working_location";
+    public const string FromGmail = "from_gmail";
+
+    /// <summary>A kind of event the service keeps to itself that has no reason of its own yet.</summary>
+    public const string OtherKind = "other_kind";
+
+    /// <summary>An invitation someone else organises.</summary>
+    public const string NotOrganizer = "not_organizer";
+}
 
 /// <summary>The parts of an event PeckList maps to a task (spec: PL-134, Task to Event Mapping).</summary>
 /// <param name="Description">Plain text; a task's notes go here as written.</param>

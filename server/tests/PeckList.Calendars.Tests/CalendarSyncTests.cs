@@ -764,11 +764,12 @@ public sealed class CalendarSyncTests : IAsyncLifetime
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task A_restored_task_moved_into_its_old_series_pairs_with_its_own_event_when_the_link_restarts(bool seriesFirst)
+    public async Task A_restored_task_moved_into_its_old_series_pairs_with_neither_event_until_the_person_picks_its_own(bool seriesFirst)
     {
-        // QA F12: cut short on 20 November, the task restored and moved to the 19th, an occurrence of the
-        // old series. After a restart both events carry its marker; whichever is listed first, only its
-        // own event pairs, and a rename or delete never reaches the series.
+        // QA F12, F17: cut short on 20 November, the task restored and moved to the 19th, an occurrence of
+        // the old series. After a restart both events carry its marker; whichever is listed first, neither
+        // pairs (no guessing), the task needs attention, and a rename reaches neither. Pair again with its
+        // own event, and a rename or delete reaches only that one.
         var seeded = rig.Fake.Seed(rig.CalendarId, new EventData("Choir", "", CalendarTime.Local("2026-10-01T19:00", CalendarRig.Zone), CalendarTime.Local("2026-10-01T21:00", CalendarRig.Zone), RRule: "FREQ=WEEKLY"));
         await rig.RunAsync();
         var id = (string)Assert.Single(await rig.TasksAsync())["id"]!;
@@ -787,13 +788,30 @@ public sealed class CalendarSyncTests : IAsyncLifetime
         var restarted = await rig.RunAsync();
         var again = await rig.RunAsync();
 
-        Assert.Equal(0, restarted.EventsDeleted + restarted.EventsUpdated + again.EventsDeleted + again.EventsUpdated);
+        Assert.Equal(0, restarted.EventsCreated + restarted.EventsDeleted + restarted.EventsUpdated + again.EventsCreated + again.EventsDeleted + again.EventsUpdated);
         Assert.Equal(schedule, (await rig.TaskAsync(id))!["schedule"]!.ToJsonString());
         Assert.Equal(series, rig.Fake.Event(rig.CalendarId, seeded.Id)!.Etag);
+        var attention = await rig.AttentionAsync(id);
+        Assert.Equal(CalendarMarks.AmbiguousSeries, attention?.Reason);
+        Assert.Contains(own, attention!.DataJson!, StringComparison.Ordinal);
+        Assert.Contains(seeded.Id, attention.DataJson!, StringComparison.Ordinal);
 
+        // Renamed after the calendar's last change, so the rename is the later edit when the pair is made.
+        rig.Time.Advance(TimeSpan.FromMinutes(1));
         await rig.EditTaskAsync(id, new JsonObject { ["title"] = "Choir, alto part" });
+        var unpicked = await rig.RunAsync();
+        Assert.Equal(0, unpicked.EventsCreated + unpicked.EventsUpdated + unpicked.EventsDeleted);
+
+        // A pick whose write meets a change on the calendar stands for the next run (Dev 1 D5).
+        rig.Fake.RefuseWrites(own, new CalendarProblem(CalendarProblemKind.Conflict, "calendar_event_changed", "the event changed since it was read"));
+        await rig.PairAgainAsync(id, own);
+        Assert.True((await rig.RunAsync()).Conflicts > 0);
+        Assert.Contains(await rig.Calendars.MarksAsync(rig.LinkId, Token), mark => mark.SubjectId == id && mark.Mark == CalendarMarks.Pair);
+        rig.Fake.AllowWrites(own);
         Assert.Equal(1, (await rig.RunAsync()).EventsUpdated);
         Assert.Equal("Choir, alto part", rig.Fake.Event(rig.CalendarId, own)!.Data.Summary);
+        Assert.Null(await rig.AttentionAsync(id));
+        Assert.Equal(series, rig.Fake.Event(rig.CalendarId, seeded.Id)!.Etag);
         await rig.EditTaskAsync(id, new JsonObject { ["deletedAt"] = rig.Clock.Now() });
         await rig.RunAsync();
 
@@ -809,8 +827,9 @@ public sealed class CalendarSyncTests : IAsyncLifetime
     [InlineData("moved", false)]
     public async Task A_restored_task_ticked_or_moved_gets_no_second_event_when_the_link_restarts(string change, bool seriesFirst)
     {
-        // QA F13: the restored task's dates match neither event after a tick (which writes nothing) or a
-        // move while the calendar was off. It pairs with its own event, never gets another, and never the old series.
+        // QA F13, F17: the restored task's dates match neither event after a tick (which writes nothing) or
+        // a move while the calendar was off. It pairs with neither and never gets another until the person
+        // picks its own event (Pair again); never the old series.
         var seeded = rig.Fake.Seed(rig.CalendarId, new EventData("Choir", "", CalendarTime.Local("2026-10-01T19:00", CalendarRig.Zone), CalendarTime.Local("2026-10-01T21:00", CalendarRig.Zone), RRule: "FREQ=WEEKLY"));
         await rig.RunAsync();
         var id = (string)Assert.Single(await rig.TasksAsync())["id"]!;
@@ -837,6 +856,13 @@ public sealed class CalendarSyncTests : IAsyncLifetime
 
         Assert.Equal(0, restarted.EventsCreated + restarted.EventsDeleted + restarted.EventsUpdated + again.EventsCreated + again.EventsDeleted + again.EventsUpdated);
         Assert.Equal(events, rig.Fake.Events(rig.CalendarId).Select(each => (each.Id, each.Etag)).OrderBy(each => each.Id, StringComparer.Ordinal));
+        Assert.Equal(CalendarMarks.AmbiguousSeries, (await rig.AttentionAsync(id))?.Reason);
+
+        await rig.PairAgainAsync(id, own);
+        await rig.RunAsync();
+        Assert.Null(await rig.AttentionAsync(id));
+        var quiet = await rig.RunAsync();
+        Assert.Equal(0, quiet.EventsCreated + quiet.EventsUpdated + quiet.EventsDeleted + quiet.TasksChanged);
         // Ticked, it keeps its week; moved while off, it takes its own series' next date (the calendar's dates win).
         Assert.Equal(change == "ticked" ? "2026-11-26T19:00" : "2026-12-10T19:00", (string?)(await rig.TaskAsync(id))!["schedule"]!["start"]);
 
@@ -858,9 +884,9 @@ public sealed class CalendarSyncTests : IAsyncLifetime
     [InlineData("first date, ticked", false)]
     public async Task A_restored_task_moved_back_never_pairs_with_its_old_series_when_the_link_restarts(string shape, bool seriesFirst)
     {
-        // QA F14: Thursdays from 1 October, cut to 20 November; the task restored and moved back to
-        // 24 September (before the series) or to 1 October (its first date). After a restart the old
-        // series starts as late or later than the task's own event: deleting the task must leave it.
+        // QA F14, F17: Thursdays from 1 October, cut to 20 November; the task restored and moved back to
+        // 24 September (before the series) or to 1 October (its first date). After a restart neither event
+        // pairs; once the person picks its own, deleting the task must leave the old series.
         var seeded = rig.Fake.Seed(rig.CalendarId, new EventData("Choir", "", CalendarTime.Local("2026-10-01T19:00", CalendarRig.Zone), CalendarTime.Local("2026-10-01T21:00", CalendarRig.Zone), RRule: "FREQ=WEEKLY"));
         await rig.RunAsync();
         var id = (string)Assert.Single(await rig.TasksAsync())["id"]!;
@@ -887,10 +913,16 @@ public sealed class CalendarSyncTests : IAsyncLifetime
             await rig.EditTaskAsync(id, new JsonObject { ["schedule"] = schedule.DeepClone() });
         }
         var restarted = await rig.RunAsync();
+        // Renamed after the calendar's last change, so the rename is the later edit when the pair is made.
+        rig.Time.Advance(TimeSpan.FromMinutes(1));
         await rig.EditTaskAsync(id, new JsonObject { ["title"] = "Choir, alto part" });
+        var unpicked = await rig.RunAsync();
+        await rig.PairAgainAsync(id, own);
         var renamed = await rig.RunAsync();
+        Assert.Null(await rig.AttentionAsync(id));
 
-        Assert.Equal(0, restarted.EventsCreated + restarted.EventsDeleted + restarted.EventsUpdated + renamed.EventsCreated + renamed.EventsDeleted);
+        Assert.Equal(0, restarted.EventsCreated + restarted.EventsDeleted + restarted.EventsUpdated + unpicked.EventsCreated + unpicked.EventsDeleted
+            + unpicked.EventsUpdated + renamed.EventsCreated + renamed.EventsDeleted);
         Assert.Equal("Choir, alto part", rig.Fake.Event(rig.CalendarId, own)!.Data.Summary);
         Assert.Equal(series, rig.Fake.Event(rig.CalendarId, seeded.Id)!.Etag);
 

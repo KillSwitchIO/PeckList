@@ -168,6 +168,28 @@ public static class CalendarMapping
     /// <summary>The day an event or a task's date falls on (<c>2026-11-03</c>).</summary>
     public static string Day(CalendarTime moment) => moment.Value[..10];
 
+    /// <summary>The rule parts a task's repeat keeps; anything else in an event's rule is lost on the task.</summary>
+    private static readonly HashSet<string> HeldParts = new(StringComparer.OrdinalIgnoreCase) { "FREQ", "INTERVAL", "BYDAY", "BYMONTHDAY", "BYMONTH", "COUNT", "UNTIL" };
+
+    /// <summary>
+    /// Whether a task can repeat as an event's rule says: a rule it can read with no part it would drop
+    /// (<c>BYSETPOS</c>, <c>BYWEEKNO</c>, a week starting on another day than Monday). Null (no repeat) holds.
+    /// </summary>
+    public static bool HoldsRule(string? rrule)
+    {
+        if (rrule is null) return true;
+        if (Recurrence.Parse(rrule) is not { FromCompletion: false }) return false;
+        foreach (var part in rrule.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var cut = part.IndexOf('=', StringComparison.Ordinal);
+            var name = cut < 0 ? part : part[..cut];
+            if (name.StartsWith("RRULE:", StringComparison.OrdinalIgnoreCase)) name = name[6..];
+            if (name.Equals("WKST", StringComparison.OrdinalIgnoreCase) && part[(cut + 1)..].Equals("MO", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!HeldParts.Contains(name)) return false;
+        }
+        return true;
+    }
+
     /// <summary>A task's date: its schedule, or its due date when it has none.</summary>
     private static (string Start, string? End, bool AllDay, string? TimeZone)? When(JsonObject task)
     {

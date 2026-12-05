@@ -183,6 +183,21 @@ internal sealed class CalendarRig : IAsyncDisposable
 
     public Task<CalendarRun> RunAsync(string? linkId = null) => Engine.SyncLinkAsync(linkId ?? LinkId, Token);
 
+    /// <summary>A mark on the link, as the manager's actions write them.</summary>
+    public async Task MarkAsync(string kind, string subjectId, string mark, JsonObject? data = null, string? linkId = null)
+    {
+        linkId ??= LinkId;
+        Assert.True(await Calendars.SaveMarksAsync(linkId, [new CalendarMark(linkId, kind, subjectId, mark, null, data?.ToJsonString(), Time.GetUtcNow())], [], Token));
+    }
+
+    /// <summary>Pair again (F14): the event picked for the task.</summary>
+    public Task PairAgainAsync(string taskId, string eventId) =>
+        MarkAsync(CalendarMarks.Task, taskId, CalendarMarks.Pair, new JsonObject { ["eventId"] = eventId });
+
+    /// <summary>The task's attention mark on the link, or null.</summary>
+    public async Task<CalendarMark?> AttentionAsync(string taskId, string? linkId = null) =>
+        (await Calendars.MarksAsync(linkId ?? LinkId, Token)).SingleOrDefault(each => each.SubjectId == taskId && each.Mark == CalendarMarks.Attention);
+
     public static JsonObject Day(string day) => new() { ["start"] = day, ["end"] = null, ["allDay"] = true, ["timeZone"] = Zone };
 
     public static JsonObject At(string start, string? end = null) => new() { ["start"] = start, ["end"] = end, ["allDay"] = false, ["timeZone"] = Zone };
