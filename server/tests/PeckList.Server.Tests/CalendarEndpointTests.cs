@@ -546,6 +546,14 @@ public sealed partial class CalendarEndpointTests(ServerFixture fixture) : IClas
     private static async Task<JsonArray> RowsAsync(HttpClient client, string query = "") =>
         (await client.GetFromJsonAsync<JsonObject>($"/api/calendars/manager/items{query}", Token))!["items"]!.AsArray();
 
+    /// <summary>A refusal's fixed code.</summary>
+    private static async Task<string?> ErrorAsync(HttpResponseMessage response) =>
+        (string?)(await response.Content.ReadFromJsonAsync<JsonObject>(Token))?["error"];
+
+    /// <summary>The manager's history of one calendar.</summary>
+    private static async Task<JsonArray> HistoryOfAsync(HttpClient client, string linkId) =>
+        (await client.GetFromJsonAsync<JsonObject>($"/api/calendars/manager/history?link={linkId}", Token))!["entries"]!.AsArray();
+
     private static JsonNode Row(JsonArray rows, string title) => rows.Single(each => (string)each!["title"]! == title)!;
 
     /// <summary>Ben, his inbox and tag, a task "Dentist" tagged for next week, and a calendar synced with the tag.</summary>
@@ -560,6 +568,95 @@ public sealed partial class CalendarEndpointTests(ServerFixture fixture) : IClas
         seed?.Invoke(calendarId);
         await UseAsync(client, linkId, new { mode = "sync", tagId = "BTAG" });
         return (client, userId, linkId, calendarId);
+    }
+
+    [Fact]
+    public async Task A_calendar_PeckList_made_is_deleted_with_its_events_and_forgotten_here_while_the_tasks_keep_their_tag()
+    {
+        await using var server = Server();
+        var (client, userId) = await SignIn(server, "ben");
+        await WorkspaceAsync(client, userId, "B");
+        await PushAsync(client, ("tasks", Entity("BTASK1", userId, TaskFields("Dentist", Day(7), "BTAG"))));
+        var account = await ConnectAsync(client);
+        var made = await client.PostAsJsonAsync($"/api/calendars/accounts/{(string)account["id"]!}/calendars", new { name = "PeckList", tagId = "BTAG" }, Token);
+        Assert.Equal(HttpStatusCode.Created, made.StatusCode);
+        var link = (await made.Content.ReadFromJsonAsync<JsonObject>(Token))!;
+        var linkId = (string)link["id"]!;
+        Assert.True((bool)link["madeByPeckList"]!);
+        await SettledAsync(client, linkId);
+        var store = server.Services.GetRequiredService<ICalendarStore>();
+        var calendarId = (await store.LinkAsync(linkId, Token))!.RemoteId;
+        fake.Seed(calendarId, new EventData("Team lunch", "", CalendarTime.Date(Day(3)), CalendarTime.Date(Day(4))));
+        Assert.NotEmpty(await HistoryOfAsync(client, linkId));
+
+        var counted = (await client.GetFromJsonAsync<JsonObject>($"/api/calendars/{linkId}/delete", Token))!;
+        Assert.Equal(2, (int)counted["events"]!);
+        Assert.True(fake.HasCalendar(calendarId));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/calendars/{linkId}/delete", null, Token)).StatusCode);
+
+        Assert.False(fake.HasCalendar(calendarId));
+        Assert.Null(await store.LinkAsync(linkId, Token));
+        Assert.Empty(await store.ItemsAsync(linkId, Token));
+        Assert.Empty(await store.MarksAsync(linkId, Token));
+        Assert.Empty(await HistoryOfAsync(client, linkId));
+        var listed = (await client.GetFromJsonAsync<JsonObject>("/api/calendars", Token))!["accounts"]!.AsArray().SelectMany(each => each!["calendars"]!.AsArray());
+        Assert.DoesNotContain(listed, each => (string)each!["id"]! == linkId);
+        // The task stays, with its tag.
+        var task = (await server.Services.GetRequiredService<Core.Storage.IEntityStore>().GetAsync("BTASK1", Token))!;
+        Assert.True(task.Doc["tags"]!["BTAG"]!["in"]!.GetValue<bool>());
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync($"/api/calendars/{linkId}/delete", null, Token)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Only_a_calendar_PeckList_made_can_be_deleted_and_only_by_its_owner()
+    {
+        await using var server = Server();
+        var (client, _, linkId, calendarId) = await SyncedAsync(server);
+        var (kim, _) = await SignIn(server, "kim");
+
+        Assert.Equal("calendar_not_made", await ErrorAsync(await client.GetAsync($"/api/calendars/{linkId}/delete", Token)));
+        Assert.Equal("calendar_not_made", await ErrorAsync(await client.PostAsync($"/api/calendars/{linkId}/delete", null, Token)));
+        Assert.Equal(HttpStatusCode.NotFound, (await kim.PostAsync($"/api/calendars/{linkId}/delete", null, Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await kim.GetAsync($"/api/calendars/{linkId}/delete", Token)).StatusCode);
+        Assert.True(fake.HasCalendar(calendarId));
+        Assert.NotNull(await server.Services.GetRequiredService<ICalendarStore>().LinkAsync(linkId, Token));
+    }
+
+    [Fact]
+    public async Task A_calendar_deleted_outside_PeckList_stops_syncing_as_gone_and_can_be_removed()
+    {
+        await using var server = Server();
+        var (client, _, linkId, calendarId) = await SyncedAsync(server);
+        Assert.Equal("calendar_not_gone", await ErrorAsync(await client.PostAsync($"/api/calendars/{linkId}/remove", null, Token)));
+
+        fake.DeleteCalendar(calendarId);
+        (await client.PostAsync($"/api/calendars/{linkId}/sync", null, Token)).EnsureSuccessStatusCode();
+        var link = await SettledAsync(client, linkId);
+
+        Assert.Equal("calendar_gone", (string?)link["pauseReason"]);
+        Assert.NotNull((string?)link["pausedAt"]);
+        // Paused, so it isn't tried again every pass.
+        Assert.Equal(0, (int?)(await server.Services.GetRequiredService<ICalendarStore>().LinkAsync(linkId, Token))!.Failures);
+
+        var (kim, _) = await SignIn(server, "kim");
+        Assert.Equal(HttpStatusCode.NotFound, (await kim.PostAsync($"/api/calendars/{linkId}/remove", null, Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/calendars/{linkId}/remove", null, Token)).StatusCode);
+        Assert.Null(await server.Services.GetRequiredService<ICalendarStore>().LinkAsync(linkId, Token));
+    }
+
+    [Fact]
+    public async Task A_not_found_while_the_account_still_lists_the_calendar_is_a_failure_not_gone()
+    {
+        await using var server = Server();
+        var (client, _, linkId, calendarId) = await SyncedAsync(server);
+
+        fake.FailNext(new CalendarProblem(CalendarProblemKind.NotFound, "calendar_not_found", "an event is gone"));
+        (await client.PostAsync($"/api/calendars/{linkId}/sync", null, Token)).EnsureSuccessStatusCode();
+        var link = await SettledAsync(client, linkId);
+
+        Assert.Null((string?)link["pauseReason"]);
+        Assert.Equal("calendar_not_found", (string?)link["problem"]);
     }
 
     [Fact]

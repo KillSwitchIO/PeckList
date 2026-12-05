@@ -210,6 +210,7 @@ export function PausedBanner({
   onReview,
   onAllow,
   onResume,
+  onRemove,
 }: {
   link: CalendarLinkInfo;
   busy: boolean;
@@ -217,14 +218,21 @@ export function PausedBanner({
   onReview: () => void;
   onAllow: () => void;
   onResume: () => void;
+  /** A calendar deleted elsewhere: forget it here. */
+  onRemove: () => void;
 }) {
   const guard = link.pauseReason === 'delete_guard';
+  const gone = link.pauseReason === 'calendar_gone';
   return (
     <Alert
-      severity={guard ? 'warning' : 'info'}
+      severity={guard || gone ? 'warning' : 'info'}
       variant="outlined"
       action={
-        guard ? (
+        gone ? (
+          <Button color="inherit" size="small" disabled={busy} onClick={onRemove}>
+            {t('calendars.row.remove')}
+          </Button>
+        ) : guard ? (
           <>
             <Button color="inherit" size="small" onClick={onReview}>
               {t('calendars.manager.guard.review')}

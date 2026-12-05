@@ -9,6 +9,7 @@ import { t } from '../i18n/i18n.ts';
 
 /** Why a calendar's sync is paused: the delete guard says how much it stopped (spec: Safety nets). */
 export function pausedText(link: CalendarLinkInfo): string {
+  if (link.pauseReason === 'calendar_gone') return t('calendars.row.gone');
   if (link.pauseReason !== 'delete_guard') return t('calendars.row.paused');
   return (link.guardEvents ?? 0) >= (link.guardTasks ?? 0)
     ? t('calendars.row.guardEvents', { count: link.guardEvents ?? 0 })
@@ -20,6 +21,8 @@ export function problemText(code: string): string {
   switch (code) {
     case 'calendar_auth_failed':
       return t('calendars.problem.auth');
+    case 'calendar_not_made':
+      return t('calendars.problem.not_made');
     case 'calendar_unreachable':
     case 'calendar_unavailable':
     case 'calendar_timed_out':

@@ -306,6 +306,35 @@ public sealed class FakeCalendarProvider : ICalendarProvider
     }
 
     /// <inheritdoc/>
+    public Task DeleteCalendarAsync(CalendarConnection connection, string calendarId, CancellationToken cancellation)
+    {
+        lock (gate)
+        {
+            var account = Enter(connection);
+            if (calendars.TryGetValue(calendarId, out var found) && found.Account == account) Drop(calendarId);
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>The calendar is deleted on the service, as if outside PeckList: its listing answers calendar_not_found.</summary>
+    public void DeleteCalendar(string calendarId)
+    {
+        lock (gate) Drop(calendarId);
+    }
+
+    private void Drop(string calendarId)
+    {
+        if (!calendars.Remove(calendarId, out var found)) return;
+        found.Account.Calendars.Remove(found.Calendar);
+    }
+
+    /// <summary>Whether the calendar is still on the service.</summary>
+    public bool HasCalendar(string calendarId)
+    {
+        lock (gate) return calendars.ContainsKey(calendarId);
+    }
+
+    /// <inheritdoc/>
     public async Task<RemoteChanges> ChangesAsync(CalendarConnection connection, string calendarId, string? syncToken, CancellationToken cancellation)
     {
         bool hangs;

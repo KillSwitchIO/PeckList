@@ -8,7 +8,9 @@ import {
   MenuItem,
   Stack,
   Typography,
+  useMediaQuery,
 } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
 import { useEffect, useState } from 'react';
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router';
 import { getEntity } from '../../core/collections.ts';
@@ -20,6 +22,7 @@ import {
   type CalendarsApi,
 } from '../../ports/calendars.ts';
 import { ConfirmDialog } from '../admin/AdminDialogs.tsx';
+import { useToday } from '../hooks/useToday.ts';
 import { t } from '../i18n/i18n.ts';
 import { ChevronRightIcon, MoreIcon, PlusIcon } from '../icons/icons.tsx';
 import { ProblemAlert } from '../layout/ProblemAlert.tsx';
@@ -29,11 +32,20 @@ import { accountTitle, connectOutcome, problemText } from './calendarText.ts';
 import { CalendarRow } from './CalendarRow.tsx';
 import { CalendarTagDialog } from './CalendarTagDialog.tsx';
 import { ConnectCalDavDialog } from './ConnectCalDavDialog.tsx';
+import { CleanUpDialog, DeleteCalendarDialog, ReviewDialog } from './manager/MassDialogs.tsx';
 import { MANAGER_PATH, managerPathFor } from './manager/model.ts';
 import { useCalendarsApi, useEventsStore } from './useCalendarEvents.ts';
 
 type TagDialog =
   { kind: 'sync'; link: CalendarLinkInfo } | { kind: 'create'; account: CalendarAccountInfo };
+
+/** The review before syncing: from the Sync with a tag flow ("Start syncing") or a row ("Save"). */
+interface Reviewing {
+  link: CalendarLinkInfo;
+  tagId: string;
+  listId?: string;
+  start: boolean;
+}
 
 /** How often the list is read again while a calendar is syncing. */
 const SYNC_POLL_MS = 2000;
@@ -70,6 +82,15 @@ function Calendars({ api }: { api: CalendarsApi }) {
   const [connectMenu, setConnectMenu] = useState<HTMLElement | null>(null);
   const [tagDialog, setTagDialog] = useState<TagDialog | null>(null);
   const [confirm, setConfirm] = useState<CalendarAccountInfo | null>(null);
+  const [reviewing, setReviewing] = useState<Reviewing | null>(null);
+  const [cleaning, setCleaning] = useState<CalendarLinkInfo | null>(null);
+  const [deleting, setDeleting] = useState<{
+    link: CalendarLinkInfo;
+    account: CalendarAccountInfo;
+  } | null>(null);
+  const theme = useTheme();
+  const phone = useMediaQuery(theme.breakpoints.down('sm'), { noSsr: true });
+  const today = useToday();
   const [rowProblems, setRowProblems] = useState<Record<string, string>>({});
   const [busyLinks, setBusyLinks] = useState<ReadonlySet<string>>(new Set());
   const [accountNotes, setAccountNotes] = useState<Record<string, string>>({});
@@ -166,6 +187,16 @@ function Calendars({ api }: { api: CalendarsApi }) {
     });
 
   /** A note under an account ("Too many tries...") is done with once something there works. */
+  /** A link the server no longer has (its calendar deleted, or removed after it was deleted elsewhere). */
+  const forgetLink = (linkId: string) =>
+    setAccounts(
+      (now) =>
+        now?.map((account) => ({
+          ...account,
+          calendars: account.calendars.filter((each) => each.id !== linkId),
+        })) ?? now,
+    );
+
   const clearNoteFor = (linkId: string) => {
     const owner = accounts?.find((account) => account.calendars.some((each) => each.id === linkId));
     if (owner) setAccountNotes((now) => ({ ...now, [owner.id]: '' }));
@@ -361,6 +392,17 @@ function Calendars({ api }: { api: CalendarsApi }) {
             ? {
                 onManage: (link: CalendarLinkInfo) => navigate(managerPathFor(link.id)),
                 onPause: (link: CalendarLinkInfo, pause: boolean) => void setPaused(link, pause),
+                onReview: (link: CalendarLinkInfo) => {
+                  if (link.tagId)
+                    setReviewing({
+                      link,
+                      tagId: link.tagId,
+                      ...(link.listId ? { listId: link.listId } : {}),
+                      start: false,
+                    });
+                },
+                onCleanup: (link: CalendarLinkInfo) => setCleaning(link),
+                onDelete: (link: CalendarLinkInfo) => setDeleting({ link, account }),
               }
             : {})}
           onSync={() => void syncAccount(account)}
@@ -392,15 +434,24 @@ function Calendars({ api }: { api: CalendarsApi }) {
         <CalendarTagDialog
           title={t('calendars.tag.syncTitle', { calendar: tagDialog.link.name })}
           text={t('calendars.tag.syncText')}
-          action={t('calendars.tag.syncAction')}
+          action={api.manager ? t('calendars.manager.review.open') : t('calendars.tag.syncAction')}
           initialTag={tagDialog.link.tagId}
           initialList={tagDialog.link.listId}
-          preview={async () => {
-            const counted = await api.importPreview(tagDialog.link.id);
-            return counted.ok ? counted.value : null;
-          }}
+          // With the manager, the review comes next and counts everything; without, the count here.
+          {...(api.manager
+            ? {}
+            : {
+                preview: async () => {
+                  const counted = await api.importPreview(tagDialog.link.id);
+                  return counted.ok ? counted.value : null;
+                },
+              })}
           run={async ({ tagId, listId }) => {
             const link = tagDialog.link;
+            if (api.manager) {
+              setReviewing({ link, tagId, ...(listId ? { listId } : {}), start: true });
+              return { ok: true, value: null };
+            }
             const result = await api.setMode(link.id, {
               mode: 'sync',
               tagId,
@@ -441,6 +492,70 @@ function Calendars({ api }: { api: CalendarsApi }) {
           onClose={() => setTagDialog(null)}
         />
       )}
+      {api.manager && (
+        <>
+          <ReviewDialog
+            key={reviewing ? `review-${reviewing.link.id}-${reviewing.tagId}` : 'review'}
+            calendars={api}
+            api={api.manager}
+            link={reviewing?.link ?? null}
+            tagId={reviewing?.tagId ?? ''}
+            tagName={reviewing ? (tagName(reviewing.tagId) ?? '') : ''}
+            listId={reviewing?.listId}
+            saveLabel={
+              reviewing?.start
+                ? t('calendars.manager.review.start')
+                : t('calendars.manager.review.save')
+            }
+            today={today}
+            phone={phone}
+            onClose={() => setReviewing(null)}
+            onSaved={(link) => {
+              if (reviewing) changed(reviewing.link, link);
+              setReviewing(null);
+            }}
+          />
+          <DeleteCalendarDialog
+            key={deleting ? `delete-${deleting.link.id}` : 'delete'}
+            api={api.manager}
+            link={deleting?.link ?? null}
+            where={
+              deleting?.account.provider === 'google'
+                ? t('calendars.delete.whereGoogle')
+                : deleting
+                  ? accountTitle(deleting.account)
+                  : ''
+            }
+            phone={phone}
+            onClose={() => setDeleting(null)}
+            onDone={(link, removed) => {
+              const account = deleting?.account;
+              setDeleting(null);
+              forgetLink(link.id);
+              if (account)
+                setAccountNotes((now) => ({
+                  ...now,
+                  [account.id]: removed
+                    ? t('calendars.removed', { calendar: link.name || t('calendars.untitled') })
+                    : t('calendars.delete.done', {
+                        calendar: link.name || t('calendars.untitled'),
+                      }),
+                }));
+            }}
+          />
+          <CleanUpDialog
+            key={cleaning ? `cleanup-${cleaning.id}` : 'cleanup'}
+            api={api.manager}
+            link={cleaning}
+            phone={phone}
+            onClose={() => setCleaning(null)}
+            onStarted={(link) => {
+              if (cleaning) changed(cleaning, link);
+              setCleaning(null);
+            }}
+          />
+        </>
+      )}
       <ConfirmDialog
         confirm={
           confirm && {
@@ -471,6 +586,9 @@ function AccountCard({
   onMode,
   onManage,
   onPause,
+  onReview,
+  onCleanup,
+  onDelete,
   onSync,
   onDisconnect,
   onReconnect,
@@ -486,6 +604,9 @@ function AccountCard({
   onManage?: (link: CalendarLinkInfo) => void;
   /** Pause (true) or resume (false) a synced calendar. */
   onPause?: (link: CalendarLinkInfo, pause: boolean) => void;
+  onReview?: (link: CalendarLinkInfo) => void;
+  onCleanup?: (link: CalendarLinkInfo) => void;
+  onDelete?: (link: CalendarLinkInfo) => void;
   onSync: () => void;
   onDisconnect: () => void;
   onReconnect: () => void;
@@ -569,6 +690,9 @@ function AccountCard({
           onPick={(mode) => onMode(link, mode)}
           {...(onManage ? { onManage: () => onManage(link) } : {})}
           {...(onPause ? { onPause: (pause: boolean) => onPause(link, pause) } : {})}
+          {...(onReview ? { onReview: () => onReview(link) } : {})}
+          {...(onCleanup ? { onCleanup: () => onCleanup(link) } : {})}
+          {...(onDelete ? { onDelete: () => onDelete(link) } : {})}
         />
       ))}
       {account.calendars.length === 0 && (

@@ -326,6 +326,63 @@ public static class CalendarManagerEndpoints
             .Doc<CalendarLinkView>("Clean up: turn the calendar off and delete the events PeckList put on it, in the background", StatusCodes.Status202Accepted)
             .Refuses(400, 404, 429);
 
+        calendars.MapGet("/{linkId}/delete", async (string linkId, ClaimsPrincipal user, ICalendarStore store, CalendarSync engine, ILogger<CalendarSync> logger,
+            CancellationToken cancellation) =>
+        {
+            if (await store.LinkAsync(linkId, cancellation) is not { } link || link.AccountId != user.UserId()) return Results.NotFound();
+            if (!link.MadeByPeckList || link.ReadOnly) return CalendarEndpoints.Refuse(400, "calendar_not_made", "PeckList deletes only calendars it made");
+            return await CalendarEndpoints.ListedAsync(linkId, "delete count", logger,
+                async bounded => Results.Ok(await engine.DeleteCountAsync(link, bounded)), cancellation);
+        }).RequireRateLimiting(CalendarEndpoints.ImportPreviewRateLimit)
+            .Doc<CalendarDeleteCount>("Count the events \"Delete this calendar\" deletes with a calendar PeckList made; nothing is written")
+            .Refuses(400, 404, 429, 502, 504);
+
+        // Limited as Clean up: a delete at the service (Manager, PL-134 delete of made calendars).
+        calendars.MapPost("/{linkId}/delete", async (string linkId, ClaimsPrincipal user, ICalendarStore store, CalendarSync engine, CalendarChannels channels,
+            ILogger<CalendarSync> logger, CancellationToken cancellation) =>
+        {
+            if (await store.LinkAsync(linkId, cancellation) is not { } link || link.AccountId != user.UserId()) return Results.NotFound();
+            if (!link.MadeByPeckList || link.ReadOnly) return CalendarEndpoints.Refuse(400, "calendar_not_made", "PeckList deletes only calendars it made");
+            using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            bounded.CancelAfter(CalendarEndpoints.EndAtProviderWithin);
+            try
+            {
+                await channels.StopAsync(link, cancellation);
+                await engine.DeleteCalendarAsync(link, bounded.Token);
+            }
+            catch (CalendarProblem problem)
+            {
+                // The fixed code only: never the service's own words.
+                return CalendarEndpoints.Refuse(502, problem.Code, "the calendar service did not delete the calendar");
+            }
+            catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+            {
+                return CalendarEndpoints.Refuse(504, CalendarSync.TimedOut, "the calendar took too long to answer");
+            }
+            // The link goes with its items, marks and history; the tasks keep their tag, so they sync
+            // again only where another calendar syncs that tag. A run still going needs no lock: every
+            // write it makes (run record, items, marks, history, pause) is only while the link is
+            // there, so after this it writes nothing (store contract, Dev 1 2b Q1).
+            await store.DeleteLinkAsync(linkId, cancellation);
+            logger.LogInformation("Calendar link {Link}: its calendar, made by PeckList, was deleted", linkId);
+            return Results.NoContent();
+        }).RequireRateLimiting(CalendarEndpoints.SyncNowRateLimit)
+            .Doc("Delete a calendar PeckList made, with its events, at the service, and forget it here", StatusCodes.Status204NoContent)
+            .Refuses(400, 404, 429, 502, 504);
+
+        // A calendar deleted outside PeckList: its link stops (paused as gone), and the person removes it.
+        calendars.MapPost("/{linkId}/remove", async (string linkId, ClaimsPrincipal user, ICalendarStore store, CalendarChannels channels,
+            CancellationToken cancellation) =>
+        {
+            if (await store.LinkAsync(linkId, cancellation) is not { } link || link.AccountId != user.UserId()) return Results.NotFound();
+            if (link.PauseReason != CalendarPause.Gone) return CalendarEndpoints.Refuse(409, "calendar_not_gone", "the calendar is still there");
+            await channels.StopAsync(link, cancellation);
+            await store.DeleteLinkAsync(linkId, cancellation);
+            return Results.NoContent();
+        }).RequireRateLimiting(CalendarEndpoints.SyncNowRateLimit)
+            .Doc("Forget a calendar that was deleted outside PeckList", StatusCodes.Status204NoContent)
+            .Refuses(404, 409, 429);
+
         calendars.MapGet("/manager/history", async (string? link, string? cursor, int? limit, ClaimsPrincipal user, ICalendarStore store, CancellationToken cancellation) =>
             await HistoryAsync(user.UserId(), link, cursor, limit, store, cancellation))
             .Doc<CalendarHistoryPage>("The sync history of your calendars (30 days), newest first").Refuses(400);

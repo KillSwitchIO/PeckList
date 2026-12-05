@@ -1,6 +1,7 @@
 // The calendar Sync Manager at a phone's width, with real layout (PL-134 part 2a): long titles,
-// a paused calendar's banner, the history line and the row sheet stay on the screen.
-import { fireEvent, screen } from '@testing-library/react';
+// a paused calendar's banner, the history line and the row sheet stay on the screen; so do the
+// choosing header, the bar of mass actions at the foot and a mass action's sheet (part 2b).
+import { fireEvent, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createMemoryStorage } from '../../../adapters/memory-storage.ts';
 import { FakeCalendarManager, fakeLink, fakeRow } from '../../../test/fakeCalendars.ts';
@@ -119,6 +120,26 @@ describe('the Sync Manager at a phone’s width', () => {
       await screen.findByRole('button', { name: /Team offsite planning/ }, { timeout: 10_000 }),
     );
     await screen.findByRole('dialog', { name: 'Team offsite planning' });
+    fits();
+  });
+
+  it('fits while choosing rows, with the bar of actions and a mass action open', async () => {
+    await manager();
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Quarterly report review/ }, { timeout: 10_000 }),
+    );
+    const sheet = await screen.findByRole('dialog', { name: /Quarterly report review/ });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Select' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Team offsite planning' }));
+    await screen.findByRole('heading', { name: '2 selected' });
+    const bar = screen.getByRole('toolbar', { name: 'Actions for the selected rows' });
+    // The bar sits at the foot of the screen.
+    expect(bar.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight + 0.5);
+    fits();
+
+    fireEvent.click(within(bar).getByRole('button', { name: 'Delete' }));
+    await screen.findByRole('dialog', { name: 'Delete 2 tasks' });
+    await screen.findByText('2 tasks change');
     fits();
   });
 });

@@ -189,3 +189,6 @@ public sealed record CalendarReview(
 /// refused), and those kept because their task came from the calendar, is gone, or isn't the person's.
 /// </summary>
 public sealed record CalendarCleanup(int Events, int Deleted, int Failed, int KeptFromCalendar, int KeptMissing, int KeptOthers);
+
+/// <summary>What "Delete this calendar" deletes with it: every event on the calendar, PeckList's or not.</summary>
+public sealed record CalendarDeleteCount(int Events);

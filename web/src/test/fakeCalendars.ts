@@ -9,6 +9,9 @@ import type {
 } from '../ports/calendars.ts';
 import type {
   CalendarManagerApi,
+  CalendarDeleteCount,
+  CalendarReview,
+  CleanupCount,
   HistoryEntry,
   HistoryPage,
   ItemActionName,
@@ -16,8 +19,12 @@ import type {
   ManagerItem,
   ManagerPage,
   ManagerState,
+  MassAction,
+  MassAnswer,
+  MassPreview,
   UndoResult,
 } from '../ports/calendarManager.ts';
+import { actionApplies } from '../app/calendars/manager/model.ts';
 import { SyncFailure } from '../ports/sync.ts';
 
 /** A calendar as the fake server would find it on connecting. */
@@ -176,11 +183,19 @@ export class FakeCalendars implements CalendarsApi {
 
   setMode(
     linkId: string,
-    input: { mode: CalendarLinkInfo['mode']; tagId?: string; listId?: string },
+    input: {
+      mode: CalendarLinkInfo['mode'];
+      tagId?: string;
+      listId?: string;
+      leaveOut?: string[];
+      skip?: string[];
+    },
   ): Promise<CalendarResult<CalendarLinkInfo>> {
     this.check();
     this.calls.push(
-      `mode ${linkId} ${input.mode}${input.tagId ? ` tag:${input.tagId}` : ''}${input.listId ? ` list:${input.listId}` : ''}`,
+      `mode ${linkId} ${input.mode}${input.tagId ? ` tag:${input.tagId}` : ''}${input.listId ? ` list:${input.listId}` : ''}` +
+        `${input.leaveOut?.length ? ` leaveOut:${input.leaveOut.join(',')}` : ''}` +
+        `${input.skip?.length ? ` skip:${input.skip.join(',')}` : ''}`,
     );
     const link = this.link(linkId);
     if (!link) return Promise.resolve({ ok: false, code: 'calendar_not_found' });
@@ -332,6 +347,33 @@ export class FakeCalendarManager implements CalendarManagerApi {
   refuseAct: string | null = null;
   /** What the next Undo answers. */
   undoAnswer: UndoResult = { batchId: 'undo-1', undone: 1, notUndone: 0 };
+  /** Deletes a mass action's preview says it makes on the first calendar (default none). */
+  previewDeletes = 0;
+  /** The next mass action is refused as changed since its preview, with this many deletes. */
+  changedDeletes: number | null = null;
+  /** What the review answers (a code is a refusal). */
+  reviewAnswer: CalendarReview | string = {
+    create: [],
+    createCount: 0,
+    import: [],
+    importCount: 0,
+    skip: [],
+    skipCount: 0,
+    pairs: 0,
+    past: 0,
+  };
+  /** What Clean up counts. */
+  cleanupAnswer: CleanupCount = {
+    events: 0,
+    deleted: 0,
+    failed: 0,
+    keptFromCalendar: 0,
+    keptMissing: 0,
+    keptOthers: 0,
+  };
+  private batches = 0;
+  /** What "Delete this calendar" counts (a code is a refusal, as the server's). */
+  deleteAnswer: CalendarDeleteCount | string = { events: 0 };
 
   constructor(private readonly calendars: FakeCalendars) {}
 
@@ -435,6 +477,161 @@ export class FakeCalendarManager implements CalendarManagerApi {
       entries: structuredClone(page),
       next: start + page.length < all.length ? String(start + page.length) : null,
     });
+  }
+
+  /** The rows a mass action takes, as the server picks them. */
+  private targeted(action: MassAction): ManagerItem[] {
+    const target = action.target;
+    if (!target) return [];
+    return 'ids' in target
+      ? this.rows.filter((row) => target.ids.includes(row.id))
+      : this.rows.filter((row) => this.matches(target.filter, row, true));
+  }
+
+  private previewOf(action: MassAction, deletes: number): MassPreview {
+    const rows = this.targeted(action);
+    const changes =
+      action.action === 'add' ? 1 : rows.filter((row) => actionApplies(action.action, row)).length;
+    const first = this.calendars.link(rows[0]?.linkId ?? action.linkId ?? '');
+    return {
+      changes,
+      skipped: rows.length - (action.action === 'add' ? rows.length : changes),
+      deleteCount: deletes,
+      calendars:
+        first && deletes > 0
+          ? [{ linkId: first.id, calendar: first.name, deletes, creates: 0 }]
+          : [],
+      tagUnsynced: false,
+    };
+  }
+
+  private describe(action: MassAction): string {
+    const target = action.target;
+    const rows = !target ? '' : 'ids' in target ? ` ${target.ids.join(',')}` : ' all';
+    return (
+      `mass ${action.action}${rows}` +
+      `${action.tagId ? ` tag:${action.tagId}` : ''}` +
+      `${action.listId ? ` list:${action.listId}` : ''}` +
+      `${action.linkId ? ` link:${action.linkId}` : ''}`
+    );
+  }
+
+  preview(action: MassAction): Promise<CalendarResult<MassPreview>> {
+    this.calendars.calls.push(`preview ${this.describe(action).slice(5)}`);
+    return Promise.resolve({ ok: true, value: this.previewOf(action, this.previewDeletes) });
+  }
+
+  run(action: MassAction): Promise<MassAnswer> {
+    this.calendars.calls.push(`${this.describe(action)} expect:${action.expectedDeletes ?? '-'}`);
+    if (this.changedDeletes !== null) {
+      const deletes = this.changedDeletes;
+      this.changedDeletes = null;
+      this.previewDeletes = deletes;
+      return Promise.resolve({
+        ok: false,
+        code: 'changed_since_preview',
+        preview: this.previewOf(action, deletes),
+      });
+    }
+    const rows = this.targeted(action).filter((row) => actionApplies(action.action, row));
+    const ids = new Set(rows.map((row) => row.id));
+    const change: Partial<ManagerItem> | null =
+      action.action === 'leave_out'
+        ? { state: 'left_out' }
+        : action.action === 'retag'
+          ? { tagId: action.tagId ?? null }
+          : action.action === 'move'
+            ? { listId: action.listId ?? null }
+            : null;
+    this.rows = change
+      ? this.rows.map((row) => (ids.has(row.id) ? { ...row, ...change } : row))
+      : this.rows.filter((row) => !ids.has(row.id));
+    const batchId = rows.length > 0 ? `mass-${++this.batches}` : null;
+    if (batchId)
+      this.entries = [
+        {
+          id: batchId,
+          batchId,
+          linkId: rows[0]?.linkId ?? '',
+          calendar: rows[0]?.calendar ?? '',
+          kind: 'action',
+          action: action.action,
+          summary: { tasksChanged: rows.length },
+          canUndo: true,
+          at: new Date().toISOString(),
+        },
+        ...this.entries,
+      ];
+    return Promise.resolve({
+      ok: true,
+      value: {
+        batchId,
+        changed: rows.length,
+        refused: 0,
+        skipped: this.targeted(action).length - rows.length,
+        deleteCount: action.expectedDeletes ?? 0,
+      },
+    });
+  }
+
+  review(linkId: string, tagId: string, listId?: string): Promise<CalendarResult<CalendarReview>> {
+    this.calendars.calls.push(`review ${linkId} tag:${tagId}${listId ? ` list:${listId}` : ''}`);
+    const answer = this.reviewAnswer;
+    return Promise.resolve(
+      typeof answer === 'string'
+        ? { ok: false, code: answer }
+        : { ok: true, value: structuredClone(answer) },
+    );
+  }
+
+  cleanupCount(linkId: string): Promise<CalendarResult<CleanupCount>> {
+    this.calendars.calls.push(`cleanupCount ${linkId}`);
+    return Promise.resolve({ ok: true, value: { ...this.cleanupAnswer } });
+  }
+
+  cleanup(linkId: string): Promise<CalendarResult<CalendarLinkInfo>> {
+    this.calendars.calls.push(`cleanup ${linkId}`);
+    const link = this.calendars.link(linkId);
+    if (!link) return Promise.resolve({ ok: false, code: 'calendar_not_found' });
+    const next = { ...link, mode: 'off' as const, tagId: null, listId: null };
+    this.calendars.replace(next);
+    return Promise.resolve({ ok: true, value: next });
+  }
+
+  deleteCount(linkId: string): Promise<CalendarResult<CalendarDeleteCount>> {
+    this.calendars.calls.push(`deleteCount ${linkId}`);
+    const answer = this.deleteAnswer;
+    return Promise.resolve(
+      typeof answer === 'string' ? { ok: false, code: answer } : { ok: true, value: { ...answer } },
+    );
+  }
+
+  /** The link leaves its account, as the server forgets it. */
+  private forget(linkId: string) {
+    this.calendars.accounts = this.calendars.accounts.map((account) => ({
+      ...account,
+      calendars: account.calendars.filter((link) => link.id !== linkId),
+    }));
+    this.rows = this.rows.filter((row) => row.linkId !== linkId);
+  }
+
+  deleteCalendar(linkId: string): Promise<CalendarResult<null>> {
+    this.calendars.calls.push(`deleteCalendar ${linkId}`);
+    const link = this.calendars.link(linkId);
+    if (!link) return Promise.resolve({ ok: false, code: 'calendar_not_found' });
+    if (!link.madeByPeckList) return Promise.resolve({ ok: false, code: 'calendar_not_made' });
+    this.forget(linkId);
+    return Promise.resolve({ ok: true, value: null });
+  }
+
+  remove(linkId: string): Promise<CalendarResult<null>> {
+    this.calendars.calls.push(`remove ${linkId}`);
+    const link = this.calendars.link(linkId);
+    if (!link) return Promise.resolve({ ok: false, code: 'calendar_not_found' });
+    if (link.pauseReason !== 'calendar_gone')
+      return Promise.resolve({ ok: false, code: 'calendar_not_gone' });
+    this.forget(linkId);
+    return Promise.resolve({ ok: true, value: null });
   }
 
   undo(batchId: string): Promise<CalendarResult<UndoResult>> {

@@ -218,7 +218,15 @@ public sealed class FakeGoogle : HttpMessageHandler
                 var madeId = Guid.NewGuid().ToString("N") + "@group.calendar.google.com";
                 var made = new Calendar(madeId, (string)body!["summary"]!, (string?)body["timeZone"] ?? "UTC", "owner", "#A4BDFC", Primary: false);
                 account.Calendars[madeId] = made;
+                account.AppMade.Add(madeId);
                 return Ok(new JsonObject { ["kind"] = "calendar#calendar", ["id"] = madeId, ["summary"] = made.Name, ["timeZone"] = made.TimeZone });
+            case ["calendars", var deleting] when method == HttpMethod.Delete:
+                // calendar.app.created reaches only the calendars this app made.
+                if (!account.Calendars.ContainsKey(deleting)) return Error(HttpStatusCode.NotFound, "notFound");
+                if (!Has(AppCreatedScope) || !account.AppMade.Contains(deleting)) return Error(HttpStatusCode.Forbidden, "insufficientPermissions");
+                account.Calendars.Remove(deleting);
+                account.AppMade.Remove(deleting);
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
             case ["channels", "stop"] when method == HttpMethod.Post:
                 return channels.Remove((string)body!["id"]!) ? new HttpResponseMessage(HttpStatusCode.NoContent) : Error(HttpStatusCode.NotFound, "notFound");
         }
@@ -454,6 +462,9 @@ public sealed class FakeGoogle : HttpMessageHandler
         public string Address { get; } = address;
 
         public Dictionary<string, Calendar> Calendars { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>The calendars this app made (calendar.app.created reaches only these).</summary>
+        public HashSet<string> AppMade { get; } = new(StringComparer.Ordinal);
     }
 
     private sealed record Calendar(string Id, string Name, string TimeZone, string AccessRole, string? Color, bool Primary)

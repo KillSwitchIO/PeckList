@@ -6,7 +6,17 @@ import type {
   CalendarsApi,
   ShownEvent,
 } from '../ports/calendars.ts';
-import type { HistoryPage, ManagerPage, UndoResult } from '../ports/calendarManager.ts';
+import type {
+  CalendarReview,
+  CalendarDeleteCount,
+  CleanupCount,
+  HistoryPage,
+  MassAction,
+  MassResult,
+  MassPreview,
+  ManagerPage,
+  UndoResult,
+} from '../ports/calendarManager.ts';
 
 /** A JSON request with the session cookie, as `createHttpSync` sends it. */
 type Call = (
@@ -41,6 +51,16 @@ export function createHttpCalendars(
     }
     return fail(response);
   };
+  /** An answer with no body (204): done, or refused as `result` reads it. */
+  const done = async (response: Response): Promise<CalendarResult<null>> =>
+    response.ok
+      ? { ok: true, value: null }
+      : ((await result<never>(response)) as CalendarResult<null>);
+  /** A mass action as the server takes it: the target spread out as `ids` or `filter`. */
+  const massBody = ({ target, ...rest }: MassAction) => ({
+    ...rest,
+    ...(target ? ('ids' in target ? { ids: target.ids } : { filter: target.filter }) : {}),
+  });
   return {
     async list() {
       const response = await call('/api/calendars');
@@ -161,6 +181,57 @@ export function createHttpCalendars(
         return result<UndoResult>(
           await call(`/api/calendars/manager/history/${path(batchId)}/undo`, { method: 'POST' }),
         );
+      },
+      async preview(action) {
+        return result<MassPreview>(
+          await call('/api/calendars/manager/actions/preview', {
+            method: 'POST',
+            body: massBody(action),
+          }),
+        );
+      },
+      async run(action) {
+        const response = await call('/api/calendars/manager/actions', {
+          method: 'POST',
+          body: massBody(action),
+        });
+        if (response.status === 409) {
+          // Refused with the new numbers: the person confirms those instead.
+          const body = (await response
+            .clone()
+            .json()
+            .catch(() => ({}))) as {
+            error?: unknown;
+            preview?: MassPreview;
+          };
+          if (body.error === 'changed_since_preview' && body.preview)
+            return { ok: false, code: 'changed_since_preview', preview: body.preview };
+        }
+        return result<MassResult>(response);
+      },
+      async review(linkId, tagId, listId) {
+        const query = new URLSearchParams({ tagId });
+        if (listId) query.set('listId', listId);
+        return result<CalendarReview>(
+          await call(`/api/calendars/${path(linkId)}/review?${query.toString()}`),
+        );
+      },
+      async cleanupCount(linkId) {
+        return result<CleanupCount>(await call(`/api/calendars/${path(linkId)}/cleanup`));
+      },
+      async cleanup(linkId) {
+        return result<CalendarLinkInfo>(
+          await call(`/api/calendars/${path(linkId)}/cleanup`, { method: 'POST' }),
+        );
+      },
+      async deleteCount(linkId) {
+        return result<CalendarDeleteCount>(await call(`/api/calendars/${path(linkId)}/delete`));
+      },
+      async deleteCalendar(linkId) {
+        return done(await call(`/api/calendars/${path(linkId)}/delete`, { method: 'POST' }));
+      },
+      async remove(linkId) {
+        return done(await call(`/api/calendars/${path(linkId)}/remove`, { method: 'POST' }));
       },
     },
   };

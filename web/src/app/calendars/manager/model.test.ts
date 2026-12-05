@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { fakeRow } from '../../../test/fakeCalendars.ts';
 import {
+  actionApplies,
   filterFromSearch,
   historyCounts,
   inlineAction,
+  massTarget,
+  matchingCount,
   rowActions,
   safeEventUrl,
   searchFromFilter,
@@ -137,5 +140,33 @@ describe('Sync Manager rows (PL-134)', () => {
       refused: 0,
     });
     expect(historyCounts({ eventsCreated: 'many' }).created).toBe(0);
+  });
+});
+
+describe('Sync Manager mass actions (PL-134, part 2b)', () => {
+  it('applies hide to shown events and the rest to synced tasks only', () => {
+    const task = fakeRow();
+    const shown = fakeRow({ section: 'calendar', taskId: null, state: 'shown' });
+    const skipped = fakeRow({ section: 'calendar', taskId: null, state: 'skipped' });
+    expect(actionApplies('leave_out', task)).toBe(true);
+    expect(actionApplies('delete', task)).toBe(true);
+    expect(actionApplies('hide', task)).toBe(false);
+    expect(actionApplies('hide', shown)).toBe(true);
+    expect(actionApplies('retag', shown)).toBe(false);
+    expect(actionApplies('hide', skipped)).toBe(false);
+    expect(actionApplies('add', task)).toBe(false);
+  });
+
+  it('targets the chosen rows, or every row of the filter', () => {
+    expect(massTarget(new Set(['a', 'b']), false, { link: 'l' })).toEqual({ ids: ['a', 'b'] });
+    expect(massTarget(new Set(['a']), true, { link: 'l' })).toEqual({ filter: { link: 'l' } });
+  });
+
+  it("counts the filter's rows by its state and section", () => {
+    const counts = { synced: 4, waiting: 1, left_out: 2, shown: 3, skipped: 5 };
+    expect(matchingCount(counts, {})).toBe(15);
+    expect(matchingCount(counts, { state: 'waiting' })).toBe(1);
+    expect(matchingCount(counts, { section: 'calendar' })).toBe(8);
+    expect(matchingCount(counts, { section: 'synced' })).toBe(7);
   });
 });

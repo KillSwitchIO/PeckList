@@ -61,6 +61,16 @@ public sealed partial class CalDavCalendarProvider(HttpClient http, TimeProvider
         });
 
     /// <inheritdoc />
+    public Task DeleteCalendarAsync(CalendarConnection connection, string calendarId, CancellationToken cancellation) =>
+        Guard(async () =>
+        {
+            var client = Client(connection);
+            var account = await client.DiscoverAsync(connection.ServerUrl, cancellation);
+            await client.DeleteCalendarAsync(account.Home, CalendarUrl(calendarId), cancellation);
+            return true;
+        });
+
+    /// <inheritdoc />
     public Task<RemoteChanges> ChangesAsync(CalendarConnection connection, string calendarId, string? syncToken, CancellationToken cancellation) =>
         Guard(async () =>
         {

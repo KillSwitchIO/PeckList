@@ -1,4 +1,13 @@
-import { Box, Button, Divider, ListItemText, Menu, MenuItem, Typography } from '@mui/material';
+import {
+  Box,
+  Button,
+  Divider,
+  Link,
+  ListItemText,
+  Menu,
+  MenuItem,
+  Typography,
+} from '@mui/material';
 import { useState } from 'react';
 import { localDateTimeOf, localTimeZone } from '../../core/dates.ts';
 import type { CalendarLinkInfo, CalendarMode } from '../../ports/calendars.ts';
@@ -22,6 +31,9 @@ export function CalendarRow({
   onPick,
   onManage,
   onPause,
+  onReview,
+  onCleanup,
+  onDelete,
 }: {
   link: CalendarLinkInfo;
   tagName: (id: string) => string | null;
@@ -33,6 +45,12 @@ export function CalendarRow({
   onManage?: () => void;
   /** Pause (true) or resume (false) its sync; offered while it syncs with a tag. */
   onPause?: (pause: boolean) => void;
+  /** Review what syncing with its tag does; offered while it syncs with a tag. */
+  onReview?: () => void;
+  /** Remove PeckList's events from it and turn it off; offered while it is in use and writable. */
+  onCleanup?: () => void;
+  /** Delete the calendar (one PeckList made), or remove it when it was deleted elsewhere. */
+  onDelete?: () => void;
 }) {
   const today = useToday();
   const ink = useEventInk();
@@ -44,12 +62,14 @@ export function CalendarRow({
     setMenu(null);
     if (mode !== link.mode || mode === 'sync') onPick(mode);
   };
+  const gone = !!link.pausedAt && link.pauseReason === 'calendar_gone';
+  const deletable = link.madeByPeckList && !link.readOnly;
   const status = problem
     ? { text: problem, error: true }
     : link.syncing && link.mode !== 'off'
       ? { text: t('calendars.row.syncing'), error: false }
       : link.pausedAt && link.mode !== 'off'
-        ? { text: pausedText(link), error: link.pauseReason === 'delete_guard' }
+        ? { text: pausedText(link), error: link.pauseReason !== 'person' }
         : link.problem && link.mode !== 'off'
           ? {
               text: link.nextAttempt
@@ -114,6 +134,14 @@ export function CalendarRow({
         sx={{ pl: 3.25, minHeight: '1.66em' }}
       >
         {status?.text}
+        {gone && onDelete && !problem && (
+          <>
+            {' · '}
+            <Link component="button" type="button" variant="caption" onClick={onDelete}>
+              {t('calendars.row.remove')}
+            </Link>
+          </>
+        )}
       </Typography>
       <Menu
         anchorEl={menu}
@@ -145,7 +173,9 @@ export function CalendarRow({
             slotProps={{ secondary: { sx: { whiteSpace: 'normal', maxWidth: 260 } } }}
           />
         </MenuItem>
-        {link.mode !== 'off' && (onManage || (onPause && link.mode === 'sync')) && <Divider />}
+        {((link.mode !== 'off' &&
+          (onManage || onCleanup || ((onPause || onReview) && link.mode === 'sync'))) ||
+          (onDelete && (gone || deletable))) && <Divider />}
         {link.mode !== 'off' && onManage && (
           <MenuItem
             onClick={() => {
@@ -166,6 +196,39 @@ export function CalendarRow({
             <ListItemText>
               {link.pausedAt ? t('calendars.row.resume') : t('calendars.row.pause')}
             </ListItemText>
+          </MenuItem>
+        )}
+        {link.mode === 'sync' && link.tagId && onReview && (
+          <MenuItem
+            onClick={() => {
+              setMenu(null);
+              onReview();
+            }}
+          >
+            <ListItemText>{t('calendars.row.review')}</ListItemText>
+          </MenuItem>
+        )}
+        {onDelete && (gone || deletable) && (
+          <MenuItem
+            onClick={() => {
+              setMenu(null);
+              onDelete();
+            }}
+            sx={{ color: 'error.main' }}
+          >
+            <ListItemText>
+              {gone ? t('calendars.row.remove') : t('calendars.row.deleteCalendar')}
+            </ListItemText>
+          </MenuItem>
+        )}
+        {link.mode !== 'off' && !link.readOnly && onCleanup && (
+          <MenuItem
+            onClick={() => {
+              setMenu(null);
+              onCleanup();
+            }}
+          >
+            <ListItemText>{t('calendars.row.cleanup')}</ListItemText>
           </MenuItem>
         )}
       </Menu>

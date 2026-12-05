@@ -192,6 +192,13 @@ public sealed class CalendarSync(
         }
         catch (CalendarProblem problem)
         {
+            if (problem.Kind == CalendarProblemKind.NotFound && problem.Code == CalendarNotFound && await GoneAsync(provider, account, link, cancellation))
+            {
+                // The account answers but no longer lists the calendar (deleted outside PeckList): runs
+                // stop here rather than fail every pass, and the app offers to remove it.
+                await calendars.PauseLinkAsync(ran, CalendarPause.Gone, null, time.GetUtcNow(), anyUse: true, cancellation);
+                return new CalendarRun(Problem: problem.Code, Detail: problem.Describe());
+            }
             if (problem.Kind == CalendarProblemKind.Auth)
             {
                 await calendars.UpdateAccountStatusAsync(account.Id, CalendarAccount.AuthFailed, problem.Code, cancellation);
@@ -375,6 +382,50 @@ public sealed class CalendarSync(
             }
         }
         return new CalendarCleanup(going.Count, deleted, failed, fromCalendar, missing, others);
+    }
+
+    /// <summary>
+    /// Whether the account answers without the link's calendar: a not-found from one event (some
+    /// services word it the same) or a service that can't list its calendars never counts as gone.
+    /// </summary>
+    private async Task<bool> GoneAsync(ICalendarProvider provider, CalendarAccount account, CalendarLink link, CancellationToken cancellation)
+    {
+        try
+        {
+            using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            bounded.CancelAfter(TimeSpan.FromSeconds(30));
+            var listed = await provider.CalendarsAsync(await ConnectionAsync(account, bounded.Token), bounded.Token);
+            return listed.All(each => each.Id != link.RemoteId);
+        }
+        catch (Exception error) when (error is CalendarProblem or OperationCanceledException && !cancellation.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The code a provider gives for a calendar that is not there (any more).</summary>
+    public const string CalendarNotFound = "calendar_not_found";
+
+    /// <summary>How many events "Delete this calendar" deletes with it: every one listed, a series counted once.</summary>
+    public async Task<CalendarDeleteCount> DeleteCountAsync(CalendarLink link, CancellationToken cancellation = default)
+    {
+        var listing = await ListAllAsync(link, cancellation);
+        return new CalendarDeleteCount(listing.Events.Count(each => each.SeriesId is null && !each.Cancelled));
+    }
+
+    /// <summary>
+    /// Deletes a calendar PeckList made, with its events, on the service ("Delete this calendar").
+    /// Refused for any other calendar; one already gone counts as deleted.
+    /// </summary>
+    /// <exception cref="CalendarProblem">The service's answer, or <c>calendar_not_made</c>.</exception>
+    public async Task DeleteCalendarAsync(CalendarLink link, CancellationToken cancellation = default)
+    {
+        if (!link.MadeByPeckList || link.ReadOnly)
+            throw new CalendarProblem(CalendarProblemKind.Refused, "calendar_not_made", "PeckList deletes only calendars it made");
+        var (provider, connection) = await OpenAsync(link, cancellation);
+        if (!provider.Capabilities.CreateCalendar)
+            throw new CalendarProblem(CalendarProblemKind.Refused, "calendar_not_made", "this kind of calendar makes no calendars");
+        await provider.DeleteCalendarAsync(connection, link.RemoteId, cancellation);
     }
 
     /// <summary>The link's calendar listed whole (no sync token), with the person's zone and today and this server's instance.</summary>

@@ -174,6 +174,14 @@ public abstract class CalendarStoreContract : IAsyncLifetime
         Assert.False(await Store.UpdateLinkRunAsync(link, Token));
         Assert.False(await Store.UpdateLinkChannelAsync("l1", new PushChannel("ch1", "res1", Monday), "hash", Token));
         Assert.False(await Store.SaveRunItemsAsync(link, [Item("l1", "e1")], [], Token));
+        // A run still going when its calendar is deleted or removed (Dev 1 2b Q1): its pause, marks and
+        // history write nothing either.
+        Assert.False(await Store.PauseLinkAsync(link, CalendarPause.Gone, null, Monday, anyUse: true, Token));
+        Assert.False(await Store.SaveMarksAsync("l1", [Mark("l1", "t1", CalendarMarks.LeftOut)], [], Token));
+        Assert.False(await Store.SaveRunAsync(link, [Item("l1", "e1")], [], [Mark("l1", "t1", CalendarMarks.LeftOut)], [], Token));
+        await Store.AddHistoryAsync([Entry("h1", "l1", "ben", 1)], Token);
+        Assert.Empty(await Store.HistoryAsync("ben", null, null, 10, Token));
+        Assert.Empty(await Store.MarksAsync("l1", Token));
 
         Assert.Null(await Store.AccountAsync("a1", Token));
         Assert.Null(await Store.LinkAsync("l1", Token));

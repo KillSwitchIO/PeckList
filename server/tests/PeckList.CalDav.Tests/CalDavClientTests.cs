@@ -163,6 +163,41 @@ public sealed class CalDavClientTests
         }
     }
 
+    [Theory]
+    [InlineData("https://dav.example.com/cals/ben/")]                 // the home itself
+    [InlineData("https://dav.example.com/cals/ben/a/b/")]             // deeper than the home's own
+    [InlineData("https://dav.example.com/cals/anna/x/")]              // someone else's home
+    [InlineData("https://dav.example.com/cals/ben/%2e%2e/")]          // a way out of the home
+    [InlineData("https://dav.example.com/cals/ben/x%2Fy/")]           // a slash in the name
+    [InlineData("https://other.example.com/cals/ben/x/")]             // another host
+    [InlineData("http://dav.example.com/cals/ben/x/")]                // another scheme
+    public async Task Deletes_only_a_calendar_directly_in_the_home_on_its_host(string calendar)
+    {
+        var server = new FakeServer().On("DELETE", calendar, _ => new HttpResponseMessage(HttpStatusCode.NoContent));
+
+        var refused = await Assert.ThrowsAsync<CalDavException>(() =>
+            Client(server).DeleteCalendarAsync(new Uri("https://dav.example.com/cals/ben/"), new Uri(calendar), Token));
+
+        Assert.Equal(CalDavFailure.Rejected, refused.Failure);
+        Assert.Empty(server.Requests);
+    }
+
+    [Fact]
+    public async Task Deletes_a_calendar_in_the_home_and_counts_one_already_gone_as_deleted()
+    {
+        var server = new FakeServer()
+            .On("DELETE", "https://dav.example.com/cals/ben/made1/", _ => new HttpResponseMessage(HttpStatusCode.NoContent))
+            .On("DELETE", "https://dav.example.com/cals/ben/made2/", _ => new HttpResponseMessage(HttpStatusCode.NotFound));
+        var home = new Uri("https://dav.example.com/cals/ben/");
+
+        await Client(server).DeleteCalendarAsync(home, new Uri("https://dav.example.com/cals/ben/made1/"), Token);
+        await Client(server).DeleteCalendarAsync(home, new Uri("https://dav.example.com/cals/ben/made2"), Token);
+
+        Assert.Equal(["DELETE", "DELETE"], server.Requests.Select(each => each.Method.Method));
+        // No If-Match: the whole collection goes, as the person confirmed.
+        Assert.All(server.Requests, each => Assert.False(each.Headers.Contains("If-Match")));
+    }
+
     [Fact]
     public async Task Gives_up_on_an_answer_that_trickles_in_once_the_deadline_passes()
     {

@@ -29,6 +29,13 @@ public interface ICalendarProvider
     Task<RemoteCalendar> CreateCalendarAsync(CalendarConnection connection, string name, CancellationToken cancellation);
 
     /// <summary>
+    /// Delete a calendar <see cref="CreateCalendarAsync"/> made, with every event in it ("Delete this
+    /// calendar"). The engine calls it only for a link made by PeckList, on a provider that can
+    /// create calendars. A calendar already gone counts as deleted.
+    /// </summary>
+    Task DeleteCalendarAsync(CalendarConnection connection, string calendarId, CancellationToken cancellation);
+
+    /// <summary>
     /// What changed in a calendar since <paramref name="syncToken"/>. Null asks for a full listing
     /// (<see cref="RemoteChanges.Reset"/> set: anything not listed is gone). A token the service no
     /// longer accepts throws <see cref="CalendarProblemKind.SyncTokenExpired"/>, and the engine asks
