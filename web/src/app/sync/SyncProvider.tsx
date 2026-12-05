@@ -7,6 +7,7 @@ import { LoadingScreen } from '../layout/LoadingScreen.tsx';
 import { AuthPages } from '../lazyParts.ts';
 import { JoinQuestion } from './JoinQuestion.tsx';
 import { ViewEnded } from './ViewAsBanner.tsx';
+import { useRememberAccount } from './startingAccount.ts';
 import { SyncContext, useSyncState } from './syncContext.ts';
 import type { SyncEngine } from './syncEngine.ts';
 import { startUsage, stopUsage } from '../telemetry/usage.ts';
@@ -26,6 +27,7 @@ export function SyncProvider({ engine, children }: { engine: SyncEngine; childre
     <SyncContext.Provider value={engine}>
       <AuthGate>{children}</AuthGate>
       <UsageCounting />
+      <RememberAccount />
       <PhoneSignedOut />
       {/* Over the sign-in pages and the app alike (PL-117). */}
       <DemoBanner />
@@ -43,6 +45,12 @@ function UsageCounting() {
     void startUsage(transport);
     return () => stopUsage();
   }, [phase, transport, accountId]);
+  return null;
+}
+
+/** Who is signed in here, for the top bar at the next start (startingAccount.ts). */
+function RememberAccount() {
+  useRememberAccount();
   return null;
 }
 

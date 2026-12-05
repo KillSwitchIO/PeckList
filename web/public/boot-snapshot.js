@@ -12,7 +12,7 @@
   // them equal): applied again here, so a copy changed in storage once can't bring a form, a
   // redirect or a picture back at every start (Security N1).
   var KEPT =
-    'class style placeholder type disabled checked viewbox d fill fill-rule clip-rule stroke stroke-width stroke-linecap stroke-linejoin stroke-dasharray opacity transform points cx cy r rx ry x y x1 y1 x2 y2 width height xmlns';
+    'class style placeholder type disabled checked viewbox d fill fill-rule clip-rule stroke stroke-width stroke-linecap stroke-linejoin stroke-dasharray opacity transform points cx cy r rx ry x y x1 y1 x2 y2 width height xmlns data-day';
   var DROPPED =
     'script,style,link,meta,base,form,iframe,frame,frameset,object,embed,portal,img,picture,video,audio,canvas,image,use,foreignObject,animate,animateMotion,animateTransform,set,template,noscript,math';
   try {

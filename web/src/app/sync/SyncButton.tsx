@@ -32,6 +32,7 @@ import {
   CloudSyncIcon,
 } from '../icons/icons.tsx';
 import { passwordProblem, usePasswordDraft } from './passwordChange.ts';
+import { useStartingAccount } from './startingAccount.ts';
 import { PasswordChangeFields } from './PasswordChangeFields.tsx';
 import { useSyncState } from './syncContext.ts';
 import { syncSummary } from './syncSummary.ts';
@@ -57,6 +58,21 @@ export function SyncButton() {
   const navigate = useNavigate();
   // Read as the menu opens: a calendar the delete guard paused, or one with a problem, says so here.
   const [calendarsNeed, setCalendarsNeed] = useState(false);
+  const starting = useStartingAccount();
+  if (starting && phase === 'checking') {
+    // A server account's start, before the server answers: the cloud's place, at its size, so the
+    // icons beside it don't move when it comes (QA, 0.18.0-rc.2). Nothing to press or read yet.
+    return (
+      <IconButton
+        disabled
+        aria-hidden
+        tabIndex={-1}
+        sx={{ color: 'text.secondary', '&.Mui-disabled': { color: 'text.secondary' } }}
+      >
+        <CloudSyncIcon fontSize="small" />
+      </IconButton>
+    );
+  }
   if (phase !== 'ready') return null;
 
   const open = (target: HTMLElement) => {

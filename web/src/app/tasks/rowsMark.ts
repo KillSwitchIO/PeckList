@@ -1,5 +1,5 @@
 import { useLayoutEffect } from 'react';
-import { dropStartSnapshot } from '../startup/startSnapshot.ts';
+import { dropStartSnapshot, noteRowsDrawn } from '../startup/startSnapshot.ts';
 
 /**
  * Left in the page's performance timeline once the first task rows are on the page (PL-149 round
@@ -10,12 +10,14 @@ export const ROWS_MARK = 'pecklist:rows';
 let marked = false;
 
 /**
- * Marks the first time any row is put on the page; later rows do nothing. The last-seen screen
- * shown meanwhile goes (startSnapshot.ts): the paint after this has the live rows in its place.
+ * Marks the first time any row is put on the page; later rows only tell the start copy that rows
+ * are drawn (noteRowsDrawn). The last-seen screen shown meanwhile goes (startSnapshot.ts): the
+ * paint after this has the live rows in its place.
  */
 export function useRowsMark() {
   // A layout effect runs once the whole list's rows are in the page, before it paints.
   useLayoutEffect(() => {
+    noteRowsDrawn();
     if (marked) return;
     marked = true;
     dropStartSnapshot();
