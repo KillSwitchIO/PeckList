@@ -598,6 +598,12 @@ public sealed partial class CalendarEndpointTests(ServerFixture fixture) : IClas
         var rest = await RowsAsync(client, $"?limit=10&cursor={(string)first["next"]!}");
         Assert.Equal(3, rest.Count);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/calendars/manager/items?state=lost", Token)).StatusCode);
+
+        // Skipping an invitation or a birthday keeps its own reason, so the page never offers an
+        // Import the server refuses (Dev 1 R3).
+        var birthday = (string)Row(rows, "Kim's birthday")["id"]!;
+        (await client.PostAsJsonAsync("/api/calendars/manager/items/action", new { action = "skip", id = birthday }, Token)).EnsureSuccessStatusCode();
+        Assert.Equal("birthday", (string?)Row(await RowsAsync(client), "Kim's birthday")["reason"]);
     }
 
     [Fact]

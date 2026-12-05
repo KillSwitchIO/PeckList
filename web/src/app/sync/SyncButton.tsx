@@ -16,12 +16,16 @@ import {
 } from '@mui/material';
 import { keyframes } from '@emotion/react';
 import { useState, type FormEvent } from 'react';
+import { useNavigate } from 'react-router';
 import { messageOf } from '../../core/errors.ts';
+import { MANAGER_PATH } from '../calendars/manager/model.ts';
+import { useCalendarsApi } from '../calendars/useCalendarEvents.ts';
 import { submitOnShiftEnter } from '../hooks/keys.ts';
 import { t } from '../i18n/i18n.ts';
 import { ProblemAlert } from '../layout/ProblemAlert.tsx';
 import {
   AccountIcon,
+  CalendarSyncIcon,
   CloudAlertIcon,
   CloudDoneIcon,
   CloudOffIcon,
@@ -49,7 +53,31 @@ export function SyncButton() {
   const account = useSyncState((state) => state.account);
   const syncNow = useSyncState((state) => state.syncNow);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const calendars = useCalendarsApi();
+  const navigate = useNavigate();
+  // Read as the menu opens: a calendar the delete guard paused, or one with a problem, says so here.
+  const [calendarsNeed, setCalendarsNeed] = useState(false);
   if (phase !== 'ready') return null;
+
+  const open = (target: HTMLElement) => {
+    setAnchor(target);
+    if (!calendars?.manager) return;
+    calendars.list().then(
+      (found) =>
+        setCalendarsNeed(
+          found.accounts.some(
+            (account) =>
+              account.status === 'auth_failed' ||
+              account.calendars.some(
+                (link) =>
+                  link.mode !== 'off' &&
+                  (link.pauseReason === 'delete_guard' || link.problem !== null),
+              ),
+          ),
+        ),
+      () => undefined,
+    );
+  };
 
   const summary = syncSummary({ status, lastSynced, error });
   const local = account?.authMode === 'local';
@@ -76,7 +104,7 @@ export function SyncButton() {
         <IconButton
           aria-label={`${t('sync.label')}: ${summary}`}
           aria-haspopup="menu"
-          onClick={(event) => setAnchor(event.currentTarget)}
+          onClick={(event) => open(event.currentTarget)}
           sx={{ color: 'text.secondary' }}
         >
           {icon}
@@ -113,6 +141,22 @@ export function SyncButton() {
           </ListItemIcon>
           <ListItemText>{t('sync.now')}</ListItemText>
         </MenuItem>
+        {calendars?.manager && (
+          <MenuItem
+            onClick={() => {
+              setAnchor(null);
+              navigate(MANAGER_PATH);
+            }}
+          >
+            <ListItemIcon>
+              <CalendarSyncIcon fontSize="small" color={calendarsNeed ? 'warning' : 'inherit'} />
+            </ListItemIcon>
+            <ListItemText
+              primary={t('sync.menu.calendars')}
+              secondary={calendarsNeed ? t('sync.menu.calendarsAttention') : undefined}
+            />
+          </MenuItem>
+        )}
       </Menu>
     </>
   );

@@ -488,6 +488,30 @@ public sealed partial class GoogleConnectTests(ServerFixture fixture) : IClassFi
         Assert.Equal([linkId], nudges.DrainAll().Links);
     }
 
+    [Fact]
+    public async Task A_Google_calendars_rows_in_the_sync_manager_open_the_events_page_on_Google_Calendar()
+    {
+        await using var server = Server();
+        var (browser, _) = await SignIn(server, "ben");
+        google.AddAccount(address, ClientId);
+        var family = google.AddCalendar(address, "Family");
+        google.Seed(address, family, new JsonObject
+        {
+            ["summary"] = "Concert",
+            ["start"] = new JsonObject { ["date"] = DateTime.UtcNow.AddDays(3).ToString("yyyy-MM-dd") },
+            ["end"] = new JsonObject { ["date"] = DateTime.UtcNow.AddDays(4).ToString("yyyy-MM-dd") },
+        });
+        await ConnectOnWeb(browser);
+        var link = (await Calendars(browser))["accounts"]!.AsArray().SelectMany(account => account!["calendars"]!.AsArray())
+            .Single(each => (string?)each!["name"] == "Family")!;
+        await ShowAsync(browser, (string)link["id"]!);
+
+        var rows = (await browser.GetFromJsonAsync<JsonObject>("/api/calendars/manager/items?section=calendar", Token))!["items"]!.AsArray();
+
+        var concert = Assert.Single(rows, row => (string?)row!["title"] == "Concert")!;
+        Assert.StartsWith("https://www.google.com/calendar/event?eid=", (string?)concert["eventUrl"], StringComparison.Ordinal);
+    }
+
     [GeneratedRegex("name=\"code\" value=\"([^\"]+)\"")]
     private static partial Regex ConfirmCode();
 }

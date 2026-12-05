@@ -7,6 +7,17 @@ import type {
   CalendarsApi,
   ShownEvent,
 } from '../ports/calendars.ts';
+import type {
+  CalendarManagerApi,
+  HistoryEntry,
+  HistoryPage,
+  ItemActionName,
+  ManagerFilter,
+  ManagerItem,
+  ManagerPage,
+  ManagerState,
+  UndoResult,
+} from '../ports/calendarManager.ts';
 import { SyncFailure } from '../ports/sync.ts';
 
 /** A calendar as the fake server would find it on connecting. */
@@ -75,16 +86,19 @@ export class FakeCalendars implements CalendarsApi {
   previewWait: Promise<void> | null = null;
   private hidden = new Set<string>();
   private made = 0;
+  /** The Sync Manager's routes: absent unless a test sets `new FakeCalendarManager(calendars)`. */
+  manager?: FakeCalendarManager;
 
   private check() {
     if (this.offline) throw new SyncFailure('offline', 'offline');
   }
 
-  private link(id: string): CalendarLinkInfo | undefined {
+  /** One calendar by id (the manager's fake reads and changes them). */
+  link(id: string): CalendarLinkInfo | undefined {
     return this.accounts.flatMap((account) => account.calendars).find((each) => each.id === id);
   }
 
-  private replace(link: CalendarLinkInfo) {
+  replace(link: CalendarLinkInfo) {
     this.accounts = this.accounts.map((account) => ({
       ...account,
       calendars: account.calendars.map((each) => (each.id === link.id ? link : each)),
@@ -269,5 +283,167 @@ export class FakeCalendars implements CalendarsApi {
     this.calls.push(`task ${id} ${occurrence ?? 'all'}`);
     this.hidden.add(occurrence ? `${id}|${occurrence}` : `${id}|*`);
     return Promise.resolve({ ok: true, value: { taskId: 'TASK-FROM-EVENT' } });
+  }
+}
+
+/** A synced task's row, as the manager's fake server lists it. */
+export function fakeRow(over: Partial<ManagerItem> = {}): ManagerItem {
+  return {
+    id: 'row-task-1',
+    section: 'synced',
+    linkId: 'link-home',
+    calendar: 'Home',
+    taskId: 'T1',
+    eventId: 'ev-1',
+    title: 'Quarterly report',
+    tagId: null,
+    listId: null,
+    date: '2026-12-08T10:00',
+    state: 'synced',
+    reason: null,
+    ...over,
+  };
+}
+
+const STATES: readonly ManagerState[] = [
+  'synced',
+  'waiting',
+  'left_out',
+  'attention',
+  'shown',
+  'skipped',
+];
+
+/**
+ * The Sync Manager's routes in memory: rows filtered and paged as the server does, actions that
+ * change a row's state the way the next run would show it, and each call kept in the calendars'
+ * `calls`, so a test reads what the server heard.
+ */
+export class FakeCalendarManager implements CalendarManagerApi {
+  rows: ManagerItem[] = [];
+  entries: HistoryEntry[] = [];
+  /** The filters the rows were read with, in order. */
+  readonly reads: ManagerFilter[] = [];
+  /** Rows per page. */
+  pageSize = 100;
+  /** A later page's read waits for this ("Show more" in flight). */
+  nextPageWait: Promise<void> | null = null;
+  /** The next row action is refused with this code. */
+  refuseAct: string | null = null;
+  /** What the next Undo answers. */
+  undoAnswer: UndoResult = { batchId: 'undo-1', undone: 1, notUndone: 0 };
+
+  constructor(private readonly calendars: FakeCalendars) {}
+
+  private matches(filter: ManagerFilter, row: ManagerItem, withState: boolean): boolean {
+    const day = row.date?.slice(0, 10) ?? null;
+    return (
+      (!filter.link || row.linkId === filter.link) &&
+      (!filter.section || row.section === filter.section) &&
+      (!filter.tag || row.tagId === filter.tag) &&
+      (!filter.list || row.listId === filter.list) &&
+      (!filter.from || (day !== null && day >= filter.from)) &&
+      (!filter.to || (day !== null && day <= filter.to)) &&
+      (!filter.q || row.title.toLowerCase().includes(filter.q.toLowerCase())) &&
+      (!withState || !filter.state || row.state === filter.state)
+    );
+  }
+
+  async items(filter: ManagerFilter, cursor?: string | null): Promise<ManagerPage> {
+    this.reads.push({ ...filter });
+    if (cursor && this.nextPageWait) await this.nextPageWait;
+    const rest = this.rows.filter((row) => this.matches(filter, row, false));
+    const counts = Object.fromEntries(
+      STATES.map((state) => [state, rest.filter((row) => row.state === state).length]),
+    );
+    const shown = rest.filter((row) => this.matches(filter, row, true));
+    const start = cursor ? Number(cursor) : 0;
+    const page = shown.slice(start, start + this.pageSize);
+    const next = start + page.length < shown.length ? String(start + page.length) : null;
+    return { items: structuredClone(page), next, counts };
+  }
+
+  act(
+    id: string,
+    action: ItemActionName,
+    eventId?: string,
+  ): Promise<CalendarResult<CalendarLinkInfo>> {
+    this.calendars.calls.push(`act ${id} ${action}${eventId ? ` ${eventId}` : ''}`);
+    if (this.refuseAct) {
+      const code = this.refuseAct;
+      this.refuseAct = null;
+      return Promise.resolve({ ok: false, code });
+    }
+    const row = this.rows.find((each) => each.id === id);
+    if (!row) return Promise.resolve({ ok: false, code: 'calendar_not_found' });
+    const next: Partial<ManagerItem> =
+      action === 'leave_out' || action === 'unpair'
+        ? { state: 'left_out', reason: null }
+        : action === 'include' || action === 'retry'
+          ? { state: 'waiting', reason: null }
+          : action === 'pair'
+            ? { state: 'synced', reason: null, candidates: null }
+            : action === 'skip'
+              ? { reason: 'skipped' }
+              : {};
+    this.rows = this.rows.map((each) => (each.id === id ? { ...each, ...next } : each));
+    const link = this.calendars.link(row.linkId);
+    return Promise.resolve(
+      link ? { ok: true, value: link } : { ok: false, code: 'calendar_not_found' },
+    );
+  }
+
+  private pauseChange(linkId: string, call: string, change: Partial<CalendarLinkInfo>) {
+    this.calendars.calls.push(`${call} ${linkId}`);
+    const link = this.calendars.link(linkId);
+    if (!link) return Promise.resolve({ ok: false as const, code: 'calendar_not_found' });
+    const next = { ...link, ...change };
+    this.calendars.replace(next);
+    return Promise.resolve({ ok: true as const, value: next });
+  }
+
+  pause(linkId: string): Promise<CalendarResult<CalendarLinkInfo>> {
+    return this.pauseChange(linkId, 'pause', {
+      pausedAt: new Date().toISOString(),
+      pauseReason: 'person',
+    });
+  }
+
+  resume(linkId: string): Promise<CalendarResult<CalendarLinkInfo>> {
+    return this.pauseChange(linkId, 'resume', {
+      pausedAt: null,
+      pauseReason: null,
+      guardEvents: null,
+      guardTasks: null,
+    });
+  }
+
+  allowDeletes(linkId: string): Promise<CalendarResult<CalendarLinkInfo>> {
+    return this.pauseChange(linkId, 'allow', {
+      pausedAt: null,
+      pauseReason: null,
+      guardEvents: null,
+      guardTasks: null,
+    });
+  }
+
+  history(linkId: string | null, cursor?: string | null): Promise<HistoryPage> {
+    const all = this.entries.filter((entry) => !linkId || entry.linkId === linkId);
+    const start = cursor ? Number(cursor) : 0;
+    const page = all.slice(start, start + 50);
+    return Promise.resolve({
+      entries: structuredClone(page),
+      next: start + page.length < all.length ? String(start + page.length) : null,
+    });
+  }
+
+  undo(batchId: string): Promise<CalendarResult<UndoResult>> {
+    this.calendars.calls.push(`undo ${batchId}`);
+    const entry = this.entries.find((each) => each.batchId === batchId && each.canUndo);
+    if (!entry) return Promise.resolve({ ok: false, code: 'cannot_undo' });
+    this.entries = this.entries.map((each) =>
+      each.batchId === batchId ? { ...each, canUndo: false } : each,
+    );
+    return Promise.resolve({ ok: true, value: this.undoAnswer });
   }
 }

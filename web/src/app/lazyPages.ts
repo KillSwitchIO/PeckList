@@ -30,6 +30,11 @@ export const SettingsPage = lazyPage(() =>
 export const ManageListsPage = lazyPage(() =>
   importAgain(() => import('./settings/ManageListsPage.tsx')).then((m) => m.ManageListsPage),
 );
+export const CalendarManagerPage = lazyPage(() =>
+  importAgain(() => import('./calendars/manager/ManagerPage.tsx')).then(
+    (m) => m.CalendarManagerPage,
+  ),
+);
 export const ApiKeysPage = lazyPage(() =>
   importAgain(() => import('./settings/ApiKeysPage.tsx')).then((m) => m.ApiKeysPage),
 );
@@ -63,6 +68,7 @@ export function preloadPages(): Promise<unknown> {
       FriendsPage,
       SettingsPage,
       ManageListsPage,
+      CalendarManagerPage,
       ApiKeysPage,
       CliSignInPage,
       StatsPage,

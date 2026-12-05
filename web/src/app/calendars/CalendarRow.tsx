@@ -1,4 +1,4 @@
-import { Box, Button, ListItemText, Menu, MenuItem, Typography } from '@mui/material';
+import { Box, Button, Divider, ListItemText, Menu, MenuItem, Typography } from '@mui/material';
 import { useState } from 'react';
 import { localDateTimeOf, localTimeZone } from '../../core/dates.ts';
 import type { CalendarLinkInfo, CalendarMode } from '../../ports/calendars.ts';
@@ -6,16 +6,8 @@ import { formatWhen } from '../format.ts';
 import { useToday } from '../hooks/useToday.ts';
 import { t } from '../i18n/i18n.ts';
 import { ChevronDownIcon } from '../icons/icons.tsx';
-import { modeText, problemText } from './calendarText.ts';
+import { modeText, pausedText, problemText } from './calendarText.ts';
 import { useEventInk } from './eventInk.ts';
-
-/** Why a calendar's sync is paused: the delete guard says how much it stopped (spec: Safety nets). */
-function pausedText(link: CalendarLinkInfo): string {
-  if (link.pauseReason !== 'delete_guard') return t('calendars.row.paused');
-  return (link.guardEvents ?? 0) >= (link.guardTasks ?? 0)
-    ? t('calendars.row.guardEvents', { count: link.guardEvents ?? 0 })
-    : t('calendars.row.guardTasks', { count: link.guardTasks ?? 0 });
-}
 
 /**
  * One calendar of an account: its colour, its name, and how it is used, picked from a popover
@@ -28,6 +20,8 @@ export function CalendarRow({
   busy,
   problem,
   onPick,
+  onManage,
+  onPause,
 }: {
   link: CalendarLinkInfo;
   tagName: (id: string) => string | null;
@@ -35,6 +29,10 @@ export function CalendarRow({
   /** A refusal of the last change made here, in words */
   problem: string | null;
   onPick: (mode: CalendarMode) => void;
+  /** Open the Sync Manager on this calendar; the menu offers it while the calendar is in use. */
+  onManage?: () => void;
+  /** Pause (true) or resume (false) its sync; offered while it syncs with a tag. */
+  onPause?: (pause: boolean) => void;
 }) {
   const today = useToday();
   const ink = useEventInk();
@@ -147,6 +145,29 @@ export function CalendarRow({
             slotProps={{ secondary: { sx: { whiteSpace: 'normal', maxWidth: 260 } } }}
           />
         </MenuItem>
+        {link.mode !== 'off' && (onManage || (onPause && link.mode === 'sync')) && <Divider />}
+        {link.mode !== 'off' && onManage && (
+          <MenuItem
+            onClick={() => {
+              setMenu(null);
+              onManage();
+            }}
+          >
+            <ListItemText>{t('calendars.row.manage')}</ListItemText>
+          </MenuItem>
+        )}
+        {link.mode === 'sync' && onPause && (
+          <MenuItem
+            onClick={() => {
+              setMenu(null);
+              onPause(!link.pausedAt);
+            }}
+          >
+            <ListItemText>
+              {link.pausedAt ? t('calendars.row.resume') : t('calendars.row.pause')}
+            </ListItemText>
+          </MenuItem>
+        )}
       </Menu>
     </Box>
   );

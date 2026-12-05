@@ -311,7 +311,7 @@ public sealed class FakeGoogle : HttpMessageHandler
         stored["organizer"] ??= new JsonObject { ["email"] = calendar.Id, ["self"] = true };
         stored["status"] ??= "confirmed";
         stored["iCalUID"] = (string)stored["id"]! + "@google.com";
-        stored["htmlLink"] = "https://calendar.google.test/event?eid=" + (string)stored["id"]!;
+        stored["htmlLink"] = "https://www.google.com/calendar/event?eid=" + (string)stored["id"]!;
         calendar.Events[(string)stored["id"]!] = stored;
         Touch(calendar, stored);
         return Public(stored);

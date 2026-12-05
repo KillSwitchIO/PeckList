@@ -6,6 +6,7 @@ import type {
   CalendarsApi,
   ShownEvent,
 } from '../ports/calendars.ts';
+import type { HistoryPage, ManagerPage, UndoResult } from '../ports/calendarManager.ts';
 
 /** A JSON request with the session cookie, as `createHttpSync` sends it. */
 type Call = (
@@ -114,6 +115,53 @@ export function createHttpCalendars(
           body: { occurrence },
         }),
       );
+    },
+    manager: {
+      async items(filter, cursor) {
+        const query = new URLSearchParams();
+        for (const [key, value] of Object.entries(filter))
+          if (typeof value === 'string' && value !== '') query.set(key, value);
+        if (cursor) query.set('cursor', cursor);
+        const response = await call(`/api/calendars/manager/items?${query.toString()}`);
+        if (!response.ok) return fail(response);
+        return (await response.json()) as ManagerPage;
+      },
+      async act(id, action, eventId) {
+        return result<CalendarLinkInfo>(
+          await call('/api/calendars/manager/items/action', {
+            method: 'POST',
+            body: { id, action, ...(eventId === undefined ? {} : { eventId }) },
+          }),
+        );
+      },
+      async pause(linkId) {
+        return result<CalendarLinkInfo>(
+          await call(`/api/calendars/${path(linkId)}/pause`, { method: 'POST' }),
+        );
+      },
+      async resume(linkId) {
+        return result<CalendarLinkInfo>(
+          await call(`/api/calendars/${path(linkId)}/resume`, { method: 'POST' }),
+        );
+      },
+      async allowDeletes(linkId) {
+        return result<CalendarLinkInfo>(
+          await call(`/api/calendars/${path(linkId)}/allow-deletes`, { method: 'POST' }),
+        );
+      },
+      async history(linkId, cursor) {
+        const query = new URLSearchParams();
+        if (linkId) query.set('link', linkId);
+        if (cursor) query.set('cursor', cursor);
+        const response = await call(`/api/calendars/manager/history?${query.toString()}`);
+        if (!response.ok) return fail(response);
+        return (await response.json()) as HistoryPage;
+      },
+      async undo(batchId) {
+        return result<UndoResult>(
+          await call(`/api/calendars/manager/history/${path(batchId)}/undo`, { method: 'POST' }),
+        );
+      },
     },
   };
 }
