@@ -42,10 +42,12 @@ public class MainActivity extends BridgeActivity {
 
     /**
      * The launch screen stays until the page has painted its own start-up screen, the same bird in
-     * the same place (web/src/app/layout/bootScreen.ts), but never longer than this: past it the
-     * page's screen shows its spinner, which the launch screen cannot.
+     * the same place (web/src/app/layout/bootScreen.ts), whose ring then shows if the start takes
+     * long. This is only a safety net for a page that never paints. It was 1 s, and a start whose
+     * page painted later than that showed an empty screen in between (QA, 1 light start of 7,
+     * 1.4 s; 2026-12-04), the most noticeable thing a launch can show.
      */
-    private static final long LAUNCH_SCREEN_AT_MOST_MS = 1000;
+    private static final long LAUNCH_SCREEN_AT_MOST_MS = 5000;
 
     /** The launch screen's fade into the page. */
     private static final long HAND_OVER_MS = 150;
