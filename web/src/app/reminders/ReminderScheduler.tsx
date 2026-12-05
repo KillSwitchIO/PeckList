@@ -247,9 +247,10 @@ export function ReminderScheduler({ now = Date.now }: { now?: () => number }) {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const fire = (due: DueReminder) => {
-      markFired(due.key, now());
+      const shownAt = now();
+      markFired(due.key, shownAt);
       logReminder({ id: due.key, taskId: due.taskId, at: due.at });
-      if (!notifier().scheduleAhead) void notifier().show(notificationOf(due));
+      if (!notifier().scheduleAhead) void notifier().show(notificationOf(due, shownAt));
     };
     const check = () => {
       if (timer) clearTimeout(timer);
@@ -382,7 +383,11 @@ async function tellAgain(
 
 const NO_SNOOZES: readonly Snooze[] = [];
 
-function notificationOf(due: DueReminder) {
+/**
+ * `shownAt` is when the notification shows, which its day words count from: now for one shown
+ * here, which can be late (a woken tab, after midnight); its own time for one handed ahead.
+ */
+function notificationOf(due: DueReminder, shownAt = due.at) {
   // Complete on every reminder (Ben, 2026-11-20): the service worker hands the press to the app
   // under a one-time name, as a thumbs up, and the app completes the task (NotificationLinks).
   const complete = {
@@ -393,7 +398,7 @@ function notificationOf(due: DueReminder) {
   };
   return {
     title: due.title || t('task.untitled'),
-    body: notificationBody(due.date, due.at, localTimeZone()),
+    body: notificationBody(due.date, shownAt, localTimeZone()),
     tag: due.tag,
     url: `/today?task=${due.taskId}`,
     ...(due.constant

@@ -93,6 +93,8 @@ describe('calendar', () => {
   });
 
   it('shows what was done on days gone by, but not from today on (Ben, 2026-11-02)', async () => {
+    // A fixed clock: a run across midnight saw the app's day and this test's differ.
+    midMonth();
     const { store, today, zone } = await calendarWith();
     const yesterday = addDays(today, -1);
     act(() =>

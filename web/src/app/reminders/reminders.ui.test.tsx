@@ -45,7 +45,16 @@ beforeEach(() => {
   vi.unstubAllGlobals();
   mockViewport('desktop');
 });
-afterEach(() => setNotifier(createBrowserNotifier()));
+afterEach(() => {
+  setNotifier(createBrowserNotifier());
+  vi.useRealTimers();
+});
+
+/** The clock at a fixed local time on a fixed day (Wednesday 11 March 2026), still going. */
+function atLocalTime(hour: number, minute: number) {
+  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+  vi.setSystemTime(new Date(2026, 2, 11, hour, minute));
+}
 
 /** A local date-time `minutes` from now, in the app's zone. */
 function inMinutes(minutes: number): string {
@@ -244,6 +253,8 @@ describe('reminders', () => {
   });
 
   it("name the task's own time, not the time the reminder comes (Ben, 0.14.0-rc.1)", async () => {
+    // A fixed clock at noon, the clock still going: the real one put the start past midnight.
+    atLocalTime(12, 0);
     const notifier = fakeNotifier();
     setNotifier(notifier);
     const store = testStore();
@@ -251,11 +262,20 @@ describe('reminders', () => {
     // Starts in five minutes, reminded ten minutes before: the reminder came five minutes ago.
     const start = inMinutes(5);
     addTask(store, 'Take the pills', start, [{ before: 10 }]);
-    const [day, time] = start.split('T') as [string, string];
-    const today = todayIn(localTimeZone(), Date.now());
-    expect(notifier.shown.map((each) => each.body)).toEqual([
-      day === today ? `Starts ${formatTime(time)}` : `Starts tomorrow, ${formatTime(time)}`,
-    ]);
+    expect(start.slice(0, 10)).toBe(todayIn(localTimeZone(), Date.now()));
+    expect(notifier.shown.map((each) => each.body)).toEqual([`Starts ${formatTime('12:05')}`]);
+  });
+
+  it('say the day from when they show, not from when they were due', async () => {
+    // Shown at 00:02, late: due ten minutes before a 00:07 start, so yesterday at 23:57. The task
+    // starts today, so not "tomorrow".
+    atLocalTime(0, 2);
+    const notifier = fakeNotifier();
+    setNotifier(notifier);
+    const store = testStore();
+    await renderApp('/inbox', store);
+    addTask(store, 'Take the pills', inMinutes(5), [{ before: 10 }]);
+    expect(notifier.shown.map((each) => each.body)).toEqual([`Starts ${formatTime('00:07')}`]);
   });
 
   it('carry Complete, for their own task; a constant one adds Snooze and Dismiss after it', async () => {
