@@ -12,7 +12,7 @@ import { FilterMark } from '../filters/FilterMark.tsx';
 import { ListMark } from '../lists/ListMark.tsx';
 import { listName } from '../lists/listName.ts';
 import { useWorkspace } from '../store/hooks.ts';
-import { useSyncState } from '../sync/syncContext.ts';
+import { useAuthMode } from '../sync/startingAccount.ts';
 import { tagIconColor } from '../tags/tagColors.ts';
 import { VIEW_ITEMS } from './navigation.tsx';
 import { PathText } from './SidebarViews.tsx';
@@ -46,14 +46,16 @@ function TabMark({ children }: { children: ReactNode }) {
   );
 }
 
-/** The views that exist: built-in ones (shared ones with a server account) and saved filters. */
+/**
+ * The views that exist: built-in ones (shared ones with a server account, from a start's first
+ * frame: useAuthMode) and saved filters.
+ */
 export function useViewIds(): string[] {
   const workspace = useWorkspace();
-  const phase = useSyncState((state) => state.phase);
-  const authMode = useSyncState((state) => state.account?.authMode);
+  const authMode = useAuthMode();
   return [
     ...BUILT_IN_VIEWS,
-    ...(phase === 'ready' && authMode === 'local' ? SHARED_VIEWS : []),
+    ...(authMode === 'local' ? SHARED_VIEWS : []),
     ...savedFiltersOf(workspace).map((filter) => filterViewId(filter.id)),
   ];
 }

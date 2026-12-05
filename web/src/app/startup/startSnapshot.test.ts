@@ -118,6 +118,20 @@ describe('the last-seen first screen', () => {
     expect(css).not.toContain('.css-gone');
   });
 
+  it("keeps the Today icon's day of the month, which its CSS draws (QA, 0.18.0-rc.2)", () => {
+    document
+      .getElementById('shell')!
+      .insertAdjacentHTML(
+        'beforeend',
+        '<span class="css-row1" data-day="4" aria-hidden="true"></span>',
+      );
+    page.saveStartSnapshot('owner-1');
+    expect(page.keptSnapshot()!.html).toContain('data-day="4"');
+    document.body.innerHTML = `<script src="/boot-snapshot.js" data-build="${BUILD}"></script>`;
+
+    expect(start()!.querySelector('[data-day="4"]')).not.toBeNull();
+  });
+
   it('taps and keys on it reach nothing', () => {
     page.saveStartSnapshot('owner-1');
     const cover = start()!;
@@ -236,16 +250,20 @@ describe('the last-seen first screen', () => {
     expect(localStorage.getItem(SNAPSHOT_STORAGE)).toBeNull();
   });
 
-  it('is forgotten on clear, and this page keeps no other until it is loaded again', async () => {
+  it('is forgotten on clear, and this page keeps no other until it draws task rows again', () => {
     page.saveStartSnapshot('owner-1');
+    localStorage.setItem('pecklist.supporterReminder.shownFor', 'owner-1');
     page.clearStartSnapshot();
 
     expect(start()).toBeNull();
+    // Sign-out, user switch, Start over and account delete all clear here: whose workspace the
+    // supporter reminder showed for goes too, so no one's id stays on a shared device (Security N1).
+    expect(localStorage.getItem('pecklist.supporterReminder.shownFor')).toBeNull();
     // Between a sign-out's forget and the sign-in page, the emptied shell is not kept (Security N2).
     expect(page.saveStartSnapshot('owner-2')).toBe(false);
     expect(localStorage.getItem(SNAPSHOT_STORAGE)).toBeNull();
-    vi.resetModules();
-    page = await import('./startSnapshot.ts');
+    // The workspace that replaced it draws its own rows (a first sign-in): kept again (QA, rc.2).
+    page.noteRowsDrawn();
     expect(page.saveStartSnapshot('owner-2')).toBe(true);
   });
 

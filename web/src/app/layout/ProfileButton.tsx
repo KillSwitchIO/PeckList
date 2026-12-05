@@ -31,6 +31,7 @@ import { useStoreState } from '../store/hooks.ts';
 import { ConfirmDialog } from '../lists/ListDialog.tsx';
 import { ChangePasswordDialog } from '../sync/SyncButton.tsx';
 import { leaveFor, rememberProvider } from '../sync/signInWith.ts';
+import { useStartingAccount } from '../sync/startingAccount.ts';
 import { useSyncState } from '../sync/syncContext.ts';
 import { APP_VERSION_LABEL, CHANGELOG_URL } from './appVersion.ts';
 import { StatusMark } from './VersionStatus.tsx';
@@ -84,9 +85,12 @@ export function ProfileButton({ onShortcuts }: { onShortcuts: () => void }) {
   // Phones have no keyboard to take shortcuts.
   const phone = useMediaQuery(theme.breakpoints.down('sm'), { noSsr: true });
   const local = account?.authMode === 'local';
-  const me = useStoreState((state) =>
+  const signedIn = useStoreState((state) =>
     account ? state.workspace?.entities.users.find((user) => user.id === account.id) : undefined,
   );
+  // Before the server says who this is, the workspace's own account: no grey picture at the start.
+  const starting = useStartingAccount();
+  const me = signedIn ?? starting;
   const providerName = useProviderName(local ? account.provider : null);
   const name = me?.displayName || (local ? account.username : '');
   const badge = local ? account.providerIcon : null;

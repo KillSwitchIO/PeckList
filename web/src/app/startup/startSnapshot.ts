@@ -11,6 +11,7 @@
 // viewing the app as someone else.
 
 import { localTimeZone, todayIn } from '../../core/dates.ts';
+import { forgetReminderNote } from '../support/reminderNote.ts';
 import { ROWS_MARK } from '../tasks/rowsMark.ts';
 
 /** Where the copy is kept (read by public/boot-snapshot.js under the same name). */
@@ -83,11 +84,18 @@ export function viewPath(
 const startedOn = typeof window === 'undefined' ? '' : viewPath();
 
 /**
- * Set once the copy is forgotten: this page keeps no other until it is loaded again. Between a
- * sign-out's forget and the sign-in page, a save would keep the emptied shell, which may still show
- * the old account's name (Security N2).
+ * Set once the copy is forgotten: this page keeps no other until it draws task rows again (the
+ * workspace that replaced it showing its own). Between a sign-out's forget and the sign-in page, a
+ * save would keep the emptied shell, which may still show the old account's name (Security N2);
+ * that shell draws no rows. A first sign-in's account does, so its first visit keeps a copy (QA,
+ * 0.18.0-rc.2: only the second one did).
  */
 let cleared = false;
+
+/** Task rows were put on the page (TaskRow, by way of useRowsMark): copies may be kept again. */
+export function noteRowsDrawn(): void {
+  cleared = false;
+}
 
 function build(): string {
   return document.querySelector('script[data-build]')?.getAttribute('data-build') ?? '';
@@ -178,6 +186,8 @@ export const KEPT_ATTRIBUTES: readonly string[] = [
   'width',
   'height',
   'xmlns',
+  // The Today icon's day of the month, which its CSS draws from it (icons/TodayIcon.tsx).
+  'data-day',
 ];
 const KEPT = new Set(KEPT_ATTRIBUTES);
 
@@ -287,9 +297,26 @@ export function keptSnapshot(): StartSnapshot | null {
   }
 }
 
-/** Forgets the copy (sign-out, starting over, someone else's workspace) for the rest of this page. */
+/**
+ * Forgets the copy (sign-out, starting over, someone else's workspace), and keeps none until the
+ * page draws task rows again.
+ */
 export function clearStartSnapshot(): void {
   cleared = true;
+  // And whose workspace the supporter reminder last showed for (Security N1 on !632).
+  forgetReminderNote();
+  try {
+    storage()?.removeItem(SNAPSHOT_STORAGE);
+  } catch {
+    // Nothing kept.
+  }
+}
+
+/**
+ * Forgets a copy the tasks have moved on from (useKeepStartSnapshot). This page may keep another
+ * once it shows the change.
+ */
+export function forgetStaleStartSnapshot(): void {
   try {
     storage()?.removeItem(SNAPSHOT_STORAGE);
   } catch {
