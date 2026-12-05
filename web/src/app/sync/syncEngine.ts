@@ -229,6 +229,12 @@ const META = 'sync';
 /** A sign-out that could not reach the server: its session ends at the next start that can. */
 const LOGOUT_OWED = 'logoutOwed';
 /**
+ * This address answered as a PeckList server: an offline start with no one signed in shows the
+ * sign-in page (sign in when back online), not an empty local workspace. A copy on a static host
+ * (no server) still starts standalone. Not the person's: it stays through a sign-out's wipe.
+ */
+const SERVER_SEEN = 'serverSeen';
+/**
  * A sync still running this long after it began, when another is asked for, is taken as lost (a
  * request that died while the page was paused, a lock never released) and a fresh one starts;
  * whatever the lost one still does is ignored (the drill of 2026-10-29).
@@ -820,8 +826,13 @@ export function createSyncEngine(deps: SyncEngineDependencies): SyncEngine {
     let firstLoad: ReturnType<typeof setTimeout> | null = null;
     let firstLoadDelay = FIRST_LOAD_RETRY_MS;
     const retryFirstLoad = () => {
-      const { phase, account } = get();
-      if (phase === 'standalone' || (phase === 'ready' && !account)) void get().start();
+      const { phase, account, status } = get();
+      if (
+        phase === 'standalone' ||
+        (phase === 'ready' && !account) ||
+        (phase === 'signed-out' && status === 'offline')
+      )
+        void get().start();
     };
     const askAgainLater = () => {
       if (firstLoad) clearTimeout(firstLoad);
@@ -864,9 +875,11 @@ export function createSyncEngine(deps: SyncEngineDependencies): SyncEngine {
           const info = await transport.info();
           stopAskingAgain();
           if (!info) {
+            void storage.saveMeta(SERVER_SEEN, false).catch(() => undefined);
             set({ phase: 'standalone' });
             return;
           }
+          void storage.saveMeta(SERVER_SEEN, true).catch(() => undefined);
           set({ server: info });
           if (info.schemaVersion !== CURRENT_SCHEMA_VERSION) {
             // Keep working locally; the indicator says why nothing syncs.
@@ -883,7 +896,7 @@ export function createSyncEngine(deps: SyncEngineDependencies): SyncEngine {
           }
           const account = await transport.me();
           if (!account) {
-            set({ phase: 'signed-out' });
+            set({ phase: 'signed-out', status: 'idle' });
             return;
           }
           await enter(account);
@@ -893,6 +906,17 @@ export function createSyncEngine(deps: SyncEngineDependencies): SyncEngine {
           if (error instanceof SyncFailure && error.kind === 'offline' && meta?.account) {
             listen();
             set({ phase: 'ready', status: 'offline' });
+            askAgainLater();
+            return;
+          }
+          // No one signed in on a server's own address (a sign-out, then a reload offline): the
+          // sign-in page, for when the server answers again, never an empty Today (QA, 2026-12-04).
+          if (
+            error instanceof SyncFailure &&
+            error.kind === 'offline' &&
+            (await storage.loadMeta(SERVER_SEEN).catch(() => null)) === true
+          ) {
+            set({ phase: 'signed-out', status: 'offline' });
             askAgainLater();
             return;
           }
@@ -944,6 +968,8 @@ export function createSyncEngine(deps: SyncEngineDependencies): SyncEngine {
         // Offline, the server never heard: its session (an HttpOnly cookie) would sign the next
         // person on this device straight back in, so it ends at the next start.
         if (!reached) await storage.saveMeta(LOGOUT_OWED, true);
+        // Still a server's address: offline, the next start shows the sign-in page.
+        await storage.saveMeta(SERVER_SEEN, true).catch(() => undefined);
         await blobs.clear().catch(() => undefined);
         await deps.onSignedOut?.().catch(() => undefined);
         set({ phase: 'signed-out', account: null, status: 'idle', notice: null });

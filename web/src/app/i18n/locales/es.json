@@ -1261,6 +1261,7 @@
   "auth.changeServer": "Usar otro",
   "auth.oidc.link_expired": "Ese enlace de inicio de sesión ha caducado o ya se usó. Pide uno nuevo a la administración.",
   "auth.offline": "No se puede conectar con el servidor. Revisa tu conexión y vuelve a intentarlo.",
+  "auth.offlineSignIn": "Estás sin conexión. Inicia sesión cuando vuelvas a tener conexión. Tus tareas están en el servidor.",
   "auth.changeTitle": "Elige una contraseña nueva",
   "join.title": "Tareas que ya están en este dispositivo",
   "join.text": "Este dispositivo tiene tareas o listas que aún no están en ninguna cuenta. ¿Añadirlas a {name}? Si no son tuyas, déjalas fuera: se eliminarán de este dispositivo.",

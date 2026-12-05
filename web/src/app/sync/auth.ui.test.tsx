@@ -694,3 +694,59 @@ describe('passkeys (PL-123)', () => {
     expect(screen.queryByRole('button', { name: 'Sign in with a passkey' })).toBeNull();
   });
 });
+
+describe('a signed-out server opened offline', () => {
+  afterEach(() => window.history.replaceState(null, '', '/'));
+
+  it('shows the sign-in page with a note, not an empty Today, and its providers once back', async () => {
+    const backend = new FakeBackend();
+    backend.signIn = {
+      providers: [{ name: 'pocket', displayName: 'Pocket ID' }],
+      localLogin: true,
+    };
+    const storage = createMemoryStorage();
+    const transport = backend.device();
+    // An earlier visit, online and signed out.
+    const before = createSyncEngine({
+      transport,
+      workspace: testStore(),
+      storage,
+      debounceMs: 60_000,
+      intervalMs: 600_000,
+    });
+    await before.getState().start();
+    expect(before.getState().phase).toBe('signed-out');
+    before.getState().stop();
+
+    // Reloaded with no connection.
+    transport.offline = true;
+    const store = testStore();
+    const sync = createSyncEngine({
+      transport,
+      workspace: store,
+      storage,
+      debounceMs: 60_000,
+      intervalMs: 600_000,
+    });
+    try {
+      await renderApp('/today', store, sync);
+      expect(
+        await screen.findByRole('heading', { name: 'Sign in to PeckList' }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/You're offline\. Sign in when you're back online/),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Continue with Pocket ID' })).toBeNull();
+
+      // Back online: the note goes and the server's ways in show.
+      transport.offline = false;
+      window.dispatchEvent(new Event('online'));
+      expect(
+        await screen.findByRole('link', { name: 'Continue with Pocket ID' }),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/You're offline/)).toBeNull();
+    } finally {
+      sync.getState().stop();
+    }
+  });
+});
