@@ -4,6 +4,30 @@ All notable changes to PeckList. Each release adds its section from [Conventiona
 with `pnpm release`; the version follows [Semantic Versioning](https://semver.org/). Before 1.0.0 a
 minor release may break things; every break is listed under **Breaking changes** with what to do.
 
+## [0.18.0-rc.3] - 2026-12-05
+
+### Added
+
+- Calendar sync manager server, part 1a
+- Calendar sync manager server, part 1b
+- Calendar sync manager screens, part 2a
+- Calendar sync manager screens, part 2b
+
+### Fixed
+
+- Hold a task row anywhere on Android 16, and start faster
+- Launch screen bird no longer drops twice at the hand-over
+- The Android app starts offline from its cache again
+- A signed-out server opened offline shows the sign-in page
+- A late reminder shown after midnight says its day from now
+- The start copy matches the tasks, and the swap moves nothing
+
+### Performance
+
+- Draw a long view's first screen of rows first
+- A start shows the last-seen first screen while the live one loads
+- The build's hashed files come straight from the precache
+
 ## [0.18.0-rc.2] - 2026-12-05
 
 ### Added
