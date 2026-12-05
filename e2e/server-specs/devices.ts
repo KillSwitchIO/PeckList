@@ -44,6 +44,9 @@ export async function enterPassword(
     timeout: 90_000,
     timeoutMsg: 'no sign-in page after 90 s',
   });
+  // No last-seen screen over the page at this device's later starts, as wdio.conf's before() does
+  // for the first: its heading and rows would match a spec's selectors (web/src/app/startup).
+  await device.execute(() => localStorage.setItem('pecklist.startSnapshot.off', '1'));
   await field.setValue(username);
   await device.$('input[autocomplete="current-password"]').setValue(password);
   await device.$('button[type="submit"]').click();
