@@ -10,7 +10,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router';
 import { getEntity } from '../../core/collections.ts';
 import {
   GOOGLE_CONNECT_PATH,
@@ -21,7 +21,7 @@ import {
 } from '../../ports/calendars.ts';
 import { ConfirmDialog } from '../admin/AdminDialogs.tsx';
 import { t } from '../i18n/i18n.ts';
-import { MoreIcon, PlusIcon } from '../icons/icons.tsx';
+import { ChevronRightIcon, MoreIcon, PlusIcon } from '../icons/icons.tsx';
 import { ProblemAlert } from '../layout/ProblemAlert.tsx';
 import { Section } from '../settings/settingsLayout.tsx';
 import { useWorkspace } from '../store/hooks.ts';
@@ -29,6 +29,7 @@ import { accountTitle, connectOutcome, problemText } from './calendarText.ts';
 import { CalendarRow } from './CalendarRow.tsx';
 import { CalendarTagDialog } from './CalendarTagDialog.tsx';
 import { ConnectCalDavDialog } from './ConnectCalDavDialog.tsx';
+import { MANAGER_PATH, managerPathFor } from './manager/model.ts';
 import { useCalendarsApi, useEventsStore } from './useCalendarEvents.ts';
 
 type TagDialog =
@@ -43,6 +44,10 @@ const SYNC_WATCH_MS = 6 * 60 * 1000;
 const syncingIn = (accounts: readonly CalendarAccountInfo[] | null) =>
   accounts?.some((account) => account.calendars.some((each) => each.syncing)) ?? false;
 
+/** Any calendar shown or synced: the Sync Manager has something to show. */
+const inUse = (accounts: readonly CalendarAccountInfo[] | null) =>
+  accounts?.some((account) => account.calendars.some((each) => each.mode !== 'off')) ?? false;
+
 /**
  * Settings > Calendars (spec: PL-134): the accounts connected, each calendar's use, and
  * connecting another. Only on servers with calendar sync on, for someone signed in.
@@ -55,6 +60,7 @@ export function CalendarsSettings() {
 
 function Calendars({ api }: { api: CalendarsApi }) {
   const workspace = useWorkspace();
+  const navigate = useNavigate();
   const events = useEventsStore();
   const [params, setParams] = useSearchParams();
   const [accounts, setAccounts] = useState<CalendarAccountInfo[] | null>(null);
@@ -190,6 +196,22 @@ function Calendars({ api }: { api: CalendarsApi }) {
     }
   };
 
+  /** Pause or resume one calendar's sync (spec: Safety nets); it keeps its items either way. */
+  const setPaused = async (link: CalendarLinkInfo, pause: boolean) => {
+    const manager = api.manager;
+    if (!manager) return;
+    busy(link.id, true);
+    try {
+      const result = pause ? await manager.pause(link.id) : await manager.resume(link.id);
+      if (result.ok) replaceLink(result.value);
+      else rowProblem(link.id, problemText(result.code));
+    } catch {
+      rowProblem(link.id, t('calendars.problem.offline'));
+    } finally {
+      busy(link.id, false);
+    }
+  };
+
   const syncAccount = async (account: CalendarAccountInfo) => {
     setAccountNotes((now) => ({ ...now, [account.id]: '' }));
     for (const link of account.calendars.filter((each) => each.mode !== 'off')) {
@@ -298,6 +320,33 @@ function Calendars({ api }: { api: CalendarsApi }) {
             </MenuItem>
           </Menu>
         </Box>
+        {api.manager && inUse(accounts) && (
+          <ButtonBase
+            component={RouterLink}
+            to={MANAGER_PATH}
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 1.5,
+              width: 'calc(100% + 16px)',
+              mx: -1,
+              mt: 1.5,
+              px: 1,
+              py: 1,
+              borderRadius: 2,
+              textAlign: 'left',
+              '&:hover': { bgcolor: 'action.hover' },
+            }}
+          >
+            <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+              <Typography>{t('calendars.manager.open')}</Typography>
+              <Typography variant="body2" color="text.secondary">
+                {t('calendars.manager.openHint')}
+              </Typography>
+            </Box>
+            <ChevronRightIcon fontSize="small" sx={{ color: 'text.secondary' }} />
+          </ButtonBase>
+        )}
       </Section>
       {accounts?.map((account) => (
         <AccountCard
@@ -308,6 +357,12 @@ function Calendars({ api }: { api: CalendarsApi }) {
           rowProblems={rowProblems}
           note={accountNotes[account.id] ?? null}
           onMode={(link, mode) => void setMode(link, mode)}
+          {...(api.manager
+            ? {
+                onManage: (link: CalendarLinkInfo) => navigate(managerPathFor(link.id)),
+                onPause: (link: CalendarLinkInfo, pause: boolean) => void setPaused(link, pause),
+              }
+            : {})}
           onSync={() => void syncAccount(account)}
           onDisconnect={() => setConfirm(account)}
           onReconnect={() => setConnect({ again: account })}
@@ -414,6 +469,8 @@ function AccountCard({
   rowProblems,
   note,
   onMode,
+  onManage,
+  onPause,
   onSync,
   onDisconnect,
   onReconnect,
@@ -425,6 +482,10 @@ function AccountCard({
   rowProblems: Readonly<Record<string, string>>;
   note: string | null;
   onMode: (link: CalendarLinkInfo, mode: CalendarMode) => void;
+  /** Open the Sync Manager on this calendar (servers with the manager). */
+  onManage?: (link: CalendarLinkInfo) => void;
+  /** Pause (true) or resume (false) a synced calendar. */
+  onPause?: (link: CalendarLinkInfo, pause: boolean) => void;
   onSync: () => void;
   onDisconnect: () => void;
   onReconnect: () => void;
@@ -506,6 +567,8 @@ function AccountCard({
           busy={busyLinks.has(link.id) || account.status === 'auth_failed'}
           problem={rowProblems[link.id] ?? null}
           onPick={(mode) => onMode(link, mode)}
+          {...(onManage ? { onManage: () => onManage(link) } : {})}
+          {...(onPause ? { onPause: (pause: boolean) => onPause(link, pause) } : {})}
         />
       ))}
       {account.calendars.length === 0 && (

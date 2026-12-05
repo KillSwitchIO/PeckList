@@ -34,6 +34,7 @@ import {
   NotificationsPage,
   SettingsPage,
   ManageListsPage,
+  CalendarManagerPage,
   ApiKeysPage,
   CliSignInPage,
   StatsPage,
@@ -107,6 +108,7 @@ export function AppRoutes() {
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/settings/lists" element={<ManageListsPage />} />
           <Route path="/settings/api-keys" element={<ApiKeysPage />} />
+          <Route path="/settings/calendars/manage" element={<CalendarManagerPage />} />
           <Route path="/cli" element={<CliSignInPage />} />
           <Route path="/settings/:section" element={<SettingsPage />} />
           <Route path="/stats" element={<StatsPage />} />

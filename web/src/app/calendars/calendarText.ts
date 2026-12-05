@@ -7,6 +7,14 @@ import { t } from '../i18n/i18n.ts';
 // What Settings > Calendars and the event popover say, in words (spec: PL-134 batch rule:
 // "problems shown in plain words"). The server's codes are fixed; its message text is never shown.
 
+/** Why a calendar's sync is paused: the delete guard says how much it stopped (spec: Safety nets). */
+export function pausedText(link: CalendarLinkInfo): string {
+  if (link.pauseReason !== 'delete_guard') return t('calendars.row.paused');
+  return (link.guardEvents ?? 0) >= (link.guardTasks ?? 0)
+    ? t('calendars.row.guardEvents', { count: link.guardEvents ?? 0 })
+    : t('calendars.row.guardTasks', { count: link.guardTasks ?? 0 });
+}
+
 /** The words for a problem code from the server. Unknown codes read as a general problem. */
 export function problemText(code: string): string {
   switch (code) {

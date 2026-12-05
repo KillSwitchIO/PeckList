@@ -26,9 +26,13 @@ namespace PeckList.Server.Calendars;
 /// </param>
 /// <param name="Date">The task's date, or the event's start, as written (<c>2026-12-04</c> or <c>2026-12-04T09:00</c>).</param>
 /// <param name="Candidates">For <c>ambiguous_series</c>: the row ids of the events carrying the task's marker, for Pair again.</param>
+/// <param name="EventUrl">
+/// The event's page on Google Calendar (an https address on its own hosts, see <see cref="CalendarEventLinks"/>), or
+/// null: no event yet, or a CalDAV calendar.
+/// </param>
 public sealed record CalendarManagerItem(
     string Id, string Section, string LinkId, string Calendar, string? TaskId, string? EventId, string Title, string? TagId, string? ListId,
-    string? Date, string State, string? Reason, IReadOnlyList<string>? Candidates = null);
+    string? Date, string State, string? Reason, IReadOnlyList<string>? Candidates = null, string? EventUrl = null);
 
 /// <summary>A page of rows, the cursor of the next (null at the end), and how many rows each state has under the other filters.</summary>
 public sealed record CalendarManagerItems(IReadOnlyList<CalendarManagerItem> Items, string? Next, IReadOnlyDictionary<string, int> Counts);
@@ -370,17 +374,21 @@ public static class CalendarManagerEndpoints
         var mine = await instance.GetAsync(cancellation);
         var zone = await engine.ZoneAsync(userId, cancellation);
         var today = ImportWindow.Today(time.GetUtcNow(), zone);
+        var providers = (await store.AccountsAsync(userId, cancellation)).ToDictionary(each => each.Id, each => each.Provider, StringComparer.Ordinal);
         Dictionary<string, JsonObject>? tasks = null;
         foreach (var link in links)
         {
             var items = await store.ItemsAsync(link.Id, cancellation);
+            // Only Google events have a page to open; a CalDAV event's raw form isn't Google's JSON anyway.
+            var google = providers.GetValueOrDefault(link.CalendarAccountId) == "google";
+            string? UrlOf(string? raw) => google ? CalendarEventLinks.GoogleUrl(raw) : null;
             if (link.Mode == CalendarModes.Show)
             {
                 foreach (var item in items)
                 {
                     var shown = CalendarJson.ReadEvent(item.EventJson);
                     if (shown.SeriesId is not null) continue;
-                    rows.Add(EventRow(link, shown, "shown", null));
+                    rows.Add(EventRow(link, shown, "shown", null, UrlOf(shown.Raw)));
                 }
                 continue;
             }
@@ -392,7 +400,7 @@ public static class CalendarManagerEndpoints
             var attention = marks.Where(each => each.Mark == CalendarMarks.Attention).ToDictionary(each => each.SubjectId, StringComparer.Ordinal);
             var unpaired = items.Where(each => each.TaskId is null).Select(each => each.EventId).ToHashSet(StringComparer.Ordinal);
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            void TaskRow(string taskId, string? eventId, string? eventTitle, string? eventDate)
+            void TaskRow(string taskId, string? eventId, string? eventTitle, string? eventDate, string? eventUrl = null)
             {
                 if (!seen.Add(taskId)) return;
                 var doc = visible.GetValueOrDefault(taskId);
@@ -416,12 +424,12 @@ public static class CalendarManagerEndpoints
                 else state = eventId is null ? "waiting" : "synced";
                 rows.Add(new CalendarManagerItem(RowId(CalendarMarks.Task, link.Id, taskId), "synced", link.Id, link.Name, taskId, eventId,
                     doc is null ? eventTitle ?? "" : CalendarMapping.Plain(doc["title"]), link.TagId, doc is null ? null : (string?)Text(doc["listId"]),
-                    doc is null ? eventDate : TaskDate(doc) ?? eventDate, state, reason, candidates));
+                    doc is null ? eventDate : TaskDate(doc) ?? eventDate, state, reason, candidates, eventUrl));
             }
             foreach (var item in items.Where(each => each.TaskId is not null))
             {
                 var data = CalendarJson.ReadData(item.SnapshotJson);
-                TaskRow(item.TaskId!, item.EventId, data.Summary, data.Start.Value);
+                TaskRow(item.TaskId!, item.EventId, data.Summary, data.Start.Value, google ? UrlOf(CalendarJson.ReadEvent(item.EventJson).Raw) : null);
             }
             // Marked tasks with no event: left out before their first, or needing attention.
             foreach (var taskId in leftOut.Concat(attention.Keys).Where(visible.ContainsKey)) TaskRow(taskId, null, null, null);
@@ -439,22 +447,24 @@ public static class CalendarManagerEndpoints
             {
                 var remote = CalendarJson.ReadEvent(item.EventJson);
                 if (remote.SeriesId is not null) continue;
-                rows.Add(EventRow(link, remote, "skipped", SkipReason(remote, skipped, mine, today, zone)));
+                rows.Add(EventRow(link, remote, "skipped", SkipReason(remote, skipped, mine, today, zone), UrlOf(remote.Raw)));
             }
         }
         return rows;
     }
 
-    private static CalendarManagerItem EventRow(CalendarLink link, RemoteEvent remote, string state, string? reason) =>
+    private static CalendarManagerItem EventRow(CalendarLink link, RemoteEvent remote, string state, string? reason, string? url) =>
         new(RowId(CalendarMarks.Event, link.Id, remote.Id), "calendar", link.Id, link.Name, null, remote.Id, remote.Data.Summary, null, null,
-            remote.Data.Start.Value, state, reason);
+            remote.Data.Start.Value, state, reason, EventUrl: url);
 
     /// <summary>Why a synced calendar's event isn't a task.</summary>
     private static string SkipReason(RemoteEvent remote, IReadOnlySet<string> skipped, string mine, DateOnly today, string zone)
     {
-        if (skipped.Contains(remote.Id)) return "skipped";
+        // What the event is comes before the person's skip: a skipped invitation or marked event
+        // says why it can't be imported, so the page doesn't offer an Import the server refuses (Dev 1 R3).
         if (remote.ForeignReason is { } foreign) return foreign;
         if (remote.Data.Marker is { } marker) return marker.Instance == mine ? "unpaired" : "other_server";
+        if (skipped.Contains(remote.Id)) return "skipped";
         if (!ImportWindow.InWindow(remote.Data, today, zone)) return "in_the_past";
         return "not_imported";
     }

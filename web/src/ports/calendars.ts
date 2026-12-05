@@ -3,6 +3,7 @@
 // the syncing; the app only shows and changes what these routes answer.
 
 import type { ShownEvent } from '../core/calendarEvents.ts';
+import type { CalendarManagerApi } from './calendarManager.ts';
 
 export type { ShownEvent };
 
@@ -120,4 +121,6 @@ export interface CalendarsApi {
   hide(id: string, occurrence: string | null, options?: { keepalive?: boolean }): Promise<void>;
   /** A task in the Inbox from the event (that day's, for a repeating one); the event is hidden. */
   makeTask(id: string, occurrence: string | null): Promise<CalendarResult<{ taskId: string }>>;
+  /** The Sync Manager's routes; absent from test doubles that don't need them. */
+  manager?: CalendarManagerApi;
 }

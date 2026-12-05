@@ -849,3 +849,87 @@ export function OpenOutsideIcon(props: SvgIconProps) {
     </PeckIcon>
   );
 }
+
+// The calendar Sync Manager (PL-134).
+
+/** Waiting for the next sync: a clock. */
+export function ClockIcon(props: SvgIconProps) {
+  return (
+    <PeckIcon {...props}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" />
+    </PeckIcon>
+  );
+}
+
+/** Needs attention: a warning triangle. */
+export function AlertIcon(props: SvgIconProps) {
+  return (
+    <PeckIcon {...props}>
+      <path d="M10.3 4.3 3 17a2 2 0 0 0 1.7 3h14.6a2 2 0 0 0 1.7-3L13.7 4.3a2 2 0 0 0-3.4 0z" />
+      <path d="M12 9.5v4" />
+      <path d="M12 16.7v.1" />
+    </PeckIcon>
+  );
+}
+
+/** The sync history: a clock with an arrow going back round it. */
+export function HistoryIcon(props: SvgIconProps) {
+  return (
+    <PeckIcon {...props}>
+      <path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9" />
+      <path d="M4.5 4.5V9H9" />
+      <path d="M12 8v4l2.5 1.5" />
+    </PeckIcon>
+  );
+}
+
+/** Pause a calendar's sync: two bars. */
+export function PauseIcon(props: SvgIconProps) {
+  return (
+    <PeckIcon {...props}>
+      <path d="M9 6v12M15 6v12" />
+    </PeckIcon>
+  );
+}
+
+/** Resume a calendar's sync: a play triangle. */
+export function PlayIcon(props: SvgIconProps) {
+  return (
+    <PeckIcon {...props}>
+      <path d="M8 5.5v13l10-6.5z" />
+    </PeckIcon>
+  );
+}
+
+/** Search: a magnifying glass. */
+export function SearchIcon(props: SvgIconProps) {
+  return (
+    <PeckIcon {...props}>
+      <circle cx="10.5" cy="10.5" r="6" />
+      <path d="m15 15 5 5" />
+    </PeckIcon>
+  );
+}
+
+/** Unpair: a chain link broken in two. */
+export function UnlinkIcon(props: SvgIconProps) {
+  return (
+    <PeckIcon {...props}>
+      <path d="m15.5 12.5 3-3a4 4 0 0 0-5.7-5.7l-1.6 1.6" />
+      <path d="m8.5 11.5-3 3a4 4 0 0 0 5.7 5.7l1.6-1.6" />
+      <path d="M4 4l16 16" />
+    </PeckIcon>
+  );
+}
+
+/** An event only on the calendar: a calendar page with a dot. */
+export function CalendarEventIcon(props: SvgIconProps) {
+  return (
+    <PeckIcon {...props}>
+      <rect x="4" y="5" width="16" height="15" rx="2.5" />
+      <path d="M4 9.5h16M8.5 3v4M15.5 3v4" />
+      <path strokeWidth={2.6} d="M12 14.5h.01" />
+    </PeckIcon>
+  );
+}

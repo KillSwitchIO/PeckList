@@ -12801,6 +12801,12 @@
             "items": {
               "type": "string"
             }
+          },
+          "eventUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
