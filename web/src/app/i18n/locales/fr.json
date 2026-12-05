@@ -1261,6 +1261,7 @@
   "auth.changeServer": "En utiliser un autre",
   "auth.oidc.link_expired": "Ce lien de connexion a expiré ou a déjà été utilisé. Demandez-en un nouveau à l’administration.",
   "auth.offline": "Le serveur est injoignable. Vérifiez votre connexion et réessayez.",
+  "auth.offlineSignIn": "Vous êtes hors ligne. Connectez-vous quand vous serez de nouveau en ligne. Vos tâches sont sur le serveur.",
   "auth.changeTitle": "Choisir un nouveau mot de passe",
   "join.title": "Tâches déjà sur cet appareil",
   "join.text": "Cet appareil contient des tâches ou des listes qui ne sont encore dans aucun compte. Les ajouter à {name} ? Si elles ne sont pas à vous, laissez-les de côté : elles seront retirées de cet appareil.",

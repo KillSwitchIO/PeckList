@@ -131,6 +131,8 @@ function returnUrl(): string {
 /** Ways in, from the server; null while asking. Transports without providers: passwords only. */
 function useSignInOptions(invite?: string): SignInOptions | null {
   const transport = useSyncState((state) => state.transport);
+  // Offline they fall back to passwords only; read again once the server answers.
+  const offline = useSyncState((state) => state.status === 'offline');
   const [options, setOptions] = useState<SignInOptions | null>(() =>
     transport.signInOptions ? null : PASSWORDS_ONLY,
   );
@@ -143,7 +145,7 @@ function useSignInOptions(invite?: string): SignInOptions | null {
     return () => {
       live = false;
     };
-  }, [transport, invite]);
+  }, [transport, invite, offline]);
   return options;
 }
 
@@ -481,6 +483,8 @@ function SignIn({ onSignUp, onForgot }: { onSignUp: () => void; onForgot: () => 
   const [deleted] = useState(takeDeletedNotice);
   // Read after the error: a refused sign-in has forgotten it.
   const [remembered] = useState(rememberedProvider);
+  // Started offline with no one signed in: the server can't be asked yet.
+  const offline = useSyncState((state) => state.status === 'offline');
 
   const providers = options?.providers ?? [];
   const showForm = options !== null && options.localLogin;
@@ -538,6 +542,11 @@ function SignIn({ onSignUp, onForgot }: { onSignUp: () => void; onForgot: () => 
       {deleted && (
         <Alert severity="info" variant="outlined" sx={{ mb: 2.5 }}>
           {deleted}
+        </Alert>
+      )}
+      {offline && (
+        <Alert severity="info" variant="outlined" sx={{ mb: 2.5 }}>
+          {t('auth.offlineSignIn')}
         </Alert>
       )}
       {(providers.length > 0 || passkeys.offered) && (

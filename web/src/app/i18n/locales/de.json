@@ -1261,6 +1261,7 @@
   "auth.changeServer": "Anderen nutzen",
   "auth.oidc.link_expired": "Dieser Anmeldelink ist abgelaufen oder wurde schon benutzt. Bitte die Verwaltung um einen neuen.",
   "auth.offline": "Der Server ist nicht erreichbar. Prüf deine Verbindung und versuch es noch einmal.",
+  "auth.offlineSignIn": "Du bist offline. Melde dich an, sobald du wieder online bist. Deine Aufgaben liegen auf dem Server.",
   "auth.changeTitle": "Neues Passwort wählen",
   "join.title": "Aufgaben schon auf diesem Gerät",
   "join.text": "Auf diesem Gerät gibt es Aufgaben oder Listen, die noch zu keinem Konto gehören. Zu {name} hinzufügen? Wenn sie nicht dir gehören, lass sie weg: Dann werden sie von diesem Gerät entfernt.",

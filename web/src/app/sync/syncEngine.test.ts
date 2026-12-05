@@ -10,6 +10,7 @@ import type { SyncChange } from '../../core/sync.ts';
 import { createTask, deleteTask, restoreTask, updateTask } from '../../core/tasks.ts';
 import type { WorkspaceFile } from '../../core/types.ts';
 import { FakeBackend } from '../../test/fakeTransport.ts';
+import { SyncFailure } from '../../ports/sync.ts';
 import { createWorkspaceStore, type WorkspaceStore } from '../store/workspaceStore.ts';
 import { serializeWorkspace } from '../../core/workspace.ts';
 import {
@@ -1033,6 +1034,64 @@ describe('sync engine', () => {
     await again.getState().start();
     expect(again.getState().phase).not.toBe('ready');
     expect(titles(first.store)).toEqual([]);
+  });
+
+  it('a signed-out server reloaded offline shows the sign-in page, then asks again (QA, 2026-12-04)', async () => {
+    vi.useFakeTimers();
+    const backend = new FakeBackend();
+    backend.addAccount('ben', 'correct horse battery');
+    const first = await device(backend, 'dev1');
+    try {
+      await first.engine.getState().start();
+      await first.engine.getState().signIn('ben', 'correct horse battery');
+      expect((await first.engine.getState().signOut()).kind).toBe('signed-out');
+      first.engine.getState().stop();
+
+      // Reloaded with no connection: the sign-in page for when it's back, never an empty Today.
+      first.transport.offline = true;
+      const again = createSyncEngine({
+        transport: first.transport,
+        workspace: first.store,
+        storage: first.storage,
+        debounceMs: 60_000,
+        intervalMs: 600_000,
+      });
+      engines.push(again);
+      await again.getState().start();
+      expect(again.getState().phase).toBe('signed-out');
+      expect(again.getState().status).toBe('offline');
+      expect(titles(first.store)).toEqual([]);
+
+      // Back: the next look asks the server, which still says signed out.
+      first.transport.offline = false;
+      await vi.advanceTimersByTimeAsync(FIRST_LOAD_RETRY_MS);
+      expect(again.getState().phase).toBe('signed-out');
+      expect(again.getState().status).toBe('idle');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a copy on a static host still opens standalone with no connection', async () => {
+    const backend = new FakeBackend();
+    const first = await device(backend, 'dev1');
+    // No PeckList server at this address.
+    first.transport.info = () => Promise.resolve(null);
+    await first.engine.getState().start();
+    expect(first.engine.getState().phase).toBe('standalone');
+    first.engine.getState().stop();
+
+    const again = createSyncEngine({
+      transport: first.transport,
+      workspace: first.store,
+      storage: first.storage,
+      debounceMs: 60_000,
+      intervalMs: 600_000,
+    });
+    engines.push(again);
+    first.transport.info = () => Promise.reject(new SyncFailure('offline', 'no connection'));
+    await again.getState().start();
+    expect(again.getState().phase).toBe('standalone');
   });
 
   it('asks before signing out would lose changes the server has not taken', async () => {
