@@ -231,8 +231,10 @@ untouched, and so do events someone else organises and Google's birthdays, out o
 time, working location and events from Gmail. Before the change is saved, Settings says about how
 many events will become tasks. Tasks with the tag go to the calendar whatever their date.
 Changing the tag doesn't move events already on the calendar; tasks with the new tag are added.
-While a calendar is off, date changes made in PeckList aren't kept: when you turn it back on, the
-calendar's dates are used. Ticks and renames are kept.
+Turning a synced calendar off keeps what it knew. Syncing it again with the same tag carries over
+the changes made on either side meanwhile, deletes included: an event deleted on the calendar sends
+its task to Trash, and a task deleted in PeckList deletes its event. Syncing it with another tag, or
+showing its events, starts over.
 
 ### `CALENDAR_SYNC_MINUTES`
 

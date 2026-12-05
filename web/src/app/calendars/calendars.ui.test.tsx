@@ -225,6 +225,26 @@ describe('Settings > Calendars (PL-134)', () => {
     expect(within(dialog).queryByLabelText('Server address')).toBeNull();
   });
 
+  it('says when the delete guard paused a calendar, and how much it stopped', async () => {
+    const backend = backendWithCalendars();
+    connected(
+      backend,
+      fakeLink({
+        mode: 'sync',
+        tagId: 'tag-1',
+        pausedAt: '2026-12-04T09:00:00Z',
+        pauseReason: 'delete_guard',
+        guardEvents: 38,
+        guardTasks: 0,
+      }),
+    );
+    await signedIn(backend, '/settings/calendars');
+
+    expect(
+      await screen.findByText('Sync paused: would delete 38 events', {}, slow),
+    ).toBeInTheDocument();
+  });
+
   it('disconnects an account after asking', async () => {
     const backend = backendWithCalendars();
     connected(backend);

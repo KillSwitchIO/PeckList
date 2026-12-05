@@ -58,6 +58,14 @@ public sealed record CalendarAccount(
 /// <param name="Channel">An open push channel (Google), with the hash of its token.</param>
 /// <param name="Failures">Runs failed in a row; the next waits longer.</param>
 /// <param name="NextAttempt">No run before this after a failure.</param>
+/// <param name="PausedAt">When runs stopped, by the person or the delete guard; null while it runs.</param>
+/// <param name="PauseReason">One of <see cref="CalendarPause"/>.</param>
+/// <param name="PauseDetail">The delete guard's count (<see cref="CalendarGuard"/> as JSON).</param>
+/// <param name="AllowDeletes">Allow once: the next run deletes past the guard, and uses it up.</param>
+/// <param name="ItemsTagId">
+/// The tag the link's items were made with, kept while the link is Off: Sync again with this tag goes
+/// on from them (PL-134 F17), any other use starts over.
+/// </param>
 public sealed record CalendarLink(
     string Id,
     string CalendarAccountId,
@@ -77,7 +85,136 @@ public sealed record CalendarLink(
     DateTimeOffset? SyncedAt,
     string? Problem,
     int Failures,
-    DateTimeOffset? NextAttempt);
+    DateTimeOffset? NextAttempt,
+    DateTimeOffset? PausedAt = null,
+    string? PauseReason = null,
+    string? PauseDetail = null,
+    bool AllowDeletes = false,
+    string? ItemsTagId = null);
+
+/// <summary>Why a link is paused.</summary>
+public static class CalendarPause
+{
+    /// <summary>The person paused it.</summary>
+    public const string Person = "person";
+
+    /// <summary>A run would have deleted more than <see cref="CalendarGuard.Limit"/> on one side, and wrote nothing.</summary>
+    public const string DeleteGuard = "delete_guard";
+}
+
+/// <summary>
+/// What the delete guard stopped (spec: Safety nets): how many events and tasks the run would have
+/// deleted, and up to <see cref="MostIds"/> of each for Review.
+/// </summary>
+public sealed record CalendarGuard(int Events, int Tasks, IReadOnlyList<string> TaskIds, IReadOnlyList<string> EventIds)
+{
+    /// <summary>More than this many deletes on either side in one run pauses the link.</summary>
+    public const int Limit = 20;
+
+    /// <summary>The most ids of each side kept for Review.</summary>
+    public const int MostIds = 200;
+}
+
+/// <summary>
+/// A mark on one task or event of a link: what makes it more than plain synced (spec: Sync Manager).
+/// </summary>
+/// <param name="Kind"><see cref="CalendarMarks.Task"/> or <see cref="CalendarMarks.Event"/>.</param>
+/// <param name="SubjectId">The task id or the provider's event id.</param>
+/// <param name="Mark">One of the marks in <see cref="CalendarMarks"/>.</param>
+/// <param name="Reason">For <see cref="CalendarMarks.Attention"/>, why.</param>
+/// <param name="DataJson">What else the mark needs: the event picked or unpaired, the candidates, the refusal's code.</param>
+public sealed record CalendarMark(
+    string LinkId,
+    string Kind,
+    string SubjectId,
+    string Mark,
+    string? Reason,
+    string? DataJson,
+    DateTimeOffset UpdatedAt);
+
+/// <summary>A mark to remove: only as old as <see cref="UpdatedAt"/>, so a request made again during a run stays.</summary>
+public sealed record CalendarMarkKey(string Kind, string SubjectId, string Mark, DateTimeOffset UpdatedAt);
+
+/// <summary>The marks and their kinds.</summary>
+public static class CalendarMarks
+{
+    public const string Task = "task";
+    public const string Event = "event";
+
+    /// <summary>Standing (task): no event made, none deleted, no pairing by marker. A pair it had is remembered.</summary>
+    public const string LeftOut = "left_out";
+
+    /// <summary>Standing (event): never imported.</summary>
+    public const string Skipped = "skipped";
+
+    /// <summary>Request (event): make a task of it on the next run, skipped or not.</summary>
+    public const string Import = "import";
+
+    /// <summary>Request (task): send it again on the next run.</summary>
+    public const string Retry = "retry";
+
+    /// <summary>Request (task): pair with the event in the data (F14), if it still carries the task's marker.</summary>
+    public const string Pair = "pair";
+
+    /// <summary>Request (task): forget the pair with the event in the data, which stays the calendar's.</summary>
+    public const string Unpair = "unpair";
+
+    /// <summary>Request (task): its event's delete is the person's own, so the delete guard doesn't count it.</summary>
+    public const string AllowDelete = "allow_delete";
+
+    /// <summary>Written by runs (task): it needs the person, see the reasons.</summary>
+    public const string Attention = "attention";
+
+    /// <summary>Attention: the calendar refused the write (data: the code).</summary>
+    public const string Refused = "refused";
+
+    /// <summary>Attention: the calendar can't hold the task's repeat.</summary>
+    public const string RepeatUnsupported = "repeat_unsupported";
+
+    /// <summary>Attention: two or more events carry the task's marker and none is surely its own (data: their ids).</summary>
+    public const string AmbiguousSeries = "ambiguous_series";
+
+    /// <summary>The marks a run uses up.</summary>
+    public static bool IsRequest(string mark) => mark is Import or Retry or Pair or Unpair or AllowDelete;
+}
+
+/// <summary>The kinds and actions of history entries.</summary>
+public static class CalendarHistoryKinds
+{
+    /// <summary>Kind and action of a run's entry.</summary>
+    public const string Run = "run";
+
+    /// <summary>Action of a run the delete guard stopped.</summary>
+    public const string Guard = "guard";
+
+    /// <summary>Kind of an action's entry (its action is the action's name).</summary>
+    public const string Action = "action";
+}
+
+/// <summary>
+/// One entry of a link's sync history (spec: Safety nets), kept <see cref="KeptFor"/>. Holds task
+/// titles, so it goes with its link and its person.
+/// </summary>
+/// <param name="BatchId">Entries of one action across links share it: one line in the history, one Undo.</param>
+/// <param name="AccountId">The PeckList person.</param>
+/// <param name="Kind"><c>run</c> or <c>action</c>.</param>
+/// <param name="Action">For a run, <c>run</c> or <c>guard</c>; for an action, its name.</param>
+/// <param name="SummaryJson">The counts and up to 20 titles.</param>
+/// <param name="UndoJson">What Undo needs, for an action that can be undone.</param>
+public sealed record CalendarHistoryEntry(
+    string Id,
+    string BatchId,
+    string AccountId,
+    string LinkId,
+    string Kind,
+    string Action,
+    string SummaryJson,
+    string? UndoJson,
+    DateTimeOffset CreatedAt)
+{
+    /// <summary>How long entries are kept.</summary>
+    public static readonly TimeSpan KeptFor = TimeSpan.FromDays(30);
+}
 
 /// <summary>
 /// One event of a linked calendar as the last run left it: the event read (or written), what both
@@ -144,6 +281,14 @@ public interface ICalendarStore
     Task SaveLinkAsync(CalendarLink link, CancellationToken cancellation = default);
 
     /// <summary>
+    /// A new use chosen in Settings: mode, tag, list and the kept tag. With <paramref name="restart"/>,
+    /// also the token, cursor and last sync cleared, the pause and Allow once cleared, and the problem,
+    /// failures and next attempt as given. Without, the pause, Allow once and run state are left as
+    /// they are: a change made while a run goes never writes back what it read (Dev 1 D2).
+    /// </summary>
+    Task SetUseAsync(CalendarLink link, bool restart, CancellationToken cancellation = default);
+
+    /// <summary>
     /// A run's record on its link: the sync token, task cursor, sync time, problem, failures and next
     /// try of <paramref name="link"/>, written only while the stored link is still there with the mode
     /// and tag the run went by (<paramref name="link"/>'s). A run that outlives a disconnect, a deletion
@@ -173,11 +318,59 @@ public interface ICalendarStore
     /// </summary>
     Task<bool> SaveRunItemsAsync(CalendarLink link, IReadOnlyList<CalendarItem> put, IReadOnlyList<string> removed, CancellationToken cancellation = default);
 
-    /// <summary>Remove all of a link's items (its tag or mode changed).</summary>
+    /// <summary>Remove all of a link's items and marks (its tag or mode changed: it starts over).</summary>
     Task ClearItemsAsync(string linkId, CancellationToken cancellation = default);
 
     /// <summary>Remove everything of a person's (their account is being deleted).</summary>
     Task RemoveUserAsync(string accountId, CancellationToken cancellation = default);
+
+    /// <summary>
+    /// Pause a link, only while it is there in the use <paramref name="link"/> has (a run's guard) or
+    /// in any use (<paramref name="anyUse"/>, the person's Pause). False when it is gone or was changed.
+    /// </summary>
+    Task<bool> PauseLinkAsync(CalendarLink link, string reason, string? detail, DateTimeOffset at, bool anyUse = false, CancellationToken cancellation = default);
+
+    /// <summary>Resume a paused link; <paramref name="allowDeletes"/> is Allow once. False when the link is gone.</summary>
+    Task<bool> ResumeLinkAsync(string id, bool allowDeletes, CancellationToken cancellation = default);
+
+    /// <summary>A run used Allow once up.</summary>
+    Task ClearAllowDeletesAsync(string id, CancellationToken cancellation = default);
+
+    /// <summary>A link's marks.</summary>
+    Task<IReadOnlyList<CalendarMark>> MarksAsync(string linkId, CancellationToken cancellation = default);
+
+    /// <summary>
+    /// Add or replace <paramref name="put"/> and remove <paramref name="removed"/> (each only as old as
+    /// its key says), in one transaction, only while the link is there: marks never outlive their link.
+    /// False, and nothing written, when it is gone.
+    /// </summary>
+    Task<bool> SaveMarksAsync(string linkId, IReadOnlyList<CalendarMark> put, IReadOnlyList<CalendarMarkKey> removed, CancellationToken cancellation = default);
+
+    /// <summary>
+    /// A run's items and marks in one transaction, as <see cref="SaveRunItemsAsync"/>: only while the
+    /// stored link is there with the mode and tag the run went by.
+    /// </summary>
+    Task<bool> SaveRunAsync(CalendarLink link, IReadOnlyList<CalendarItem> put, IReadOnlyList<string> removed,
+        IReadOnlyList<CalendarMark> marks, IReadOnlyList<CalendarMarkKey> unmarked, CancellationToken cancellation = default);
+
+    /// <summary>Add history entries, only for links that are there.</summary>
+    Task AddHistoryAsync(IReadOnlyList<CalendarHistoryEntry> entries, CancellationToken cancellation = default);
+
+    /// <summary>
+    /// A person's history, newest first: all their links, or one. <paramref name="before"/> is the
+    /// last entry of the page before (its time and id), for the next page.
+    /// </summary>
+    Task<IReadOnlyList<CalendarHistoryEntry>> HistoryAsync(string accountId, string? linkId, (DateTimeOffset At, string Id)? before, int most,
+        CancellationToken cancellation = default);
+
+    /// <summary>Remove history entries older than <paramref name="before"/>; how many went.</summary>
+    Task<int> PurgeHistoryAsync(DateTimeOffset before, CancellationToken cancellation = default);
+
+    /// <summary>
+    /// Remove a person's marks and history and keep their accounts and links (they started over: the
+    /// history names tasks that are gone, and the marks name them too).
+    /// </summary>
+    Task ForgetMarksAndHistoryAsync(string accountId, CancellationToken cancellation = default);
 }
 
 /// <summary>

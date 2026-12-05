@@ -12,6 +12,8 @@ namespace PeckList.Core.Calendars;
 /// <param name="Refused">Task changes the server's sharing rules refused.</param>
 /// <param name="EventsRefused">Event writes the calendar service refused (a birthday, someone else's invite); the run went on.</param>
 /// <param name="FirstRefusal">The first of those, as <see cref="CalendarProblem.Describe"/> gives it, for the log.</param>
+/// <param name="Guard">Set when the delete guard stopped the run before it wrote anything: what it would have deleted.</param>
+/// <param name="Titles">Up to 20 titles of what the run changed, for the sync history.</param>
 public sealed record CalendarRun(
     int EventsCreated = 0,
     int EventsUpdated = 0,
@@ -25,7 +27,24 @@ public sealed record CalendarRun(
     string? Problem = null,
     string? Detail = null,
     int EventsRefused = 0,
-    string? FirstRefusal = null);
+    string? FirstRefusal = null,
+    CalendarGuard? Guard = null,
+    IReadOnlyList<string>? Titles = null)
+{
+    /// <summary>The most titles a run keeps for the history.</summary>
+    public const int MostTitles = 20;
+
+    /// <summary>Whether the run changed anything on either side.</summary>
+    public bool Changed => EventsCreated + EventsUpdated + EventsDeleted + TasksCreated + TasksChanged + TasksTrashed > 0;
+
+    /// <summary>Runs compare by what they did; the titles are for the history only, and the guard by its counts.</summary>
+    public bool Equals(CalendarRun? other) => other is not null && Key.Equals(other.Key);
+
+    public override int GetHashCode() => Key.GetHashCode();
+
+    private object Key => (EventsCreated, EventsUpdated, EventsDeleted, TasksCreated, TasksChanged, TasksTrashed, Conflicts, Refused, Skipped, Problem, Detail,
+        EventsRefused, FirstRefusal, Guard?.Events, Guard?.Tasks);
+}
 
 /// <summary>
 /// The two-way calendar sync (spec: PL-134). One run of a link reads the calendar's changes by sync
@@ -90,6 +109,20 @@ public sealed class CalendarSync(
     private readonly TimeProvider time = time;
     private readonly Func<string, CancellationToken, Task<string>> zoneOf = zoneOf;
 
+    /// <summary>The person's time zone, as runs read it.</summary>
+    public Task<string> ZoneAsync(string owner, CancellationToken cancellation = default) => zoneOf(owner, cancellation);
+
+    /// <summary>
+    /// Whether a task carries <paramref name="tag"/>. Read with a kind check: any writer of a shared
+    /// task can store any JSON here, and a cast that throws would fail this person's every run (Security N6).
+    /// </summary>
+    public static bool IsTagged(JsonObject doc, string tag) =>
+        doc["tags"] is JsonObject set && set[tag] is JsonObject element && element["in"] is JsonValue on && on.TryGetValue<bool>(out var isIn) && isIn;
+
+    /// <summary>Whether a task is closed (done or won't do); a status that isn't text counts as open.</summary>
+    public static bool IsClosed(JsonObject doc) =>
+        doc["status"] is JsonValue value && value.TryGetValue<string>(out var status) && status != "open";
+
     /// <summary>The provider for an account's kind, or null when this server has none.</summary>
     public ICalendarProvider? Provider(string kind) => byKind.GetValueOrDefault(kind);
 
@@ -116,7 +149,8 @@ public sealed class CalendarSync(
     public async Task<CalendarRun> SyncLinkAsync(string linkId, CancellationToken cancellation = default)
     {
         var link = await calendars.LinkAsync(linkId, cancellation);
-        if (link is null || link.Mode == CalendarModes.Off) return new CalendarRun(Skipped: true);
+        // Paused (by the person or the delete guard): nothing runs until it is resumed.
+        if (link is null || link.Mode == CalendarModes.Off || link.PausedAt is not null) return new CalendarRun(Skipped: true);
         var account = await calendars.AccountAsync(link.CalendarAccountId, cancellation);
         if (account is null || account.Status == CalendarAccount.AuthFailed || Provider(account.Provider) is not { } provider)
         {
@@ -128,21 +162,32 @@ public sealed class CalendarSync(
         // still there in this use, so a run that outlives a disconnect, or a change of use, writes nothing
         // back (Security, PL-134 live-sync M2).
         var ran = link;
+        // Allow once is used up as the run starts, whatever comes of it: a run that fails part-way is
+        // guarded again on its retry, and the person allows it again (Security M2). This run goes by
+        // the copy read above; its conflict re-run reads the link again after the clear, so it is guarded.
+        if (link.AllowDeletes) await calendars.ClearAllowDeletesAsync(linkId, cancellation);
         try
         {
             var connection = await ConnectionAsync(account, deadline.Token);
             var run = await RunAsync(link, provider, connection, deadline.Token);
-            if (run.Conflicts > 0 && await calendars.LinkAsync(linkId, deadline.Token) is { Mode: not CalendarModes.Off } again)
+            if (run.Guard is null && run.Conflicts > 0 && await calendars.LinkAsync(linkId, deadline.Token) is { Mode: not CalendarModes.Off, PausedAt: null } again)
             {
-                ran = again;
+                ran = again with { AllowDeletes = link.AllowDeletes };
                 var second = await RunAsync(again, provider, connection, deadline.Token);
                 run = Add(run, second) with { Conflicts = second.Conflicts };
+            }
+            if (run.Guard is { } guard)
+            {
+                // Nothing was written, and the token and cursor stay: the same changes come back once
+                // the person allows them (Allow once) or resumes after a look (spec: Safety nets).
+                await calendars.PauseLinkAsync(ran, CalendarPause.DeleteGuard, CalendarJson.ToJson(guard), time.GetUtcNow(), cancellation: cancellation);
             }
             if (await calendars.LinkAsync(linkId, cancellation) is { } done)
             {
                 await calendars.UpdateLinkRunAsync(InUse(ran, done) with { SyncedAt = time.GetUtcNow(), Problem = run.Problem, Failures = 0, NextAttempt = null }, cancellation);
             }
             if (account.Problem is not null) await calendars.UpdateAccountStatusAsync(account.Id, CalendarAccount.Ok, null, cancellation);
+            await RecordAsync(ran, run, cancellation);
             return run;
         }
         catch (CalendarProblem problem)
@@ -240,7 +285,39 @@ public sealed class CalendarSync(
         a.EventsCreated + b.EventsCreated, a.EventsUpdated + b.EventsUpdated, a.EventsDeleted + b.EventsDeleted,
         a.TasksCreated + b.TasksCreated, a.TasksChanged + b.TasksChanged, a.TasksTrashed + b.TasksTrashed,
         a.Conflicts + b.Conflicts, a.Refused + b.Refused, false, b.Problem ?? a.Problem, b.Detail ?? a.Detail,
-        a.EventsRefused + b.EventsRefused, a.FirstRefusal ?? b.FirstRefusal);
+        a.EventsRefused + b.EventsRefused, a.FirstRefusal ?? b.FirstRefusal, b.Guard,
+        [.. (a.Titles ?? []).Concat(b.Titles ?? []).Take(CalendarRun.MostTitles)]);
+
+    /// <summary>
+    /// A sync-mode run that changed something, was refused something, or was stopped by the delete
+    /// guard goes in the link's history (spec: Safety nets): its counts and up to 20 titles.
+    /// </summary>
+    private async Task RecordAsync(CalendarLink link, CalendarRun run, CancellationToken cancellation)
+    {
+        if (link.Mode != CalendarModes.Sync || (!run.Changed && run.Guard is null && run.EventsRefused == 0 && run.Refused == 0)) return;
+        var summary = new JsonObject
+        {
+            ["eventsCreated"] = run.EventsCreated,
+            ["eventsUpdated"] = run.EventsUpdated,
+            ["eventsDeleted"] = run.EventsDeleted,
+            ["tasksCreated"] = run.TasksCreated,
+            ["tasksChanged"] = run.TasksChanged,
+            ["tasksTrashed"] = run.TasksTrashed,
+            ["eventsRefused"] = run.EventsRefused,
+            ["tasksRefused"] = run.Refused,
+            ["titles"] = new JsonArray([.. (run.Titles ?? []).Select(title => (JsonNode?)JsonValue.Create(title))]),
+        };
+        if (run.Guard is { } guard)
+        {
+            summary["guardEvents"] = guard.Events;
+            summary["guardTasks"] = guard.Tasks;
+        }
+        var id = Ids.NewUlid(time);
+        await calendars.AddHistoryAsync(
+            [new CalendarHistoryEntry(id, id, link.AccountId, link.Id, CalendarHistoryKinds.Run, run.Guard is null ? CalendarHistoryKinds.Run : CalendarHistoryKinds.Guard,
+                summary.ToJsonString(), null, time.GetUtcNow())],
+            cancellation);
+    }
 
     private async Task<CalendarRun> RunAsync(CalendarLink link, ICalendarProvider provider, CalendarConnection connection, CancellationToken cancellation)
     {
@@ -309,8 +386,19 @@ public sealed class CalendarSync(
         private readonly Dictionary<string, JsonObject?> docs = new(StringComparer.Ordinal);
         private readonly HashSet<string> revoked = new(StringComparer.Ordinal);
         private readonly HashSet<string> missing = new(StringComparer.Ordinal);
-        private readonly Dictionary<string, string?> claimed = new(StringComparer.Ordinal);
+        private readonly HashSet<string> ambiguous = new(StringComparer.Ordinal);
         private readonly List<JsonObject> taskWrites = [];
+        // The link's marks as the run found them, what it writes, and what it removes (spec: Sync Manager).
+        private readonly Dictionary<(string Kind, string Subject, string Mark), CalendarMark> marks = [];
+        private readonly Dictionary<(string Kind, string Subject, string Mark), CalendarMark> markPut = [];
+        private readonly Dictionary<(string Kind, string Subject, string Mark), CalendarMarkKey> markRemoved = [];
+        private readonly List<CalendarMark> requests = [];
+        private readonly HashSet<string> importing = new(StringComparer.Ordinal);
+        // Events a request already decided this run (unpaired, paired again): the calendar's pass leaves them.
+        private readonly HashSet<string> settled = new(StringComparer.Ordinal);
+        private readonly List<string> titles = [];
+        private Dictionary<string, HashSet<string>>? candidates;
+        private string? lastRefusal;
         private string tag = "";
         private string owner = "";
         private string zone = "UTC";
@@ -339,6 +427,7 @@ public sealed class CalendarSync(
             {
                 eventsRefused++;
                 firstRefusal ??= problem.Describe();
+                lastRefusal = problem.Code;
                 return (null, Written.Refused);
             }
         }
@@ -362,33 +451,40 @@ public sealed class CalendarSync(
                 if (item.TaskId is not null) byTask[item.TaskId] = item;
             }
             var cursor = await ReadTaskChangesAsync(cancellation);
+            await LoadMarksAsync(cancellation);
             await LoadDocsAsync(cancellation);
+
+            var remoteDeleted = new HashSet<string>(changes.Deleted, StringComparer.Ordinal);
+            foreach (var remote in changes.Changed.Where(each => each.Cancelled && each.SeriesId is null)) remoteDeleted.Add(remote.Id);
+            if (changes.Reset)
+            {
+                var listed = changes.Changed.Select(each => each.Id).ToHashSet(StringComparer.Ordinal);
+                foreach (var id in items.Keys.Where(id => !listed.Contains(id))) remoteDeleted.Add(id);
+            }
+            // Counted before the first write: past the limit, nothing is written at all.
+            if (Guard(remoteDeleted) is { } guard) return new CalendarRun(Guard: guard);
 
             try
             {
-                // The calendar's side first, so a task re-paired by its marker is not sent again as new.
-                var remoteDeleted = new HashSet<string>(changes.Deleted, StringComparer.Ordinal);
-                foreach (var remote in changes.Changed.Where(each => each.Cancelled && each.SeriesId is null)) remoteDeleted.Add(remote.Id);
-                if (changes.Reset)
-                {
-                    var listed = changes.Changed.Select(each => each.Id).ToHashSet(StringComparer.Ordinal);
-                    foreach (var id in items.Keys.Where(id => !listed.Contains(id))) remoteDeleted.Add(id);
-                }
+                // The person's requests first: an unpaired event must not pair again below, nor a picked one be passed by.
+                await RequestsAsync(remoteDeleted, cancellation);
+                // The calendar's side next, so a task re-paired by its marker is not sent again as new.
                 foreach (var id in remoteDeleted) RemoteDeleted(id);
-                ClaimSharedMarkers(changes.Changed.Where(each => !remoteDeleted.Contains(each.Id)));
-                foreach (var remote in changes.Changed.Where(each => !remoteDeleted.Contains(each.Id)))
+                ClaimSharedMarkers(remoteDeleted);
+                foreach (var remote in changes.Changed.Where(each => !remoteDeleted.Contains(each.Id) && !settled.Contains(each.Id)))
                 {
                     // Skipped events are decided without a wait, so the run's deadline is checked here too.
                     cancellation.ThrowIfCancellationRequested();
                     await RemoteChangedAsync(remote, cancellation);
                 }
+                await ImportRequestedAsync(remoteDeleted, cancellation);
                 foreach (var id in StaleOverrides(items.Values, changes, remoteDeleted, provider.Capabilities.SeriesListsOverrides).ToList())
                 {
                     removed.Add(id);
                     put.Remove(id);
                 }
 
-                // Then the tasks that changed.
+                // Then the tasks that changed, and those asked for.
                 foreach (var (id, _) in docs.Where(each => !handled.Contains(each.Key)).ToList()) await TaskChangedAsync(id, cancellation);
 
                 await WriteTasksAsync(cancellation);
@@ -401,14 +497,222 @@ public sealed class CalendarSync(
                 await SalvageAsync();
                 throw;
             }
+            ForgetUnusedAllowDeletes();
             // The token and cursor only with the items they go with: a link gone or started over keeps neither.
-            if (await engine.calendars.SaveRunItemsAsync(link, [.. put.Values], [.. removed.Where(id => !put.ContainsKey(id))], cancellation))
+            if (await engine.calendars.SaveRunAsync(link, [.. put.Values], [.. removed.Where(id => !put.ContainsKey(id))], [.. markPut.Values],
+                [.. markRemoved.Values], cancellation))
             {
                 await engine.calendars.UpdateLinkRunAsync(link with { SyncToken = changes.SyncToken, TaskCursor = cursor }, cancellation);
             }
             return new CalendarRun(created, updated, deleted, tasksCreated, tasksChanged, tasksTrashed, conflicts, refused,
-                EventsRefused: eventsRefused, FirstRefusal: firstRefusal);
+                EventsRefused: eventsRefused, FirstRefusal: firstRefusal, Titles: titles);
         }
+
+        /// <summary>
+        /// The link's marks. Requests are used up by this run whatever comes of them (one made again
+        /// meanwhile is newer and stays), and the tasks they name are visited though nothing changed them.
+        /// </summary>
+        private async Task LoadMarksAsync(CancellationToken cancellation)
+        {
+            foreach (var mark in await engine.calendars.MarksAsync(link.Id, cancellation))
+            {
+                marks[(mark.Kind, mark.SubjectId, mark.Mark)] = mark;
+                // Allow delete is used up only by the delete it allows (ForgetUnusedAllowDeletes).
+                if (!CalendarMarks.IsRequest(mark.Mark) || mark.Mark == CalendarMarks.AllowDelete) continue;
+                markRemoved[(mark.Kind, mark.SubjectId, mark.Mark)] = new CalendarMarkKey(mark.Kind, mark.SubjectId, mark.Mark, mark.UpdatedAt);
+                requests.Add(mark);
+                if (mark.Kind == CalendarMarks.Event && mark.Mark == CalendarMarks.Import) importing.Add(mark.SubjectId);
+            }
+            var wanted = requests.Where(each => each.Kind == CalendarMarks.Task).Select(each => each.SubjectId)
+                .Where(id => !docs.ContainsKey(id)).ToHashSet(StringComparer.Ordinal);
+            if (wanted.Count == 0) return;
+            var found = (await engine.entities.GetManyAsync(wanted, cancellation)).ToDictionary(each => each.Id, StringComparer.Ordinal);
+            foreach (var id in wanted)
+            {
+                docs[id] = Seen(id, found.GetValueOrDefault(id));
+                // Asked for but not there at all: no proof it was deleted, so its event stays and isn't
+                // deleted past the guard's count (Dev 1 D4), as the calendar's pass keeps it.
+                if (missing.Contains(id)) handled.Add(id);
+            }
+        }
+
+        private bool Has(string kind, string subject, string mark) => marks.ContainsKey((kind, subject, mark));
+
+        /// <summary>A task the person left out of this calendar: no event made, merged or deleted, no pairing by marker.</summary>
+        private bool LeftOut(string taskId) => Has(CalendarMarks.Task, taskId, CalendarMarks.LeftOut);
+
+        private bool Requested(string taskId, string mark) => requests.Any(each => each.Kind == CalendarMarks.Task && each.SubjectId == taskId && each.Mark == mark);
+
+        /// <summary>A task needs the person, for <paramref name="reason"/>.</summary>
+        private void Attention(string taskId, string reason, JsonNode? data = null)
+        {
+            var key = (CalendarMarks.Task, taskId, CalendarMarks.Attention);
+            markPut[key] = new CalendarMark(link.Id, CalendarMarks.Task, taskId, CalendarMarks.Attention, reason, data?.ToJsonString(), engine.time.GetUtcNow());
+            markRemoved.Remove(key);
+        }
+
+        /// <summary>A task no longer needs the person for any of <paramref name="reasons"/> (none: for any reason).</summary>
+        private void Resolved(string taskId, params string[] reasons)
+        {
+            var key = (CalendarMarks.Task, taskId, CalendarMarks.Attention);
+            bool Matches(CalendarMark mark) => reasons.Length == 0 || reasons.Contains(mark.Reason);
+            if (markPut.TryGetValue(key, out var written))
+            {
+                if (!Matches(written)) return;
+                markPut.Remove(key);
+            }
+            if (marks.TryGetValue(key, out var had) && Matches(had)) markRemoved[key] = new CalendarMarkKey(had.Kind, had.SubjectId, had.Mark, had.UpdatedAt);
+        }
+
+        /// <summary>An event the run leaves to the calendar for good: never imported unless the person asks.</summary>
+        private void Skip(string eventId)
+        {
+            var key = (CalendarMarks.Event, eventId, CalendarMarks.Skipped);
+            markPut[key] = new CalendarMark(link.Id, CalendarMarks.Event, eventId, CalendarMarks.Skipped, null, null, engine.time.GetUtcNow());
+            markRemoved.Remove(key);
+        }
+
+        /// <summary>Drops a mark the run found, as old as it was.</summary>
+        private void Unmark(string kind, string subject, string mark)
+        {
+            if (marks.TryGetValue((kind, subject, mark), out var had)) markRemoved[(kind, subject, mark)] = new CalendarMarkKey(kind, subject, mark, had.UpdatedAt);
+        }
+
+        /// <summary>Allow-delete marks of tasks with no event left: nothing for them to allow.</summary>
+        private void ForgetUnusedAllowDeletes()
+        {
+            foreach (var mark in marks.Values.Where(each => each.Mark == CalendarMarks.AllowDelete && !byTask.ContainsKey(each.SubjectId)))
+            {
+                Unmark(mark.Kind, mark.SubjectId, mark.Mark);
+            }
+        }
+
+        private void Note(string? title)
+        {
+            if (titles.Count < CalendarRun.MostTitles && !string.IsNullOrEmpty(title)) titles.Add(title);
+        }
+
+        /// <summary>
+        /// The delete guard (spec: Safety nets): the events this run would delete (paired tasks it now
+        /// finds off the calendar, less those the person removed themselves) and the tasks it would
+        /// send to Trash (paired events gone from the calendar), counted before any write. More than
+        /// <see cref="CalendarGuard.Limit"/> on either side stops the run, unless the person allowed it once.
+        /// </summary>
+        private CalendarGuard? Guard(IReadOnlySet<string> remoteDeleted)
+        {
+            if (link.AllowDeletes) return null;
+            var tasks = new List<string>();
+            var events = new List<string>();
+            foreach (var id in remoteDeleted)
+            {
+                if (items.GetValueOrDefault(id)?.TaskId is { } taskId && !LeftOut(taskId) && !Requested(taskId, CalendarMarks.Unpair)
+                    && docs.GetValueOrDefault(taskId) is { } doc && Live(doc) && !revoked.Contains(taskId))
+                {
+                    tasks.Add(taskId);
+                }
+            }
+            foreach (var (taskId, item) in byTask)
+            {
+                if (remoteDeleted.Contains(item.EventId) || LeftOut(taskId) || Requested(taskId, CalendarMarks.Unpair)
+                    || Has(CalendarMarks.Task, taskId, CalendarMarks.AllowDelete))
+                {
+                    continue;
+                }
+                // Not looked at this run, or not here at all: its event stays.
+                if (!docs.TryGetValue(taskId, out var doc) || missing.Contains(taskId)) continue;
+                if (!InScope(taskId, doc)) events.Add(item.EventId);
+            }
+            if (tasks.Count <= CalendarGuard.Limit && events.Count <= CalendarGuard.Limit) return null;
+            return new CalendarGuard(events.Count, tasks.Count, [.. tasks.Take(CalendarGuard.MostIds)], [.. events.Take(CalendarGuard.MostIds)]);
+        }
+
+        /// <summary>
+        /// Unpair (the event stays the calendar's, its marker stripped where the calendar lets it) and
+        /// Pair again (F14: the event the person picked, while it still carries the task's marker).
+        /// </summary>
+        private async Task RequestsAsync(IReadOnlySet<string> remoteDeleted, CancellationToken cancellation)
+        {
+            foreach (var request in requests.Where(each => each.Kind == CalendarMarks.Task && each.Mark == CalendarMarks.Unpair))
+            {
+                var taskId = request.SubjectId;
+                if (!byTask.Remove(taskId, out var item)) continue;
+                handled.Add(taskId);
+                items[item.EventId] = item with { TaskId = null };
+                // Deleted on the calendar meanwhile: it just goes, and the task stays.
+                if (remoteDeleted.Contains(item.EventId)) continue;
+                settled.Add(item.EventId);
+                var remote = changes.Changed.FirstOrDefault(each => each.Id == item.EventId) ?? CalendarJson.ReadEvent(item.EventJson) with { Etag = item.Etag };
+                if (Ours(remote.Data.Marker) != taskId)
+                {
+                    Keep(remote, null, remote.Data);
+                    if (remote.Data.Marker is null) Skip(remote.Id);
+                    continue;
+                }
+                var (written, _) = await WriteAsync(CalendarCalls.Update, remote.Id, () => provider.UpdateEventAsync(connection, link.RemoteId, remote, remote.Data with { Marker = null }, cancellation));
+                // Refused, or changed meanwhile: the task's left-out mark keeps it from pairing by marker all the same.
+                var kept = written ?? remote;
+                Keep(kept, null, kept.Data);
+                // With no marker it reads as any event of the person's: skipped, so its next edit doesn't
+                // make a second task beside the left-out one (Dev 1 D1). Import anyway still can.
+                Skip(kept.Id);
+            }
+            foreach (var request in requests.Where(each => each.Kind == CalendarMarks.Task && each.Mark == CalendarMarks.Pair))
+            {
+                var taskId = request.SubjectId;
+                if (byTask.ContainsKey(taskId) || LeftOut(taskId) || CalendarJson.FromJson<JsonObject>(request.DataJson)?["eventId"] is not JsonValue chosen
+                    || !chosen.TryGetValue<string>(out var eventId) || remoteDeleted.Contains(eventId) || settled.Contains(eventId))
+                {
+                    continue;
+                }
+                RemoteEvent? remote = changes.Changed.FirstOrDefault(each => each.Id == eventId);
+                if (items.TryGetValue(eventId, out var stored))
+                {
+                    if (stored.TaskId is not null) continue;
+                    remote ??= CalendarJson.ReadEvent(stored.EventJson) with { Etag = stored.Etag };
+                }
+                if (remote is null || remote.SeriesId is not null || remote.Cancelled || Ours(remote.Data.Marker) != taskId) continue;
+                var doc = docs.GetValueOrDefault(taskId);
+                if (!InScope(taskId, doc)) continue;
+                handled.Add(taskId);
+                settled.Add(eventId);
+                var conflicted = conflicts;
+                // As a pair found by its marker: the calendar's dates stand (QA F9).
+                await MergeAsync(taskId, doc!, remote, null, cancellation);
+                // Changed on the calendar while it was written: the pick stands for the next run (Dev 1 D5).
+                if (conflicts > conflicted) markRemoved.Remove((CalendarMarks.Task, taskId, CalendarMarks.Pair));
+                else if ((!byTask.TryGetValue(taskId, out var paired) || paired.EventId != eventId)
+                    && !markPut.ContainsKey((CalendarMarks.Task, taskId, CalendarMarks.Attention)))
+                {
+                    // Its series ended before the task's day: the event can't be the task's, and the person is told so.
+                    Attention(taskId, CalendarMarks.Refused, new JsonObject { ["code"] = "series_ended" });
+                }
+            }
+        }
+
+        /// <summary>Import anyway: a stored event the person asked to make a task of, that the calendar's pass didn't bring.</summary>
+        private async Task ImportRequestedAsync(IReadOnlySet<string> remoteDeleted, CancellationToken cancellation)
+        {
+            var listed = changes.Changed.Select(each => each.Id).ToHashSet(StringComparer.Ordinal);
+            foreach (var eventId in importing)
+            {
+                if (listed.Contains(eventId) || remoteDeleted.Contains(eventId) || settled.Contains(eventId)) continue;
+                if (!items.TryGetValue(eventId, out var item) || item.TaskId is not null || put.ContainsKey(eventId)) continue;
+                await RemoteChangedAsync(CalendarJson.ReadEvent(item.EventJson) with { Etag = item.Etag }, cancellation);
+            }
+        }
+
+        /// <summary>
+        /// Whether the person asked to make a task of this event, and it can be one: theirs to own (never
+        /// someone else's invitation or a kind the service keeps to itself, decision 8: making the task
+        /// writes our marker onto the event, Security M1), no PeckList marker, not one occurrence. An
+        /// event listed as foreign after the request was made is checked here too.
+        /// </summary>
+        private bool Importing(RemoteEvent remote) =>
+            importing.Contains(remote.Id) && !remote.Foreign && remote.SeriesId is null && !remote.Cancelled && remote.Data.Marker is null;
+
+        /// <summary>Whether an unpaired event becomes a task now: asked for, or new, in the window and not skipped by the person.</summary>
+        private bool Imports(RemoteEvent remote) =>
+            Importing(remote) || (!Has(CalendarMarks.Event, remote.Id, CalendarMarks.Skipped) && ImportWindow.Importable(remote, today, zone));
 
         /// <summary>
         /// A run that ends early saves the tasks it made and the pairs it wrote, on no cancellation of its
@@ -474,78 +778,47 @@ public sealed class CalendarSync(
         }
 
         /// <summary>
-        /// Unpaired events that share one task's marker (found again after a restart: a series cut short
-        /// with its task restored, beside the task's own event). One pairs, whatever the listing order;
-        /// the rest stay the calendar's. Paired in read order, the task could take the old series, and
-        /// its rename or delete would then reach that series (QA F12); left unpaired, the task would get
-        /// another event (QA F13). A task that is missing or not on this calendar is left to the marker path.
+        /// Unpaired events that carry one task's marker: those stored as the calendar's and those newly
+        /// listed. Two or more pair none and make no new event (QA F17's rule: no guessing which is the
+        /// task's own, as pairing the wrong one would let the task's rename or delete reach an old series,
+        /// QA F12-F17). The task needs attention, and the person picks its event (Pair again). One is the
+        /// usual series cut short before its task, and a restored task still gets its own event beside it.
+        /// A task that is missing or not on this calendar is left to the marker path.
         /// </summary>
-        private void ClaimSharedMarkers(IEnumerable<RemoteEvent> listed)
+        private void ClaimSharedMarkers(IReadOnlySet<string> remoteDeleted)
         {
-            var shared = listed
-                .Where(each => each.SeriesId is null && !items.ContainsKey(each.Id))
-                .Select(each => (Event: each, TaskId: Ours(each.Data.Marker)))
-                .Where(each => each.TaskId is not null && !byTask.ContainsKey(each.TaskId))
-                .GroupBy(each => each.TaskId!, StringComparer.Ordinal)
-                .Where(group => group.Skip(1).Any());
-            foreach (var group in shared)
+            candidates = new(StringComparer.Ordinal);
+            void Add(string? taskId, string eventId)
             {
-                var doc = docs.GetValueOrDefault(group.Key);
-                if (!InScope(group.Key, doc)) continue;
-                var mine = CalendarMapping.EventOf(doc!, MarkerFor(group.Key), zone)!;
-                var day = DateOnly.ParseExact(CalendarMapping.Day(mine.Start), "yyyy-MM-dd", CultureInfo.InvariantCulture);
-                var live = group.Select(each => each.Event).Where(each => !ImportWindow.EndsBefore(each.Data, day)).ToList();
-                bool Same(EventData data) => CalendarJson.SameWhen(mine, data) || CalendarJson.SameWhen(mine, CalendarMapping.AsTaskHolds(data, zone));
-                // Its own event is the one written from the task, so it is the task's dates (1), or the
-                // task ticked on along it, COUNT included (2), or, moved while the calendar was off,
-                // the one event that repeats as the task does (3). A series cut on the calendar has
-                // an end the task doesn't, and one ended before the task's day never pairs (QA F12-F14).
-                var sameRule = live.Where(each => CalendarMapping.SameSeries(mine.RRule, each.Data.RRule)).ToList();
-                // A series cut by COUNT keeps the task's rule but for its count, and a ticked task's count
-                // falls: the task can then be the old series exactly (QA F15). Two such events of one
-                // rule, either counted, can't be told apart, so neither pairs. Counted over all of them,
-                // ended too: the task's own counted event can end before the task's day, moved on
-                // while the calendar was off, leaving only the old series in play (QA F16).
-                var counted = group
-                    .Select(each => Recurrence.Parse(each.Event.Data.RRule))
-                    .OfType<Recurrence>()
-                    .GroupBy(rule => (rule with { Count = null, Skip = null }).Format(), StringComparer.Ordinal)
-                    .Any(sameBase => sameBase.Skip(1).Any() && sameBase.Any(rule => rule.Count is not null));
-                var pick = counted ? null
-                    : live.FirstOrDefault(each => Same(each.Data))
-                    ?? live.FirstOrDefault(each => each.Data.RRule is not null && Same(ImportWindow.Onward(each.Data, day)))
-                    ?? (sameRule.Count == 1 ? sameRule[0] : null);
-                claimed[group.Key] = pick?.Id;
-                // None to pair: no event is surely its own, and pairing the wrong one would let the
-                // task's delete take a series. Left unpaired, and given no new event (see Shadowed).
-                if (pick is null) handled.Add(group.Key);
+                if (taskId is null) return;
+                if (!candidates.TryGetValue(taskId, out var events)) candidates[taskId] = events = new(StringComparer.Ordinal);
+                events.Add(eventId);
+            }
+            var instance = markerBase!.Instance;
+            foreach (var item in items.Values)
+            {
+                if (item.TaskId is not null || remoteDeleted.Contains(item.EventId) || !item.SnapshotJson.Contains(instance, StringComparison.Ordinal)) continue;
+                if (CalendarJson.ReadEvent(item.EventJson).SeriesId is not null) continue;
+                Add(Ours(CalendarJson.ReadData(item.SnapshotJson).Marker), item.EventId);
+            }
+            foreach (var remote in changes.Changed.Where(each => each.SeriesId is null && !remoteDeleted.Contains(each.Id) && !items.ContainsKey(each.Id)))
+            {
+                Add(Ours(remote.Data.Marker), remote.Id);
+            }
+            foreach (var (taskId, events) in candidates)
+            {
+                if (events.Count < 2 || byTask.ContainsKey(taskId) || LeftOut(taskId) || !InScope(taskId, docs.GetValueOrDefault(taskId))) continue;
+                ambiguous.Add(taskId);
+                handled.Add(taskId);
+                Attention(taskId, CalendarMarks.AmbiguousSeries, Candidates(events));
             }
         }
 
-        private HashSet<string>? shadowed;
+        private static JsonObject Candidates(IEnumerable<string> events) =>
+            new() { ["events"] = new JsonArray([.. events.Order(StringComparer.Ordinal).Select(id => (JsonNode?)JsonValue.Create(id))]) };
 
-        /// <summary>
-        /// Whether two or more events kept unpaired carry this task's marker: left so when none could be
-        /// told to be its own (above). The task then gets no new event, on this run or a later edit, as
-        /// one of them is its own already (QA F13, F14). One such event is the usual series cut short
-        /// before its task, and a restored task still gets its own event beside it.
-        /// </summary>
-        private bool Shadowed(string taskId)
-        {
-            if (shadowed is null)
-            {
-                var instance = markerBase!.Instance;
-                shadowed = items.Values
-                    .Where(each => each.TaskId is null && each.SnapshotJson.Contains(instance, StringComparison.Ordinal))
-                    .Select(each => Ours(CalendarJson.ReadData(each.SnapshotJson)?.Marker))
-                    .OfType<string>()
-                    .GroupBy(each => each, StringComparer.Ordinal)
-                    .Where(group => group.Skip(1).Any())
-                    .Select(group => group.Key)
-                    .ToHashSet(StringComparer.Ordinal);
-            }
-            return shadowed.Contains(taskId);
-        }
+        /// <summary>Whether two or more events kept unpaired carry this task's marker (see <see cref="ClaimSharedMarkers"/>).</summary>
+        private bool Shadowed(string taskId) => candidates?.GetValueOrDefault(taskId) is { Count: >= 2 };
 
         /// <summary>The task id of a marker this server wrote, or null.</summary>
         private string? Ours(EventMarker? marker) => marker is { } found && found.Instance == markerBase!.Instance ? found.TaskId : null;
@@ -554,14 +827,9 @@ public sealed class CalendarSync(
 
         private bool Live(JsonObject? doc) => doc is not null && doc["deletedAt"] is null;
 
-        // Read with a kind check: any writer of a shared task can store any JSON here, and a cast that
-        // throws would fail this person's every run (Security N6).
-        private bool Tagged(JsonObject doc) =>
-            doc["tags"] is JsonObject set && set[tag] is JsonObject element && element["in"] is JsonValue on && on.TryGetValue<bool>(out var isIn) && isIn;
+        private bool Tagged(JsonObject doc) => IsTagged(doc, tag);
 
-        /// <summary>Whether a task is closed (done or won't do); a status that isn't text counts as open.</summary>
-        private static bool Closed(JsonObject doc) =>
-            doc["status"] is JsonValue value && value.TryGetValue<string>(out var status) && status != "open";
+        private static bool Closed(JsonObject doc) => IsClosed(doc);
 
         /// <summary>Whether a task belongs on this calendar now: live, visible, tagged, dated.</summary>
         private bool InScope(string id, JsonObject? doc) =>
@@ -574,11 +842,14 @@ public sealed class CalendarSync(
             if (item.TaskId is not { } taskId) return;
             handled.Add(taskId);
             byTask.Remove(taskId);
+            // Left out: the task stays as it is; only the pair it remembered goes.
+            if (LeftOut(taskId)) return;
             if (docs.GetValueOrDefault(taskId) is { } doc && Live(doc) && !revoked.Contains(taskId))
             {
                 // Deleted on the calendar: to Trash, where it can be restored (spec: Deleting).
                 taskWrites.Add(engine.Changed(doc, new JsonObject { ["deletedAt"] = engine.clock.Now() }));
                 tasksTrashed++;
+                Note(CalendarMapping.Plain(doc["title"]));
             }
         }
 
@@ -589,6 +860,13 @@ public sealed class CalendarSync(
                 if (item.TaskId is { } taskId)
                 {
                     handled.Add(taskId);
+                    if (LeftOut(taskId))
+                    {
+                        // Left out: the pair is remembered with what both sides last agreed, so Include
+                        // merges the changes either side made since.
+                        Keep(remote, taskId, CalendarJson.ReadData(item.SnapshotJson));
+                        return;
+                    }
                     var doc = docs.GetValueOrDefault(taskId) ?? await LoadAsync(taskId, cancellation);
                     if (InScope(taskId, doc)) await MergeAsync(taskId, doc!, remote, CalendarJson.ReadData(item.SnapshotJson), cancellation);
                     else if (missing.Contains(taskId))
@@ -599,10 +877,11 @@ public sealed class CalendarSync(
                     }
                     else await DeleteEventAsync(remote, taskId, cancellation);
                 }
-                else if (remote.Data.Marker is null && ImportWindow.Importable(remote, today, zone))
+                else if (remote.Data.Marker is null && Imports(remote))
                 {
                     // Left to the calendar before (outside the window), and changed into it since: a past
-                    // event moved to next week. One that never got a marker is the only kind looked at again.
+                    // event moved to next week; or the person asked (Import anyway). One that never got a
+                    // marker is the only kind looked at again.
                     await TaskFromEventAsync(remote, cancellation);
                 }
                 else
@@ -619,9 +898,10 @@ public sealed class CalendarSync(
             }
             if (Ours(remote.Data.Marker) is { } marked)
             {
-                if (claimed.TryGetValue(marked, out var only) && only != remote.Id)
+                if (ambiguous.Contains(marked) || LeftOut(marked))
                 {
-                    // Another event with this marker is the task's, or none is (QA F12): this one stays the calendar's.
+                    // None of the events with this marker is surely the task's (QA F17), or the person left
+                    // the task out: this one stays the calendar's.
                     Keep(remote, null, remote.Data);
                     return;
                 }
@@ -657,10 +937,10 @@ public sealed class CalendarSync(
                 Keep(remote, null, remote.Data);
                 return;
             }
-            if (!ImportWindow.Importable(remote, today, zone))
+            if (!Imports(remote))
             {
-                // Before today, or not the person's to own (decision 8): the calendar's, with nothing
-                // written to it. Kept, so later runs pass it by unless it changes into the window.
+                // Before today, not the person's to own (decision 8), or skipped by them: the calendar's,
+                // with nothing written to it. Kept, so later runs pass it by unless it changes into the window.
                 Keep(remote, null, remote.Data);
                 return;
             }
@@ -697,6 +977,12 @@ public sealed class CalendarSync(
         {
             handled.Add(taskId);
             var doc = docs[taskId];
+            if (LeftOut(taskId))
+            {
+                // Left out: nothing made, merged or deleted; a pair it had is remembered for Include.
+                Resolved(taskId);
+                return;
+            }
             if (byTask.TryGetValue(taskId, out var item))
             {
                 var stored = CalendarJson.ReadEvent(item.EventJson);
@@ -704,19 +990,35 @@ public sealed class CalendarSync(
                 else await DeleteEventAsync(stored with { Etag = item.Etag }, taskId, cancellation);
                 return;
             }
+            if (!InScope(taskId, doc))
+            {
+                // Off this calendar now: nothing for the person to look at here.
+                Resolved(taskId);
+                return;
+            }
             // A closed task (the copy ticking a repeating task leaves, or one ticked before it was
             // tagged) makes no new event: ticking never changes the calendar (decision 1).
-            if (!InScope(taskId, doc) || Closed(doc!) || Shadowed(taskId)) return;
+            if (Closed(doc!)) return;
+            if (Shadowed(taskId))
+            {
+                Attention(taskId, CalendarMarks.AmbiguousSeries, Candidates(candidates![taskId]));
+                return;
+            }
             var data = CalendarMapping.EventOf(doc!, MarkerFor(taskId), zone)!;
             var (made, outcome) = await WriteAsync(CalendarCalls.Create, null, () => provider.CreateEventAsync(connection, link.RemoteId, data, cancellation));
-            // Refused: the task stays, unpaired; its next change tries again.
-            if (outcome == Written.Refused) return;
+            if (outcome == Written.Refused)
+            {
+                // The task stays, unpaired, and needs attention; its next change, or Retry, tries again.
+                Attention(taskId, CalendarMarks.Refused, new JsonObject { ["code"] = lastRefusal });
+                return;
+            }
             if (made is null)
             {
                 conflicts++;
                 return;
             }
             created++;
+            Note(data.Summary);
             Keep(made, taskId, Holds(made, data));
         }
 
@@ -777,6 +1079,7 @@ public sealed class CalendarSync(
                 Keep(remote, null, remote.Data);
                 taskWrites.Add(engine.Changed(doc, new JsonObject { ["deletedAt"] = engine.clock.Now() }));
                 tasksTrashed++;
+                Note(mine.Summary);
                 return;
             }
 
@@ -814,9 +1117,11 @@ public sealed class CalendarSync(
                 if (outcome == Written.Refused)
                 {
                     // The calendar won't take changes to this event: the pair goes, so it isn't asked
-                    // again every run. The event stays the calendar's and the task stays as it is.
+                    // again every run. The event stays the calendar's and the task stays as it is, and
+                    // needs attention.
                     byTask.Remove(taskId);
                     Keep(remote, null, remote.Data);
+                    Attention(taskId, CalendarMarks.Refused, new JsonObject { ["code"] = lastRefusal });
                     return;
                 }
                 if (result is null)
@@ -827,13 +1132,29 @@ public sealed class CalendarSync(
                 }
                 written = result;
                 updated++;
+                Note(merged.Summary);
             }
             if (fields.Count > 0)
             {
                 taskWrites.Add(engine.Changed(doc, fields));
                 tasksChanged++;
+                if (ReferenceEquals(written, remote)) Note(theirs.Summary);
             }
             Keep(written, taskId, ReferenceEquals(written, remote) ? merged : Holds(written, merged));
+            RepeatCheck(taskId, written.Data);
+        }
+
+        /// <summary>A task whose event repeats in a way PeckList can't hold needs attention; otherwise not for that.</summary>
+        private void RepeatCheck(string taskId, EventData data)
+        {
+            if (!CalendarMapping.HoldsRule(data.RRule))
+            {
+                Attention(taskId, CalendarMarks.RepeatUnsupported, new JsonObject { ["rule"] = data.RRule });
+            }
+            else
+            {
+                Resolved(taskId, CalendarMarks.RepeatUnsupported);
+            }
         }
 
         /// <summary>Same time of day, zone and length: only the day moved.</summary>
@@ -888,9 +1209,15 @@ public sealed class CalendarSync(
                 return;
             }
             deleted++;
+            Note(remote.Data.Summary);
             removed.Add(remote.Id);
             put.Remove(remote.Id);
-            if (taskId is not null) byTask.Remove(taskId);
+            if (taskId is not null)
+            {
+                byTask.Remove(taskId);
+                Resolved(taskId);
+                Unmark(CalendarMarks.Task, taskId, CalendarMarks.AllowDelete);
+            }
         }
 
         /// <summary>A new event on the calendar becomes a task with the link's tag, in the link's list.</summary>
@@ -917,7 +1244,11 @@ public sealed class CalendarSync(
             // A series that began before today starts on its occurrence from today on (decision 8).
             taskWrites.Add(engine.NewTask(id, owner, CalendarMapping.TaskFieldsOf(ImportWindow.Onward(remote.Data, today), zone), listId, lastOrder, tag));
             tasksCreated++;
+            Note(remote.Data.Summary);
             handled.Add(id);
+            // A task now: no longer skipped.
+            Unmark(CalendarMarks.Event, remote.Id, CalendarMarks.Skipped);
+            if (remote.Data.RRule is not null) RepeatCheck(id, remote.Data);
             if (written is null)
             {
                 conflicts++;
@@ -949,7 +1280,12 @@ public sealed class CalendarSync(
                 items.GetValueOrDefault(remote.Id)?.HiddenJson, engine.time.GetUtcNow());
             put[remote.Id] = item;
             removed.Remove(remote.Id);
-            if (taskId is not null) byTask[taskId] = item;
+            if (taskId is not null)
+            {
+                byTask[taskId] = item;
+                // Paired: whatever kept it from its event is over.
+                Resolved(taskId, CalendarMarks.Refused, CalendarMarks.AmbiguousSeries);
+            }
         }
 
         /// <summary>The task changes, as the person, so the server's rules apply; refused ones are counted, not retried.</summary>

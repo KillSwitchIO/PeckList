@@ -127,6 +127,26 @@ public sealed class BackupTests(SqliteFiles files, PostgresServer postgres) : IC
         await Backup(database).ImportAsync(new MemoryStream(Encoding.UTF8.GetBytes(json)), replace, Token);
 
     [Fact]
+    public async Task A_replacing_restore_leaves_no_calendar_marks_or_history_behind()
+    {
+        // Security M3: the history holds task titles, and the marks task ids, of the database being replaced.
+        foreach (var database in new[] { await files.NewDatabaseAsync(), await postgres.NewDatabaseAsync() })
+        {
+            var calendars = new PeckList.Storage.Sql.SqlCalendarStore(database);
+            var now = DateTimeOffset.UtcNow;
+            await calendars.SaveLinkAsync(new PeckList.Core.Calendars.CalendarLink("l1", "a1", "ben", "/cal/", "Personal", null, false, "sync", "tag", null, false,
+                null, 0, null, null, null, null, 0, null), Token);
+            await calendars.SaveMarksAsync("l1", [new PeckList.Core.Calendars.CalendarMark("l1", "task", "t1", "left_out", null, null, now)], [], Token);
+            await calendars.AddHistoryAsync([new PeckList.Core.Calendars.CalendarHistoryEntry("h1", "h1", "ben", "l1", "run", "run", "{}", null, now)], Token);
+
+            await database.WipeAsync(Token);
+
+            Assert.Empty(await calendars.MarksAsync("l1", Token));
+            Assert.Empty(await calendars.HistoryAsync("ben", null, null, 10, Token));
+        }
+    }
+
+    [Fact]
     public async Task A_restore_gives_back_an_identical_database()
     {
         var source = await files.NewDatabaseAsync();

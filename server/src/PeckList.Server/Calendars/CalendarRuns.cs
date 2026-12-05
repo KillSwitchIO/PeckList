@@ -108,6 +108,10 @@ public sealed class CalendarRuns(
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> waiting = new(StringComparer.Ordinal);
     private volatile string? running;
     private readonly Dictionary<string, Queue<DateTimeOffset>> queuedBy = new(StringComparer.Ordinal);
+    private DateTimeOffset lastPurge = DateTimeOffset.MinValue;
+
+    /// <summary>How often history older than <see cref="CalendarHistoryEntry.KeptFor"/> is purged.</summary>
+    public static readonly TimeSpan PurgeEvery = TimeSpan.FromHours(1);
 
     /// <summary>Whether a run of the link is queued or going now: the app shows "Syncing..." and reads the link again.</summary>
     public bool IsSyncing(string linkId) => waiting.ContainsKey(linkId) || running == linkId;
@@ -207,6 +211,8 @@ public sealed class CalendarRuns(
             try
             {
                 await RunAskedAsync(stopping);
+                // Even with calendar sync off: the history names tasks, and is kept 30 days only.
+                await PurgeDueAsync(stopping);
                 if (!live.Current.CalendarSync || stopping.IsCancellationRequested) continue;
                 await RunDueAsync(people, links, stopping);
             }
@@ -240,6 +246,16 @@ public sealed class CalendarRuns(
                 || now - synced >= every;
             if (due) await RunNowAsync(link.Id, cancellation);
         }
+    }
+
+    /// <summary>Sync history older than <see cref="CalendarHistoryEntry.KeptFor"/> purged, at most once per <see cref="PurgeEvery"/>.</summary>
+    public async Task PurgeDueAsync(CancellationToken cancellation)
+    {
+        var now = time.GetUtcNow();
+        if (now - lastPurge < PurgeEvery) return;
+        lastPurge = now;
+        var purged = await calendars.PurgeHistoryAsync(now - CalendarHistoryEntry.KeptFor, cancellation);
+        if (purged > 0) logger.LogInformation("Purged {Count} calendar sync history entries older than 30 days", purged);
     }
 
     /// <summary>A skipped run carrying the link's problem while its backoff lasts; null when it may run.</summary>

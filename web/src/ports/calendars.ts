@@ -31,6 +31,13 @@ export interface CalendarLinkInfo {
    * route answers at once; the app shows "Syncing..." and reads the list again until it ends.
    */
   syncing: boolean;
+  /** Set while its sync is paused, by the person or by the delete guard (`pauseReason`). */
+  pausedAt?: string | null;
+  /** `person`, or `delete_guard`: a run would have deleted more than 20 on one side, and wrote nothing. */
+  pauseReason?: string | null;
+  /** Paused by the delete guard: how many events, and how many tasks, the run would have deleted. */
+  guardEvents?: number | null;
+  guardTasks?: number | null;
 }
 
 /** A connected calendar account as Settings shows it. Never its password or token. */

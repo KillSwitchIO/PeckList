@@ -256,15 +256,16 @@ public sealed class GoogleProviderTests
     }
 
     [Theory]
-    [InlineData(null, true, false)]
-    [InlineData("default", true, false)]
-    [InlineData("birthday", true, true)]
-    [InlineData("outOfOffice", true, true)]
-    [InlineData("focusTime", true, true)]
-    [InlineData("workingLocation", true, true)]
-    [InlineData("fromGmail", true, true)]
-    [InlineData(null, false, true)]
-    public async Task Kinds_Google_keeps_to_itself_and_invitations_from_others_are_foreign(string? eventType, bool organisedHere, bool foreign)
+    [InlineData(null, true, null)]
+    [InlineData("default", true, null)]
+    [InlineData("birthday", true, ForeignReasons.Birthday)]
+    [InlineData("outOfOffice", true, ForeignReasons.OutOfOffice)]
+    [InlineData("focusTime", true, ForeignReasons.FocusTime)]
+    [InlineData("workingLocation", true, ForeignReasons.WorkingLocation)]
+    [InlineData("fromGmail", true, ForeignReasons.FromGmail)]
+    [InlineData("somethingNew", true, ForeignReasons.OtherKind)]
+    [InlineData(null, false, ForeignReasons.NotOrganizer)]
+    public async Task Kinds_Google_keeps_to_itself_and_invitations_from_others_are_foreign_with_their_reason(string? eventType, bool organisedHere, string? reason)
     {
         var rig = new GoogleRig();
         var connection = rig.Connection();
@@ -281,7 +282,8 @@ public sealed class GoogleProviderTests
 
         var read = await ReadAsync(rig, connection, calendar, (string)seeded["id"]!);
 
-        Assert.Equal(foreign, read.Foreign);
+        Assert.Equal(reason, read.ForeignReason);
+        Assert.Equal(reason is not null, read.Foreign);
     }
 
     [Fact]

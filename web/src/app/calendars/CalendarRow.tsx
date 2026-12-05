@@ -9,10 +9,18 @@ import { ChevronDownIcon } from '../icons/icons.tsx';
 import { modeText, problemText } from './calendarText.ts';
 import { useEventInk } from './eventInk.ts';
 
+/** Why a calendar's sync is paused: the delete guard says how much it stopped (spec: Safety nets). */
+function pausedText(link: CalendarLinkInfo): string {
+  if (link.pauseReason !== 'delete_guard') return t('calendars.row.paused');
+  return (link.guardEvents ?? 0) >= (link.guardTasks ?? 0)
+    ? t('calendars.row.guardEvents', { count: link.guardEvents ?? 0 })
+    : t('calendars.row.guardTasks', { count: link.guardTasks ?? 0 });
+}
+
 /**
  * One calendar of an account: its colour, its name, and how it is used, picked from a popover
  * (spec: PL-134 Settings > Calendars: Off, Show events, or Sync with a tag). A line under it says
- * when it last synced, or a problem and when it is tried again.
+ * when it last synced, that its sync is paused, or a problem and when it is tried again.
  */
 export function CalendarRow({
   link,
@@ -42,19 +50,21 @@ export function CalendarRow({
     ? { text: problem, error: true }
     : link.syncing && link.mode !== 'off'
       ? { text: t('calendars.row.syncing'), error: false }
-      : link.problem && link.mode !== 'off'
-        ? {
-            text: link.nextAttempt
-              ? t('calendars.row.problemRetry', {
-                  problem: problemText(link.problem),
-                  when: when(link.nextAttempt),
-                })
-              : problemText(link.problem),
-            error: true,
-          }
-        : link.mode !== 'off' && link.syncedAt
-          ? { text: t('calendars.row.synced', { when: when(link.syncedAt) }), error: false }
-          : null;
+      : link.pausedAt && link.mode !== 'off'
+        ? { text: pausedText(link), error: link.pauseReason === 'delete_guard' }
+        : link.problem && link.mode !== 'off'
+          ? {
+              text: link.nextAttempt
+                ? t('calendars.row.problemRetry', {
+                    problem: problemText(link.problem),
+                    when: when(link.nextAttempt),
+                  })
+                : problemText(link.problem),
+              error: true,
+            }
+          : link.mode !== 'off' && link.syncedAt
+            ? { text: t('calendars.row.synced', { when: when(link.syncedAt) }), error: false }
+            : null;
   return (
     <Box sx={{ py: 0.75 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minHeight: 36 }}>

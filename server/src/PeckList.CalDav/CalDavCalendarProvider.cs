@@ -271,7 +271,7 @@ public sealed partial class CalDavCalendarProvider(HttpClient http, TimeProvider
         OriginalStart: calEvent.RecurrenceId is { } rid ? ToTime(rid) : null,
         Cancelled: calEvent.Cancelled,
         Raw: resource.Data,
-        Foreign: own is not null && calEvent.Organizer is { } organizer && !own.Contains(organizer));
+        ForeignReason: own is not null && calEvent.Organizer is { } organizer && !own.Contains(organizer) ? ForeignReasons.NotOrganizer : null);
 
     private static string RecurrenceKey(EventTime time) =>
         time.AllDay ? CalValues.FormatDate(time.Date) : CalValues.FormatDateTime(time.Local, time.TimeZone == EventTime.Utc);
