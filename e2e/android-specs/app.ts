@@ -41,9 +41,18 @@ export async function detailsButton(text: string): Promise<ChainablePromiseEleme
     `//*[@text="Task details"]//android.widget.Button[starts-with(@text, ${literal(text)})]`,
   );
 }
-/** A text field by the start of its label (the add field's label names the list it adds to). */
+/**
+ * A text field by the start of its label (the add field's label names the list it adds to). The
+ * WebView in the system image names a field by its hint. WebView 157 and later (updated from the
+ * Play Store) leave the hint empty, and a field with a visible label then comes right after that
+ * label's own node; a field with no visible label (quick add) can't be found there.
+ */
 export const field = (label: string) =>
-  browser.$(`//android.widget.EditText[starts-with(@hint, ${literal(label)})]`);
+  browser.$(
+    `//android.widget.EditText[starts-with(@hint, ${literal(label)})]` +
+      ` | //*[not(self::android.widget.EditText)][starts-with(@text, ${literal(label)})]` +
+      `/following::android.widget.EditText[1]`,
+  );
 
 /**
  * Wait for an element to show and stop moving, then tap it. The page's own CSS transitions (a menu

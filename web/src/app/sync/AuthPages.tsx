@@ -9,6 +9,7 @@ import { CenteredCard } from '../layout/CenteredCard.tsx';
 import { APP_SOURCE_URL } from '../layout/appVersion.ts';
 import { PRIVACY_POLICY_URL } from '../legal.ts';
 import { takeDeletedNotice } from '../settings/deleteAccount.ts';
+import { useDropStartSnapshot } from '../startup/useDropStartSnapshot.ts';
 import { PasswordField } from '../layout/PasswordField.tsx';
 import { ProblemAlert } from '../layout/ProblemAlert.tsx';
 import { ConnectPage } from '../native/ConnectPage.tsx';
@@ -62,6 +63,7 @@ function entryOf(pathname: string): Entry {
 
 /** The page a server shows before the app: sign in, make an account, or replace a given password. */
 export function AuthPages({ phase }: { phase: 'signed-out' | 'password-change' }) {
+  useDropStartSnapshot();
   const [entry, setEntry] = useState(() => entryOf(window.location.pathname));
   useEffect(() => {
     const onBack = () => setEntry(entryOf(window.location.pathname));

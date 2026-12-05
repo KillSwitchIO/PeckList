@@ -84,12 +84,13 @@ export default tseslint.config(
   // Scripts the service worker imports as they are (not bundled): service-worker globals.
   {
     files: ['web/public/**/*.js'],
-    ignores: ['web/public/boot.js'],
+    ignores: ['web/public/boot.js', 'web/public/boot-snapshot.js'],
     languageOptions: { globals: globals.serviceworker },
   },
-  // The page's own first script, before the app (the start-up screen's light or dark).
+  // The page's own first scripts, before the app: the start-up screen's light or dark, and the
+  // last-seen first screen.
   {
-    files: ['web/public/boot.js'],
+    files: ['web/public/boot.js', 'web/public/boot-snapshot.js'],
     languageOptions: { globals: globals.browser },
   },
 );

@@ -76,6 +76,7 @@ import { UpdateNotice } from './VersionStatus.tsx';
 import { PeekSidebar } from './PeekSidebar.tsx';
 import { noteArrival } from '../views/emptyMarkPlays.ts';
 import { countUse, viewOf } from '../telemetry/usage.ts';
+import { useKeepStartSnapshot } from '../startup/useKeepStartSnapshot.ts';
 
 /** How often the trash is checked for things to erase. */
 const PURGE_EVERY_MS = 6 * 3_600_000;
@@ -646,6 +647,7 @@ function AppFrame() {
 /** The frame, with my notifications at hand for the profile button and the notifications page. */
 export function AppShell() {
   useCountViews();
+  useKeepStartSnapshot();
   return (
     <NotificationsProvider>
       <BulkSelectProvider>

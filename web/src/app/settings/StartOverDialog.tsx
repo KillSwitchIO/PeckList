@@ -21,6 +21,7 @@ import { useSyncState } from '../sync/syncContext.ts';
 import { waysBack, type WayBack } from './deleteAccount.ts';
 import { downloadWorkspace } from './exportFile.ts';
 import { SignInAgain, type SignInAgainText } from './SignInAgain.tsx';
+import { clearStartSnapshot } from '../startup/startSnapshot.ts';
 
 const BLOCKED = {
   not_while_impersonating: 'startOver.viewingAs',
@@ -101,6 +102,8 @@ export function StartOverDialog({
     try {
       const outcome = await api.startOver(info.proof === 'password' ? password : undefined);
       if (outcome.kind === 'started-over') {
+        // The old workspace's screen never shows again (the sync below replaces the workspace).
+        clearStartSnapshot();
         // The server has a new epoch for this account: this sync finds it and starts over.
         await syncNow().catch(() => undefined);
         onDone(outcome.handedOn);

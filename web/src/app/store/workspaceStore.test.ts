@@ -502,3 +502,45 @@ describe('device ids', () => {
     });
   });
 });
+
+// Plan C: the last-seen start screen (startup/startSnapshot.ts) must never outlive the workspace
+// it showed.
+describe('what the workspace showed', () => {
+  async function storeWatching() {
+    const forgetShown = vi.fn();
+    const store = createWorkspaceStore({
+      storage: createMemoryStorage(),
+      validator,
+      ids: createUlidGenerator(),
+      node: 'tabA',
+      saveDelayMs: 100,
+      forgetShown,
+    });
+    await store.getState().init();
+    return { store, forgetShown };
+  }
+
+  it('is forgotten on sign-out and on starting over (the workspace is replaced)', async () => {
+    const { store, forgetShown } = await storeWatching();
+    await store.getState().forget();
+    expect(forgetShown).toHaveBeenCalledTimes(1);
+
+    const fresh = store.getState().workspace!;
+    await store.getState().reset(fresh);
+    expect(forgetShown).toHaveBeenCalledTimes(2);
+  });
+
+  it('is forgotten when the workspace becomes someone else', async () => {
+    const { store, forgetShown } = await storeWatching();
+    store.getState().absorb((ws) => rekeyOwner(ws, '01JBACCT000000000000000009'));
+    expect(forgetShown).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays through everyday changes', async () => {
+    const { store, forgetShown } = await storeWatching();
+    addTask(store, 'Mow');
+    store.getState().absorb((ws) => ws);
+    await store.getState().flush();
+    expect(forgetShown).not.toHaveBeenCalled();
+  });
+});

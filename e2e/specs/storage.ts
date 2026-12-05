@@ -89,7 +89,11 @@ export async function store(
       }
       await committed(texts);
       first.close();
+      // Everything but the switch that keeps the last-seen start screen off (wdio.conf.ts): back on,
+      // its copy of a page (headings and all) would match the spec's selectors before the app draws.
+      const off = localStorage.getItem('pecklist.startSnapshot.off');
       localStorage.clear();
+      if (off !== null) localStorage.setItem('pecklist.startSnapshot.off', off);
     },
     document,
     form,

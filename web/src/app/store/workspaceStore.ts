@@ -127,6 +127,11 @@ export interface StoreDependencies {
   /** Where unsaved changes go when the page is closing (see `journal()`). */
   journal?: Journal;
   displayName?: string;
+  /**
+   * Forget anything kept of what the workspace showed (the last-seen start screen): its data was
+   * replaced (sign-out, starting over) or it is someone else's now.
+   */
+  forgetShown?: () => void;
 }
 
 const UNDO_LIMIT = 50;
@@ -505,6 +510,7 @@ export function createWorkspaceStore(deps: StoreDependencies): WorkspaceStore {
         }
         if (next.owner !== workspace.owner) {
           replacements += 1;
+          deps.forgetShown?.();
           ctx = makeContext(next.owner);
           // Undo entries belong to the old owner's data.
           set({ workspace: next, undoStack: [], lastUndoable: null });
@@ -540,6 +546,7 @@ export function createWorkspaceStore(deps: StoreDependencies): WorkspaceStore {
         }
         dirty = false;
         replacements += 1;
+        deps.forgetShown?.();
         advanceClock(workspace);
         ctx = makeContext(workspace.owner);
         set({ status: 'ready', workspace, undoStack: [], lastUndoable: null, problem: null });

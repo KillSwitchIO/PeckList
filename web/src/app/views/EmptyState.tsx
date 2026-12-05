@@ -1,5 +1,6 @@
 import { Box, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
+import { EMPTY_VIEW_WAIT_MS, useDropStartSnapshot } from '../startup/useDropStartSnapshot.ts';
 import { EmptyMark } from './EmptyMark.tsx';
 
 export function EmptyState({
@@ -11,6 +12,7 @@ export function EmptyState({
   hint?: string;
   icon?: ReactNode;
 }) {
+  useDropStartSnapshot(EMPTY_VIEW_WAIT_MS);
   return (
     <Box
       sx={{

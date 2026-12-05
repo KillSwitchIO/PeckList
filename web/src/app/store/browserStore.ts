@@ -9,6 +9,7 @@ import { createUlidGenerator } from '../../adapters/ulid-ids.ts';
 import { t } from '../i18n/i18n.ts';
 import { CARRY_API, nativeShell } from '../native/shell.ts';
 import { browserPush, notifier } from '../reminders/notifier.ts';
+import { clearStartSnapshot } from '../startup/startSnapshot.ts';
 import { createSyncEngine, type PhoneTasks, type SyncEngine } from '../sync/syncEngine.ts';
 import { tabNodeId } from './device.ts';
 import { pickedStorage } from './nativeMigration.ts';
@@ -54,6 +55,7 @@ export function createBrowserApp(): {
     withLock: lock('pecklist-save'),
     notify: () => channel?.postMessage('saved'),
     journal: createLocalJournal(),
+    forgetShown: clearStartSnapshot,
   });
   // Another tab saved: take in what it wrote. A channel never hears its own messages, so this
   // tab's saves do not come back to it (one listener of its own on the same channel name did,

@@ -16,6 +16,8 @@ const version = stamped && !stamped.startsWith('0.0.0') ? stamped : pkg.version;
 const revision = (process.env.PECKLIST_REVISION ?? '').slice(0, 7);
 // Where a modified build's source is (the AGPL's offer, Settings > About): a fork sets its own.
 const sourceUrl = process.env.PECKLIST_SOURCE_URL ?? '';
+/** Stands in for the build's stamp until the bundle's names are known (pecklist-build-stamp). */
+const BUILD_STAMP = '__PECKLIST_BUILD__';
 
 export default defineConfig({
   define: {
@@ -51,15 +53,36 @@ export default defineConfig({
     // Both go first in the head, ahead of the app's script and its preloads: boot.js holds the page
     // until it has arrived, and behind fifty preloads on a server that takes six requests at a time
     // the start-up screen came 0.2 s late (4x CPU).
+    // The last-seen first screen goes over it when the app kept one (public/boot-snapshot.js, Plan
+    // C): first in the body, so the first paint has it, and fetched from the head with boot.js, not
+    // behind the preloads. It is stamped with the build (the entry script's hashed name), as a kept
+    // screen's class names only hold for the build that drew it.
     {
       name: 'pecklist-boot-screen',
       transformIndexHtml: (html) =>
         html
-          .replace('<div id="root"></div>', `<div id="root">${BOOT_SCREEN_HTML}</div>`)
+          .replace(
+            '<div id="root"></div>',
+            `<script src="/boot-snapshot.js" data-build="${BUILD_STAMP}"></script><div id="root">${BOOT_SCREEN_HTML}</div>`,
+          )
           .replace(
             '<meta charset="UTF-8" />',
-            `<meta charset="UTF-8" /><style>${BOOT_SCREEN_CSS}</style><script src="/boot.js"></script>`,
+            `<meta charset="UTF-8" /><style>${BOOT_SCREEN_CSS}</style><script src="/boot.js"></script>` +
+              '<link rel="preload" href="/boot-snapshot.js" as="script" />',
           ),
+    },
+    {
+      name: 'pecklist-build-stamp',
+      transformIndexHtml: {
+        order: 'post',
+        handler: (html) => {
+          const entry = /<script type="module" crossorigin src="([^"]+)"/.exec(html)?.[1];
+          return html.replace(
+            `data-build="${BUILD_STAMP}"`,
+            `data-build="${entry ?? `dev-${Date.now()}`}"`,
+          );
+        },
+      },
     },
     workspaceValidator(fileURLToPath(new URL('../schema/workspace.schema.json', import.meta.url))),
     VitePWA({

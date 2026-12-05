@@ -29,6 +29,7 @@ import {
 import { Section, SettingRow } from './settingsLayout.tsx';
 import { SignInAgain, type SignInAgainText } from './SignInAgain.tsx';
 import { StartOverDialog } from './StartOverDialog.tsx';
+import { clearStartSnapshot } from '../startup/startSnapshot.ts';
 
 const BLOCKED = {
   last_super_admin: 'deleteAccount.lastSuperAdmin',
@@ -206,6 +207,8 @@ function DeleteDialog({
     try {
       const outcome = await api.deleteAccount(deletion.proof === 'password' ? password : undefined);
       if (outcome.kind === 'deleted' || outcome.kind === 'gone') {
+        // Nothing of the account's screens stays to show at the next start.
+        clearStartSnapshot();
         await onDeleted(outcome.kind === 'deleted' ? outcome.removedAt : '', deletion.graceDays);
         return;
       }
