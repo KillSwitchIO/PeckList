@@ -113,8 +113,80 @@ public sealed class CalendarRuns(
     /// <summary>How often history older than <see cref="CalendarHistoryEntry.KeptFor"/> is purged.</summary>
     public static readonly TimeSpan PurgeEvery = TimeSpan.FromHours(1);
 
-    /// <summary>Whether a run of the link is queued or going now: the app shows "Syncing..." and reads the link again.</summary>
-    public bool IsSyncing(string linkId) => waiting.ContainsKey(linkId) || running == linkId;
+    private readonly Channel<string> cleanups = Channel.CreateUnbounded<string>();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> cleaning = new(StringComparer.Ordinal);
+
+    /// <summary>The longest one Clean up may take, its deletes one by one.</summary>
+    public static readonly TimeSpan CleanupWithin = TimeSpan.FromMinutes(10);
+
+    /// <summary>Whether a run or a Clean up of the link is queued or going now: the app shows "Syncing..." and reads the link again.</summary>
+    public bool IsSyncing(string linkId) => waiting.ContainsKey(linkId) || running == linkId || cleaning.ContainsKey(linkId);
+
+    /// <summary>Queues a Clean up of the link (spec: Safety nets), done in the background on the one run lane.</summary>
+    public void QueueCleanup(string linkId)
+    {
+        if (cleaning.TryAdd(linkId, 0)) cleanups.Writer.TryWrite(linkId);
+    }
+
+    /// <summary>
+    /// One Clean up now, waiting for any run going: only while the link is still off (turned on again
+    /// meanwhile, its run owns the events). Recorded in the history; null when it didn't run.
+    /// </summary>
+    public async Task<CalendarCleanup?> CleanupNowAsync(string linkId, CancellationToken cancellation)
+    {
+        await gate.WaitAsync(cancellation);
+        try
+        {
+            if (await calendars.LinkAsync(linkId, cancellation) is not { Mode: CalendarModes.Off } link) return null;
+            using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            bounded.CancelAfter(CleanupWithin);
+            CalendarCleanup done;
+            try
+            {
+                done = await engine.CleanupAsync(link, delete: true, bounded.Token);
+            }
+            catch (CalendarProblem problem)
+            {
+                logger.LogWarning("Calendar link {Link} could not be cleaned up: {Problem}", linkId, problem.Code);
+                return null;
+            }
+            catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+            {
+                logger.LogWarning("Calendar link {Link} clean up took too long", linkId);
+                return null;
+            }
+            var now = time.GetUtcNow();
+            await calendars.AddHistoryAsync([new CalendarHistoryEntry(Core.Ids.NewUlid(time), Core.Ids.NewUlid(time), link.AccountId, linkId, CalendarHistoryKinds.Action,
+                "cleanup", CalendarJson.ToJson(done), null, now)], cancellation);
+            logger.LogInformation("Calendar link {Link} cleaned up: {Deleted} of {Events} events deleted, {Failed} not", linkId, done.Deleted, done.Events, done.Failed);
+            return done;
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <summary>Queued Clean ups, one at a time.</summary>
+    private async Task RunCleanupsAsync(CancellationToken stopping)
+    {
+        while (cleanups.Reader.TryRead(out var linkId))
+        {
+            try
+            {
+                if (live.Current.CalendarSync) await CleanupNowAsync(linkId, stopping);
+            }
+            catch (Exception error) when (!stopping.IsCancellationRequested)
+            {
+                // The type only, as RunLoggedAsync: a message can quote what a calendar server sent.
+                logger.LogError("Calendar link {Link} clean up failed: {Error}{NewLine}{Stack}", linkId, error.GetType().FullName, Environment.NewLine, error.StackTrace);
+            }
+            finally
+            {
+                cleaning.TryRemove(linkId, out _);
+            }
+        }
+    }
 
     /// <summary>
     /// Queues a run of one link and returns at once ("Sync now", a mode just chosen): the run is not
@@ -199,11 +271,12 @@ public sealed class CalendarRuns(
             var nudged = nudges.WaitAsync(stopping).AsTask();
             var ticked = Task.Delay(Tick, time, stopping);
             var queued = asked.Reader.WaitToReadAsync(stopping).AsTask();
+            var cleanup = cleanups.Reader.WaitToReadAsync(stopping).AsTask();
             // WhenAny never throws: a cancelled wait just ends it.
-            await Task.WhenAny(nudged, ticked, queued);
+            await Task.WhenAny(nudged, ticked, queued, cleanup);
             if (stopping.IsCancellationRequested) return;
             // A run someone asked for starts now; nudges settle first, so a burst of edits makes one run.
-            if (nudged.IsCompletedSuccessfully && !queued.IsCompletedSuccessfully)
+            if (nudged.IsCompletedSuccessfully && !queued.IsCompletedSuccessfully && !cleanup.IsCompletedSuccessfully)
             {
                 await Task.Delay(Settle, time, stopping).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
@@ -211,6 +284,7 @@ public sealed class CalendarRuns(
             try
             {
                 await RunAskedAsync(stopping);
+                await RunCleanupsAsync(stopping);
                 // Even with calendar sync off: the history names tasks, and is kept 30 days only.
                 await PurgeDueAsync(stopping);
                 if (!live.Current.CalendarSync || stopping.IsCancellationRequested) continue;
@@ -345,6 +419,7 @@ public static class CalendarSetup
                 "A calendar run cut short could not save what it had written: {Error}", error.GetType().FullName),
         });
         services.AddSingleton<CalendarRuns>();
+        services.AddSingleton<CalendarMassActions>();
         services.AddHostedService(provider => provider.GetRequiredService<CalendarRuns>());
         return services;
     }

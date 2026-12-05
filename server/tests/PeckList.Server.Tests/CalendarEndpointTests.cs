@@ -13,7 +13,7 @@ using PeckList.Server.Calendars;
 namespace PeckList.Server.Tests;
 
 /// <summary>Settings &gt; Calendars and shown events over HTTP (PL-134), against the fake calendar service.</summary>
-public sealed class CalendarEndpointTests(ServerFixture fixture) : IClassFixture<ServerFixture>
+public sealed partial class CalendarEndpointTests(ServerFixture fixture) : IClassFixture<ServerFixture>
 {
     private readonly FakeCalendarProvider fake = new(push: false);
     private const string Password = "app-password";

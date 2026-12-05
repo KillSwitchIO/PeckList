@@ -33,8 +33,51 @@ public sealed record CalendarManagerItem(
 /// <summary>A page of rows, the cursor of the next (null at the end), and how many rows each state has under the other filters.</summary>
 public sealed record CalendarManagerItems(IReadOnlyList<CalendarManagerItem> Items, string? Next, IReadOnlyDictionary<string, int> Counts);
 
+/// <summary>
+/// The manager's filter, as <c>GET /manager/items</c> takes it and as a mass action names "Select all"
+/// (every row it matches, on the server).
+/// </summary>
+public sealed record CalendarManagerFilter(
+    string? Link = null, string? Tag = null, string? List = null, string? State = null, string? From = null, string? To = null, string? Q = null,
+    string? Section = null)
+{
+    /// <summary>A 400 for a value the filter can't take, else null.</summary>
+    internal IResult? Problem()
+    {
+        if (Section is not (null or "synced" or "calendar")) return CalendarEndpoints.Refuse(400, "invalid_section", "the section is synced or calendar");
+        if (State is not null && !CalendarManagerEndpoints.States.Contains(State)) return CalendarEndpoints.Refuse(400, "invalid_state", "no such state");
+        if ((From is not null && !CalendarManagerEndpoints.IsDay(From)) || (To is not null && !CalendarManagerEndpoints.IsDay(To)))
+        {
+            return CalendarEndpoints.Refuse(400, "invalid_range", "from and to are days");
+        }
+        return null;
+    }
+
+    /// <summary>Whether a row matches every part but the state (the counts per state go by the rest).</summary>
+    internal bool MatchesBesidesState(CalendarManagerItem row) =>
+        (Link is null || row.LinkId == Link)
+        && (Section is null || row.Section == Section)
+        && (Tag is null || row.TagId == Tag)
+        && (List is null || row.ListId == List)
+        && (From is null || (row.Date is not null && string.CompareOrdinal(CalendarManagerEndpoints.Day(row.Date), From) >= 0))
+        && (To is null || (row.Date is not null && string.CompareOrdinal(CalendarManagerEndpoints.Day(row.Date), To) <= 0))
+        && (string.IsNullOrWhiteSpace(Q) || row.Title.Contains(Q.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Whether a row matches the whole filter.</summary>
+    internal bool Matches(CalendarManagerItem row) => MatchesBesidesState(row) && (State is null || row.State == State);
+}
+
 /// <summary>An action on one row: <c>leave_out</c>, <c>include</c>, <c>unpair</c>, <c>retry</c>, <c>pair</c> (with the event's row id), <c>import</c> or <c>skip</c>.</summary>
 public sealed record CalendarItemAction(string? Action, string? Id, string? EventId);
+
+/// <summary>
+/// The review before syncing (spec: Review before syncing), each list cut at
+/// <see cref="CalendarManagerEndpoints.MostReviewed"/> with its whole count beside it. <see cref="Pairs"/>:
+/// PeckList's own events that pair with their task; <see cref="Past"/>: events before today, never imported.
+/// </summary>
+public sealed record CalendarReviewView(
+    IReadOnlyList<CalendarReviewTask> Create, int CreateCount, IReadOnlyList<CalendarReviewEvent> Import, int ImportCount,
+    IReadOnlyList<CalendarReviewEvent> Skip, int SkipCount, int Pairs, int Past);
 
 /// <summary>One entry of the sync history. <see cref="Summary"/> holds the counts and up to 20 titles.</summary>
 public sealed record CalendarHistoryView(
@@ -55,7 +98,10 @@ public static class CalendarManagerEndpoints
 
     private const int DefaultPerPage = 100;
 
-    private static readonly string[] States = ["synced", "waiting", "left_out", "attention", "shown", "skipped"];
+    /// <summary>The most tasks or events each list of a review holds; its count says how many there are.</summary>
+    public const int MostReviewed = 500;
+
+    internal static readonly string[] States = ["synced", "waiting", "left_out", "attention", "shown", "skipped"];
 
     public static RouteGroupBuilder MapCalendarManager(this RouteGroupBuilder calendars)
     {
@@ -63,9 +109,8 @@ public static class CalendarManagerEndpoints
             string? cursor, int? limit, ClaimsPrincipal user, ICalendarStore store, CalendarSync engine, CalendarInstance instance, IEntityStore entities,
             SharingState sharing, TimeProvider time, CancellationToken cancellation) =>
         {
-            if (section is not (null or "synced" or "calendar")) return CalendarEndpoints.Refuse(400, "invalid_section", "the section is synced or calendar");
-            if (state is not null && !States.Contains(state)) return CalendarEndpoints.Refuse(400, "invalid_state", "no such state");
-            if ((from is not null && !IsDay(from)) || (to is not null && !IsDay(to))) return CalendarEndpoints.Refuse(400, "invalid_range", "from and to are days");
+            var filter = new CalendarManagerFilter(link, tag, list, state, from, to, q, section);
+            if (filter.Problem() is { } problem) return problem;
             var offset = 0;
             if (cursor is not null && (!int.TryParse(cursor, NumberStyles.None, CultureInfo.InvariantCulture, out offset) || offset < 0))
             {
@@ -74,15 +119,7 @@ public static class CalendarManagerEndpoints
             var most = Math.Clamp(limit ?? DefaultPerPage, 1, MostPerPage);
             var userId = user.UserId();
             var rows = await RowsAsync(userId, store, engine, instance, entities, sharing, time, cancellation);
-            bool Matches(CalendarManagerItem row) =>
-                (link is null || row.LinkId == link)
-                && (section is null || row.Section == section)
-                && (tag is null || row.TagId == tag)
-                && (list is null || row.ListId == list)
-                && (from is null || (row.Date is not null && string.CompareOrdinal(Day(row.Date), from) >= 0))
-                && (to is null || (row.Date is not null && string.CompareOrdinal(Day(row.Date), to) <= 0))
-                && (string.IsNullOrWhiteSpace(q) || row.Title.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase));
-            var filtered = rows.Where(Matches).ToList();
+            var filtered = rows.Where(filter.MatchesBesidesState).ToList();
             var counts = States.ToDictionary(each => each, each => filtered.Count(row => row.State == each));
             var shown = filtered.Where(row => state is null || row.State == state)
                 .OrderBy(row => row.Date is null ? 1 : 0).ThenBy(row => row.Date, StringComparer.Ordinal)
@@ -220,6 +257,71 @@ public static class CalendarManagerEndpoints
             return Results.Ok(CalendarEndpoints.View((await store.LinkAsync(linkId, cancellation))!, runs));
         }).Doc<CalendarLinkView>("Allow once: resume a calendar the delete guard paused, and let its next run delete").Refuses(404, 409);
 
+        calendars.MapPost("/manager/actions/preview", async (CalendarMassAction request, ClaimsPrincipal user, CalendarMassActions mass, CancellationToken cancellation) =>
+            await mass.PreviewAsync(user.UserId(), request, cancellation))
+            .Doc<CalendarMassPreview>("What a mass action would do, for its confirm: the events it deletes per calendar; nothing is written").Refuses(400);
+
+        calendars.MapPost("/manager/actions", async (CalendarMassAction request, ClaimsPrincipal user, CalendarMassActions mass, IHostApplicationLifetime lifetime,
+            CancellationToken cancellation) =>
+            await mass.RunAsync(user.UserId(), request, cancellation, lifetime.ApplicationStopping))
+            .Doc<CalendarMassResult>("Act on many rows of the sync manager at once, as one history entry with Undo; the next runs do the calendar writes. "
+                + "One that would delete more events than its confirmed preview (expectedDeletes) is refused with the new preview (409 changed_since_preview)")
+            .Refuses(400, 409);
+
+        calendars.MapPost("/manager/history/{batchId}/undo", async (string batchId, ClaimsPrincipal user, CalendarMassActions mass, CancellationToken cancellation) =>
+            await mass.UndoAsync(user.UserId(), batchId, cancellation))
+            .Doc<CalendarUndoResult>("Undo a mass action: what wasn't edited since is put back").Refuses(404, 409);
+
+        calendars.MapGet("/{linkId}/review", async (string linkId, string? tagId, string? listId, ClaimsPrincipal user, ICalendarStore store, CalendarSync engine,
+            SharingState sharing, ILogger<CalendarSync> logger, CancellationToken cancellation) =>
+        {
+            var userId = user.UserId();
+            if (await store.LinkAsync(linkId, cancellation) is not { } link || link.AccountId != userId) return Results.NotFound();
+            if (link.ReadOnly) return CalendarEndpoints.Refuse(400, "calendar_read_only", "a read-only calendar can only show its events");
+            if (CalendarEndpoints.TagProblem(tagId, userId, sharing) is { } tagProblem) return tagProblem;
+            if (CalendarEndpoints.ListProblem(listId, userId, sharing) is { } listProblem) return listProblem;
+            return await CalendarEndpoints.ListedAsync(linkId, "review", logger, async bounded =>
+            {
+                var review = await engine.ReviewAsync(link, tagId!, bounded);
+                return Results.Ok(new CalendarReviewView(
+                    [.. review.Create.Take(MostReviewed)], review.Create.Count, [.. review.Import.Take(MostReviewed)], review.Import.Count,
+                    [.. review.Skip.Take(MostReviewed)], review.Skip.Count, review.Pairs, review.Past));
+            }, cancellation);
+        }).RequireRateLimiting(CalendarEndpoints.ImportPreviewRateLimit)
+            .Doc<CalendarReviewView>("The review before syncing with a tag: tasks to create, events to import and events skipped, from a full listing; nothing is written")
+            .Refuses(400, 404, 429, 502, 504);
+
+        calendars.MapGet("/{linkId}/cleanup", async (string linkId, ClaimsPrincipal user, ICalendarStore store, CalendarSync engine, ILogger<CalendarSync> logger,
+            CancellationToken cancellation) =>
+        {
+            if (await store.LinkAsync(linkId, cancellation) is not { } link || link.AccountId != user.UserId()) return Results.NotFound();
+            if (link.ReadOnly) return CalendarEndpoints.Refuse(400, "calendar_read_only", "PeckList writes nothing to a read-only calendar");
+            return await CalendarEndpoints.ListedAsync(linkId, "clean up count", logger,
+                async bounded => Results.Ok(await engine.CleanupAsync(link, delete: false, bounded)), cancellation);
+        }).RequireRateLimiting(CalendarEndpoints.ImportPreviewRateLimit)
+            .Doc<CalendarCleanup>("Count the events Clean up would delete from the calendar, and those it keeps; nothing is written")
+            .Refuses(400, 404, 429, 502, 504);
+
+        // Limited as Sync now: each takes the one run lane for a listing and its deletes (Security 1b M2).
+        calendars.MapPost("/{linkId}/cleanup", async (string linkId, ClaimsPrincipal user, ICalendarStore store, CalendarRuns runs, CalendarChannels channels,
+            CancellationToken cancellation) =>
+        {
+            if (await store.LinkAsync(linkId, cancellation) is not { } link || link.AccountId != user.UserId()) return Results.NotFound();
+            if (link.ReadOnly) return CalendarEndpoints.Refuse(400, "calendar_read_only", "PeckList writes nothing to a read-only calendar");
+            // Off first and started over, or the next run would make the events again; nothing is left to pair.
+            await store.SaveLinkAsync(link with
+            {
+                Mode = CalendarModes.Off, TagId = null, ListId = null, ItemsTagId = null, SyncToken = null, TaskCursor = 0, SyncedAt = null,
+                PausedAt = null, PauseReason = null, PauseDetail = null, AllowDeletes = false,
+            }, cancellation);
+            await store.ClearItemsAsync(linkId, cancellation);
+            await channels.StopAsync(link, cancellation);
+            runs.QueueCleanup(linkId);
+            return Results.Accepted($"/api/calendars/{linkId}", CalendarEndpoints.View((await store.LinkAsync(linkId, cancellation))!, runs));
+        }).RequireRateLimiting(CalendarEndpoints.SyncNowRateLimit)
+            .Doc<CalendarLinkView>("Clean up: turn the calendar off and delete the events PeckList put on it, in the background", StatusCodes.Status202Accepted)
+            .Refuses(400, 404, 429);
+
         calendars.MapGet("/manager/history", async (string? link, string? cursor, int? limit, ClaimsPrincipal user, ICalendarStore store, CancellationToken cancellation) =>
             await HistoryAsync(user.UserId(), link, cursor, limit, store, cancellation))
             .Doc<CalendarHistoryPage>("The sync history of your calendars (30 days), newest first").Refuses(400);
@@ -259,7 +361,7 @@ public static class CalendarManagerEndpoints
     /// rows come from each sync link's items, marks and the person's tasks in its scope; calendar rows
     /// from shown calendars' events and the events a synced calendar skipped.
     /// </summary>
-    private static async Task<List<CalendarManagerItem>> RowsAsync(string userId, ICalendarStore store, CalendarSync engine, CalendarInstance instance,
+    internal static async Task<List<CalendarManagerItem>> RowsAsync(string userId, ICalendarStore store, CalendarSync engine, CalendarInstance instance,
         IEntityStore entities, SharingState sharing, TimeProvider time, CancellationToken cancellation)
     {
         var rows = new List<CalendarManagerItem>();
@@ -368,7 +470,7 @@ public static class CalendarManagerEndpoints
     /// <summary>The day part of a date as written; a shorter one (a shared task's writer can store anything) as it is (Dev 1 D3).</summary>
     internal static string Day(string date) => date.Length >= 10 ? date[..10] : date;
 
-    private static bool IsDay(string text) => DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+    internal static bool IsDay(string text) => DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
 
     /// <summary>A row's id: its kind, calendar and task or event id together, opaque to the client.</summary>
     internal static string RowId(string kind, string linkId, string subject) =>
