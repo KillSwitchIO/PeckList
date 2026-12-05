@@ -356,18 +356,43 @@ public abstract class CalendarStoreContract : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_batch_reads_back_across_links_and_its_undo_is_taken_once_by_its_person_only()
+    {
+        await Store.SaveLinkAsync(Link("l1", "a1", "ben"), Token);
+        await Store.SaveLinkAsync(Link("l2", "a1", "ben", remote: "/cal/2/"), Token);
+        await Store.SaveLinkAsync(Link("l3", "a2", "kim"), Token);
+        await Store.AddHistoryAsync(
+            [Entry("h1", "l1", "ben", 1, "b1") with { UndoJson = "{\"tasks\":[]}" }, Entry("h2", "l2", "ben", 1, "b1") with { UndoJson = "{\"tasks\":[]}" },
+                Entry("h3", "l1", "ben", 2, "b2"), Entry("h4", "l3", "kim", 3, "b3") with { UndoJson = "{}" }], Token);
+
+        Assert.Equal(["h1", "h2"], (await Store.HistoryBatchAsync("ben", "b1", Token)).Select(each => each.Id));
+        Assert.Empty(await Store.HistoryBatchAsync("ben", "b3", Token));
+        // Kim's batch isn't Ben's to take; a batch with no Undo has none to take.
+        Assert.False(await Store.TakeUndoAsync("ben", "b3", Token));
+        Assert.False(await Store.TakeUndoAsync("ben", "b2", Token));
+        Assert.True(await Store.TakeUndoAsync("ben", "b1", Token));
+        Assert.False(await Store.TakeUndoAsync("ben", "b1", Token));
+        Assert.All(await Store.HistoryBatchAsync("ben", "b1", Token), entry => Assert.Null(entry.UndoJson));
+        Assert.Equal("{}", (await Store.HistoryBatchAsync("kim", "b3", Token)).Single().UndoJson);
+    }
+
+    [Fact]
     public async Task A_new_use_leaves_the_pause_allow_once_and_run_state_alone_unless_it_starts_over()
     {
         // Dev 1 D2: a Settings change made while a run goes must not write back what it read.
         var link = Link("l1", "a1", "ben") with { SyncToken = "token-1", TaskCursor = 7, PausedAt = Monday, PauseReason = CalendarPause.DeleteGuard, AllowDeletes = true };
         await Store.SaveLinkAsync(link, Token);
 
-        await Store.SetUseAsync(Link("l1", "a1", "ben", CalendarModes.Off) with { TagId = null, ItemsTagId = "tag1" }, restart: false, Token);
+        await Store.SetUseAsync(Link("l1", "a1", "ben", CalendarModes.Off) with { TagId = null, ItemsTagId = "tag1" }, restart: false, cancellation: Token);
         var kept = (await Store.LinkAsync("l1", Token))!;
         Assert.Equal((CalendarModes.Off, null, "tag1"), (kept.Mode, kept.TagId, kept.ItemsTagId));
         Assert.Equal(("token-1", 7L, true, (DateTimeOffset?)Monday), (kept.SyncToken, kept.TaskCursor, kept.AllowDeletes, kept.PausedAt));
 
-        await Store.SetUseAsync(Link("l1", "a1", "ben") with { TagId = "tag2", Problem = null, Failures = 0 }, restart: true, Token);
+        await Store.SaveMarksAsync("l1", [new CalendarMark("l1", CalendarMarks.Task, "old", CalendarMarks.LeftOut, null, null, Monday)], [], Token);
+        // The review's choices go in with the restart that clears the old use's marks (Dev 1 1b E4).
+        await Store.SetUseAsync(Link("l1", "a1", "ben") with { TagId = "tag2", Problem = null, Failures = 0 }, restart: true,
+            [new CalendarMark("l1", CalendarMarks.Task, "t9", CalendarMarks.LeftOut, null, null, Monday)], Token);
+        Assert.Equal(["t9"], (await Store.MarksAsync("l1", Token)).Select(each => each.SubjectId));
         var restarted = (await Store.LinkAsync("l1", Token))!;
         Assert.Equal(("tag2", (string?)null, 0L, false, (DateTimeOffset?)null), (restarted.TagId, restarted.SyncToken, restarted.TaskCursor, restarted.AllowDeletes, restarted.PausedAt));
     }

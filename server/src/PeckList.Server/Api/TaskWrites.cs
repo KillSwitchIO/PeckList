@@ -783,6 +783,23 @@ public sealed class TaskWrites(
         return await TaskResultAsync(userId, id, StatusCodes.Status200OK, cancellation);
     }
 
+    /// <summary>
+    /// Tags put on or taken off one task by id, each element with a fresh clock and the rest as read,
+    /// pushed as the person like every write here (the calendar manager's mass actions, PL-134). The
+    /// status: 200 changed, 204 nothing to change, 404 a task they can't see, 403 refused.
+    /// </summary>
+    public async Task<int> SetTagsAsync(string userId, string id, IReadOnlyList<(string Tag, bool In)> changes, CancellationToken cancellation)
+    {
+        await sharing.Loaded.WaitAsync(cancellation);
+        if (await queries.FindAsync(userId, "tasks", id, cancellation) is not { } stored) return StatusCodes.Status404NotFound;
+        var wanted = changes.Where(change => Core.Calendars.CalendarSync.IsTagged(stored.Doc, change.Tag) != change.In).ToList();
+        if (wanted.Count == 0) return StatusCodes.Status204NoContent;
+        var doc = (JsonObject)stored.Doc.DeepClone();
+        SetElements(doc, "tags", wanted);
+        if (await PushAsync(userId, new Batch { ("tasks", doc) }, cancellation) is { } problem) return (problem as IStatusCodeHttpResult)?.StatusCode ?? StatusCodes.Status403Forbidden;
+        return StatusCodes.Status200OK;
+    }
+
     public async Task<IResult> CompleteAsync(string userId, string id, string status, CancellationToken cancellation)
     {
         await sharing.Loaded.WaitAsync(cancellation);

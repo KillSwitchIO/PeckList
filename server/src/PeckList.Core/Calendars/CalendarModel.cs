@@ -167,3 +167,25 @@ public sealed record EventMarker(string Instance, string TaskId);
 /// <param name="ResourceId">The service's id for what is watched, needed to stop it.</param>
 /// <param name="Expires">When the service stops calling; the engine opens a new one before.</param>
 public sealed record PushChannel(string Id, string ResourceId, DateTimeOffset Expires);
+
+/// <summary>A calendar listed whole, with the person's zone, their today there, and this server's instance id.</summary>
+public sealed record CalendarListing(IReadOnlyList<RemoteEvent> Events, string Zone, DateOnly Today, string Instance);
+
+/// <summary>A task the review lists: what the calendar would get.</summary>
+public sealed record CalendarReviewTask(string TaskId, string Title, string? Date);
+
+/// <summary>An event the review lists, with why it is skipped (a <see cref="ForeignReasons"/> reason or <c>other_server</c>).</summary>
+public sealed record CalendarReviewEvent(string EventId, string Title, string? Date, string? Reason);
+
+/// <summary>
+/// The review before syncing with a tag: tasks to create on the calendar, events to import as tasks,
+/// events skipped with their reasons, and counts of ours that pair with their task and of past events.
+/// </summary>
+public sealed record CalendarReview(
+    IReadOnlyList<CalendarReviewTask> Create, IReadOnlyList<CalendarReviewEvent> Import, IReadOnlyList<CalendarReviewEvent> Skip, int Pairs, int Past);
+
+/// <summary>
+/// Clean up counted or done: PeckList's events to delete, deleted and not (changed since, or the calendar
+/// refused), and those kept because their task came from the calendar, is gone, or isn't the person's.
+/// </summary>
+public sealed record CalendarCleanup(int Events, int Deleted, int Failed, int KeptFromCalendar, int KeptMissing, int KeptOthers);

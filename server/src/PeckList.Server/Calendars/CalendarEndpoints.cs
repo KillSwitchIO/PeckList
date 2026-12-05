@@ -43,7 +43,9 @@ public sealed record CalendarAccountsView(IReadOnlyList<CalendarAccountView> Acc
 public sealed record CalendarConnectRequest(string? ServerUrl, string? Username, string? Password, string? Provider = null);
 
 /// <summary>How to use a calendar: <c>off</c>, <c>show</c>, or <c>sync</c> with a tag (and the list new tasks land in).</summary>
-public sealed record CalendarLinkRequest(string? Mode, string? TagId, string? ListId);
+/// <param name="LeaveOut">Sync only: tasks unticked in the review, left out of this calendar from its first run.</param>
+/// <param name="Skip">Sync only: events unticked in the review (their ids as the review gave them), never imported.</param>
+public sealed record CalendarLinkRequest(string? Mode, string? TagId, string? ListId, IReadOnlyList<string>? LeaveOut = null, IReadOnlyList<string>? Skip = null);
 
 /// <summary>"Make a PeckList calendar" in an account, synced with a tag.</summary>
 public sealed record CalendarCreateRequest(string? Name, string? TagId, string? ListId);
@@ -102,6 +104,9 @@ public static class CalendarEndpoints
 
     /// <summary>The longest a preview waits for the calendar's listing, so a slow service answers 504 rather than holding the request.</summary>
     internal static readonly TimeSpan ImportPreviewWithin = TimeSpan.FromSeconds(30);
+
+    /// <summary>The longest task or event id a review choice takes.</summary>
+    private const int MaxChoiceId = 1024;
 
     /// <summary>The audit entries of connecting and disconnecting a calendar account, any provider; the detail is its kind.</summary>
     public const string ConnectedAudit = "account.calendar-connected";
@@ -214,6 +219,16 @@ public static class CalendarEndpoints
                 tagId = request.TagId;
                 listId = request.ListId;
             }
+            if ((request.LeaveOut?.Count ?? 0) + (request.Skip?.Count ?? 0) > CalendarMassActions.MostTargets
+                || request.LeaveOut?.Any(id => id is not { Length: > 0 and <= MaxChoiceId }) == true
+                || request.Skip?.Any(id => id is not { Length: > 0 and <= MaxChoiceId }) == true)
+            {
+                return Refuse(400, "invalid_choices", $"at most {CalendarMassActions.MostTargets} ids, each of at most {MaxChoiceId} characters");
+            }
+            if ((request.LeaveOut is { Count: > 0 } || request.Skip is { Count: > 0 }) && request.Mode != CalendarModes.Sync)
+            {
+                return Refuse(400, "invalid_choices", "choices from the review go with syncing");
+            }
             // Off from Sync keeps the items, and Sync again with the same tag goes on from them: the pairs
             // keep their snapshots, so the normal three-way merge runs and nothing pairs by marker alone
             // (PL-134 F17). Any other change of use starts over.
@@ -235,11 +250,20 @@ public static class CalendarEndpoints
                 };
                 if (link.NextAttempt is not { } wait || wait <= time.GetUtcNow()) changed = changed with { Problem = null, Failures = 0, NextAttempt = null };
             }
-            // Only the use (and a restart's resets): a run going now keeps its own writes (Dev 1 D2).
-            await store.SetUseAsync(changed, restart, cancellation);
-            // The new use first, then the items: a run of the old use still going can't save its items
-            // after they are cleared (the store checks the use it went by).
-            if (restart) await store.ClearItemsAsync(link.Id, cancellation);
+            // The review's choices, written with the new use (and a restart's clear of the old use's
+            // items and marks) in one transaction, before the run: its first run honours them (Dev 1 1b E4).
+            // Only tasks the person can see: their marks never name anyone else's.
+            var now = time.GetUtcNow();
+            List<CalendarMark> choices =
+            [
+                .. (request.LeaveOut ?? []).Distinct(StringComparer.Ordinal).Where(id => sharing.Index.Viewers(id).Contains(userId))
+                    .Select(id => new CalendarMark(link.Id, CalendarMarks.Task, id, CalendarMarks.LeftOut, null, null, now)),
+                .. (request.Skip ?? []).Distinct(StringComparer.Ordinal)
+                    .Select(id => new CalendarMark(link.Id, CalendarMarks.Event, id, CalendarMarks.Skipped, null, null, now)),
+            ];
+            // Only the use (and a restart's resets): a run going now keeps its own writes (Dev 1 D2). A run
+            // of the old use still going can't save its items after they are cleared (the store checks the use).
+            await store.SetUseAsync(changed, restart, choices, cancellation);
             // Off: its calendar's pushes are no longer wanted.
             if (changed.Mode == CalendarModes.Off) await channels.StopAsync(link, cancellation);
             // Queued, not run here: a first sync can outlast the request (PL-134 live test).
@@ -259,28 +283,8 @@ public static class CalendarEndpoints
         {
             if (await store.LinkAsync(linkId, cancellation) is not { } link || link.AccountId != user.UserId()) return Results.NotFound();
             if (link.ReadOnly) return Refuse(400, "calendar_read_only", "a read-only calendar can only show its events");
-            using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-            bounded.CancelAfter(ImportPreviewWithin);
-            try
-            {
-                return Results.Ok(new CalendarImportPreview(await engine.ImportCountAsync(link, bounded.Token)));
-            }
-            catch (CalendarProblem problem)
-            {
-                // The fixed code only, as a run records it: never the service's own words.
-                return Refuse(502, problem.Code, "the calendar service did not list the calendar");
-            }
-            catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
-            {
-                return Refuse(504, CalendarSync.TimedOut, "the calendar took too long to list");
-            }
-            catch (Exception error) when (!cancellation.IsCancellationRequested)
-            {
-                // A bug, not the calendar's answer. The type only, as a failed run logs it: parsing errors
-                // quote their input, which came from the calendar server.
-                logger.LogError("Calendar link {Link} import preview failed: {Error}{NewLine}{Stack}", linkId, error.GetType().FullName, Environment.NewLine, error.StackTrace);
-                return Refuse(502, CalendarSync.Failed, "the calendar could not be counted");
-            }
+            return await ListedAsync(linkId, "import preview", logger, async bounded => Results.Ok(new CalendarImportPreview(await engine.ImportCountAsync(link, bounded))),
+                cancellation);
         }).RequireRateLimiting(ImportPreviewRateLimit)
             .Doc<CalendarImportPreview>("Count the upcoming events that would become tasks if the calendar synced with a tag")
             .Refuses(400, 404, 429, 502, 504);
@@ -377,6 +381,37 @@ public static class CalendarEndpoints
         return api;
     }
 
+    /// <summary>
+    /// A call that lists the calendar whole for the person (import preview, review, clean up count),
+    /// within <see cref="ImportPreviewWithin"/>: the calendar's problem as its fixed code (502), a
+    /// timeout (504), and a bug logged by type only (502).
+    /// </summary>
+    internal static async Task<IResult> ListedAsync(string linkId, string what, ILogger logger, Func<CancellationToken, Task<IResult>> body, CancellationToken cancellation)
+    {
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        bounded.CancelAfter(ImportPreviewWithin);
+        try
+        {
+            return await body(bounded.Token);
+        }
+        catch (CalendarProblem problem)
+        {
+            // The fixed code only, as a run records it: never the service's own words.
+            return Refuse(502, problem.Code, "the calendar service did not list the calendar");
+        }
+        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+        {
+            return Refuse(504, CalendarSync.TimedOut, "the calendar took too long to list");
+        }
+        catch (Exception error) when (!cancellation.IsCancellationRequested)
+        {
+            // A bug, not the calendar's answer. The type only, as a failed run logs it: parsing errors
+            // quote their input, which came from the calendar server.
+            logger.LogError("Calendar link {Link} {What} failed: {Error}{NewLine}{Stack}", linkId, what, error.GetType().FullName, Environment.NewLine, error.StackTrace);
+            return Refuse(502, CalendarSync.Failed, "the calendar could not be listed");
+        }
+    }
+
     internal static IResult Refuse(int status, string error, string message) => Results.Json(new AdminError(error, message), statusCode: status);
 
     /// <summary>A link to a calendar of an account, as connecting makes them.</summary>
@@ -461,12 +496,12 @@ public static class CalendarEndpoints
         }
     }
 
-    private static IResult? TagProblem(string? tagId, string userId, SharingState sharing) =>
+    internal static IResult? TagProblem(string? tagId, string userId, SharingState sharing) =>
         tagId is not null && sharing.Index.LiveDocOf(tagId, "tags") is not null && sharing.Index.Viewers(tagId).Contains(userId)
             ? null
             : Refuse(400, "unknown_tag", "no tag with this id that you can see");
 
-    private static IResult? ListProblem(string? listId, string userId, SharingState sharing) =>
+    internal static IResult? ListProblem(string? listId, string userId, SharingState sharing) =>
         listId is null || (sharing.Index.LiveDocOf(listId, "lists") is not null && sharing.Index.ListRole(userId, listId) is "owner" or "editor")
             ? null
             : Refuse(400, "unknown_list", "no list with this id you may add to");

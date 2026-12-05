@@ -286,7 +286,15 @@ public interface ICalendarStore
     /// failures and next attempt as given. Without, the pause, Allow once and run state are left as
     /// they are: a change made while a run goes never writes back what it read (Dev 1 D2).
     /// </summary>
-    Task SetUseAsync(CalendarLink link, bool restart, CancellationToken cancellation = default);
+    /// <remarks>
+    /// A restart also clears the items and marks, and <paramref name="choices"/> (the review's left-out
+    /// tasks and skipped events) are written after, all in one transaction: a run starting meanwhile
+    /// sees the old use or the new one with its choices, never the new one without them (Dev 1 1b E4).
+    /// </remarks>
+    Task SetUseAsync(CalendarLink link, bool restart, IReadOnlyList<CalendarMark>? choices = null, CancellationToken cancellation = default);
+
+    /// <summary>Every link, anyone's and in any mode, to the calendar with this provider id.</summary>
+    Task<IReadOnlyList<CalendarLink>> LinksOnCalendarAsync(string remoteId, CancellationToken cancellation = default);
 
     /// <summary>
     /// A run's record on its link: the sync token, task cursor, sync time, problem, failures and next
@@ -362,6 +370,15 @@ public interface ICalendarStore
     /// </summary>
     Task<IReadOnlyList<CalendarHistoryEntry>> HistoryAsync(string accountId, string? linkId, (DateTimeOffset At, string Id)? before, int most,
         CancellationToken cancellation = default);
+
+    /// <summary>A person's entries of one batch (one action across links), oldest first.</summary>
+    Task<IReadOnlyList<CalendarHistoryEntry>> HistoryBatchAsync(string accountId, string batchId, CancellationToken cancellation = default);
+
+    /// <summary>
+    /// Take a batch's Undo: its entries' undo data cleared, so it is taken once. False when the batch
+    /// isn't the person's or has no Undo left (taken already, or never had one).
+    /// </summary>
+    Task<bool> TakeUndoAsync(string accountId, string batchId, CancellationToken cancellation = default);
 
     /// <summary>Remove history entries older than <paramref name="before"/>; how many went.</summary>
     Task<int> PurgeHistoryAsync(DateTimeOffset before, CancellationToken cancellation = default);

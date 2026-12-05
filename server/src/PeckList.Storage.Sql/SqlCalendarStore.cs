@@ -129,8 +129,11 @@ public sealed class SqlCalendarStore(SqlDatabase database) : ICalendarStore
     // transactions, Postgres's write lock), so a check inside a write transaction holds until it commits.
     private const string SameUse = "id = @Id AND mode = @Mode AND COALESCE(tag_id, '') = @Tag";
 
-    public Task SetUseAsync(CalendarLink link, bool restart, CancellationToken cancellation = default) =>
-        ExecuteAsync(
+    public async Task SetUseAsync(CalendarLink link, bool restart, IReadOnlyList<CalendarMark>? choices = null, CancellationToken cancellation = default)
+    {
+        await using var connection = await database.OpenAsync(cancellation);
+        await using var transaction = await database.BeginWriteAsync(connection, cancellation);
+        await connection.ExecuteAsync(new CommandDefinition(
             restart
                 ? """
                   UPDATE calendar_links SET mode = @Mode, tag_id = @TagId, list_id = @ListId, items_tag_id = @ItemsTagId, sync_token = NULL,
@@ -144,7 +147,20 @@ public sealed class SqlCalendarStore(SqlDatabase database) : ICalendarStore
                 link.Id, link.Mode, link.TagId, link.ListId, link.ItemsTagId, link.Problem, Failures = (long)link.Failures,
                 NextAttempt = link.NextAttempt?.ToUnixTimeMilliseconds(),
             },
-            cancellation);
+            transaction, cancellationToken: cancellation));
+        if (restart)
+        {
+            foreach (var sql in new[] { "DELETE FROM calendar_items WHERE link_id = @Id", "DELETE FROM calendar_marks WHERE link_id = @Id" })
+            {
+                await connection.ExecuteAsync(new CommandDefinition(sql, new { link.Id }, transaction, cancellationToken: cancellation));
+            }
+        }
+        if (choices is { Count: > 0 }) await WriteMarksAsync(connection, transaction, link.Id, choices, [], cancellation);
+        await transaction.CommitAsync(cancellation);
+    }
+
+    public Task<IReadOnlyList<CalendarLink>> LinksOnCalendarAsync(string remoteId, CancellationToken cancellation = default) =>
+        LinksWhereAsync("remote_id = @remoteId ORDER BY id", new { remoteId }, cancellation);
 
     public async Task<bool> UpdateLinkRunAsync(CalendarLink link, CancellationToken cancellation = default) =>
         await ChangedAsync(
@@ -342,6 +358,19 @@ public sealed class SqlCalendarStore(SqlDatabase database) : ICalendarStore
             cancellationToken: cancellation));
         return [.. rows.Select(row => row.ToEntry())];
     }
+
+    public async Task<IReadOnlyList<CalendarHistoryEntry>> HistoryBatchAsync(string accountId, string batchId, CancellationToken cancellation = default)
+    {
+        await using var connection = await database.OpenAsync(cancellation);
+        var rows = await connection.QueryAsync<HistoryRow>(new CommandDefinition(
+            $"SELECT {HistoryColumns} FROM calendar_history WHERE account_id = @accountId AND batch_id = @batchId ORDER BY created_at, id",
+            new { accountId, batchId }, cancellationToken: cancellation));
+        return [.. rows.Select(row => row.ToEntry())];
+    }
+
+    public async Task<bool> TakeUndoAsync(string accountId, string batchId, CancellationToken cancellation = default) =>
+        await ChangedAsync("UPDATE calendar_history SET undo_json = NULL WHERE account_id = @accountId AND batch_id = @batchId AND undo_json IS NOT NULL",
+            new { accountId, batchId }, cancellation) > 0;
 
     public Task<int> PurgeHistoryAsync(DateTimeOffset before, CancellationToken cancellation = default) =>
         ChangedAsync("DELETE FROM calendar_history WHERE created_at < @before", new { before = before.ToUnixTimeMilliseconds() }, cancellation);

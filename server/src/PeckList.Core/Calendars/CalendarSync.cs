@@ -229,35 +229,173 @@ public sealed class CalendarSync(
     /// <exception cref="CalendarProblem">The service's answer, as a run would get it.</exception>
     public async Task<int> ImportCountAsync(CalendarLink link, CancellationToken cancellation = default)
     {
+        var listing = await ListAllAsync(link, cancellation);
+        var count = 0;
+        foreach (var remote in listing.Events)
+        {
+            // A listing can be long and each event's rule is the calendar's to word: the preview's own
+            // deadline holds between events.
+            cancellation.ThrowIfCancellationRequested();
+            if (await ImportsAsync(link.AccountId, listing, remote, cancellation)) count++;
+        }
+        return count;
+    }
+
+    /// <summary>
+    /// Whether a run would make a task of the event: importable (<see cref="ImportWindow"/>), and not
+    /// another server's (left to it) nor one of ours whose task the person can see (it pairs with it).
+    /// </summary>
+    private async Task<bool> ImportsAsync(string owner, CalendarListing listing, RemoteEvent remote, CancellationToken cancellation)
+    {
+        if (!ImportWindow.Importable(remote, listing.Today, listing.Zone)) return false;
+        if (remote.Data.Marker is not { } marker) return true;
+        if (marker.Instance != listing.Instance) return false;
+        return !(await entities.GetAsync(marker.TaskId, cancellation) is { Collection: "tasks" } && sharing.Index.Viewers(marker.TaskId).Contains(owner));
+    }
+
+    /// <summary>
+    /// The review before syncing with a tag (spec: Review before syncing): from a full listing, the
+    /// person's tasks the calendar would get, its events that would become tasks, and those it would
+    /// skip with the reason. Events of ours that pair with their task and events in the past are only
+    /// counted. Nothing is written.
+    /// </summary>
+    public async Task<CalendarReview> ReviewAsync(CalendarLink link, string tagId, CancellationToken cancellation = default)
+    {
+        var owner = link.AccountId;
+        var listing = await ListAllAsync(link, cancellation);
+        // Opened again for the tag in use (or kept while Off): the choices made stand.
+        var marks = (link.Mode == CalendarModes.Sync && link.TagId == tagId) || link.ItemsTagId == tagId
+            ? await calendars.MarksAsync(link.Id, cancellation)
+            : [];
+        var leftOut = marks.Where(each => each.Mark == CalendarMarks.LeftOut).Select(each => each.SubjectId).ToHashSet(StringComparer.Ordinal);
+        var skipped = marks.Where(each => each.Mark == CalendarMarks.Skipped).Select(each => each.SubjectId).ToHashSet(StringComparer.Ordinal);
+        var import = new List<RemoteEvent>();
+        var skip = new List<(RemoteEvent Event, string Reason)>();
+        var marked = new HashSet<string>(StringComparer.Ordinal);
+        var (pairs, past) = (0, 0);
+        foreach (var remote in listing.Events)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (remote.Data.Marker is { } marker && marker.Instance == listing.Instance) marked.Add(marker.TaskId);
+            // One moved occurrence, or a cancelled one, goes with its series.
+            if (remote.SeriesId is not null || remote.Cancelled) continue;
+            if (await ImportsAsync(owner, listing, remote, cancellation))
+            {
+                if (skipped.Contains(remote.Id)) skip.Add((remote, CalendarMarks.Skipped));
+                else import.Add(remote);
+            }
+            else if (remote.ForeignReason is { } reason) skip.Add((remote, reason));
+            else if (remote.Data.Marker is { } other && other.Instance != listing.Instance) skip.Add((remote, "other_server"));
+            else if (remote.Data.Marker is not null) pairs++;
+            else past++;
+        }
+        var create = new List<(string TaskId, JsonObject Doc)>();
+        var visible = await entities.GetManyAsync(await entities.VisibleIdsAsync(owner, "tasks", false, cancellation), cancellation);
+        foreach (var task in visible.Where(each => each.Collection == "tasks"))
+        {
+            var doc = task.Doc;
+            if (doc["deletedAt"] is not null || !IsTagged(doc, tagId) || IsClosed(doc) || marked.Contains(task.Id) || leftOut.Contains(task.Id)) continue;
+            try
+            {
+                if (CalendarMapping.EventOf(doc, new EventMarker(listing.Instance, task.Id), listing.Zone) is null) continue;
+            }
+            catch (Exception error) when (error is InvalidOperationException or FormatException or ArgumentException)
+            {
+                // A shared task's writer can store any JSON: a date that doesn't read is no date (Dev 1 1b nit).
+                continue;
+            }
+            create.Add((task.Id, doc));
+        }
+        return new CalendarReview(
+            [.. create.Select(each => new CalendarReviewTask(each.TaskId, CalendarMapping.Plain(each.Doc["title"]), TaskDay(each.Doc)))],
+            [.. import.Select(each => new CalendarReviewEvent(each.Id, each.Data.Summary, each.Data.Start.Value, null))],
+            [.. skip.Select(each => new CalendarReviewEvent(each.Event.Id, each.Event.Data.Summary, each.Event.Data.Start.Value, each.Reason))],
+            pairs, past);
+    }
+
+    /// <summary>A task's date as written: its schedule's start, or its due date.</summary>
+    private static string? TaskDay(JsonObject doc) =>
+        doc["schedule"] is JsonObject schedule && schedule["start"] is JsonValue start && start.TryGetValue<string>(out var day) ? day
+        : doc["due"] is JsonObject due && due["at"] is JsonValue at && at.TryGetValue<string>(out var when) ? when
+        : null;
+
+    /// <summary>
+    /// Clean up (spec: Safety nets): the events on the link's calendar that carry this server's marker
+    /// for a task the person can see that wasn't made from the calendar, counted, and with
+    /// <paramref name="delete"/> deleted. Events whose task came from the calendar (the person's own,
+    /// marked when they became tasks), is gone, or isn't theirs to see stay, and are counted.
+    /// </summary>
+    public async Task<CalendarCleanup> CleanupAsync(CalendarLink link, bool delete, CancellationToken cancellation = default)
+    {
+        var owner = link.AccountId;
+        var listing = await ListAllAsync(link, cancellation);
+        var going = new List<RemoteEvent>();
+        var (fromCalendar, missing, others) = (0, 0, 0);
+        // Events another link on this server pairs on the same calendar (two people syncing it, or the
+        // person's other account), in any mode, items kept while Off included: that link's, not this
+        // one's to clean up (Security 1b N1, Dev 1 1b E3).
+        var theirs = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var other in (await calendars.LinksOnCalendarAsync(link.RemoteId, cancellation)).Where(each => each.Id != link.Id))
+        {
+            theirs.UnionWith((await calendars.ItemsAsync(other.Id, cancellation)).Where(each => each.TaskId is not null).Select(each => each.EventId));
+        }
+        foreach (var remote in listing.Events)
+        {
+            if (remote.SeriesId is not null || remote.Cancelled || remote.Data.Marker is not { } marker || marker.Instance != listing.Instance) continue;
+            if (await entities.GetAsync(marker.TaskId, cancellation) is not { Collection: "tasks" } task) missing++;
+            else if (!sharing.Index.Viewers(marker.TaskId).Contains(owner) || theirs.Contains(remote.Id)) others++;
+            else if (task.Doc["origin"] is JsonValue origin && origin.TryGetValue<string>(out var made) && made == Origin) fromCalendar++;
+            else going.Add(remote);
+        }
+        if (!delete) return new CalendarCleanup(going.Count, 0, 0, fromCalendar, missing, others);
+        var (provider, connection) = await OpenAsync(link, cancellation);
+        var (deleted, failed) = (0, 0);
+        foreach (var remote in going)
+        {
+            try
+            {
+                await provider.DeleteEventAsync(connection, link.RemoteId, remote.Id, remote.Etag, cancellation);
+                deleted++;
+            }
+            catch (CalendarProblem problem) when (problem.Kind == CalendarProblemKind.NotFound)
+            {
+                // Already gone: what was wanted.
+                deleted++;
+            }
+            catch (CalendarProblem problem) when (problem.Kind is CalendarProblemKind.Conflict or CalendarProblemKind.Refused)
+            {
+                // Changed on the calendar since it was listed, or one the calendar keeps: it stays.
+                failed++;
+            }
+            catch (CalendarProblem)
+            {
+                // Signed out, limited or down: the rest wait for another Clean up.
+                failed += going.Count - deleted - failed;
+                break;
+            }
+        }
+        return new CalendarCleanup(going.Count, deleted, failed, fromCalendar, missing, others);
+    }
+
+    /// <summary>The link's calendar listed whole (no sync token), with the person's zone and today and this server's instance.</summary>
+    public async Task<CalendarListing> ListAllAsync(CalendarLink link, CancellationToken cancellation = default)
+    {
+        var (provider, connection) = await OpenAsync(link, cancellation);
+        var listing = await ChangesAsync(provider, connection, link with { SyncToken = null }, cancellation);
+        var zone = await zoneOf(link.AccountId, cancellation);
+        return new CalendarListing(listing.Changed, zone, ImportWindow.Today(time.GetUtcNow(), zone), await instance.GetAsync(cancellation));
+    }
+
+    /// <summary>The provider and a connection for a link's account; a <see cref="CalendarProblem"/> when it can't be reached.</summary>
+    private async Task<(ICalendarProvider Provider, CalendarConnection Connection)> OpenAsync(CalendarLink link, CancellationToken cancellation)
+    {
         var account = await calendars.AccountAsync(link.CalendarAccountId, cancellation)
             ?? throw new CalendarProblem(CalendarProblemKind.NotFound, "calendar_not_found", "the calendar account is gone");
         if (account.Status == CalendarAccount.AuthFailed)
             throw new CalendarProblem(CalendarProblemKind.Auth, account.Problem ?? "calendar_auth_failed", "the calendar account needs signing in again");
         var provider = Provider(account.Provider)
             ?? throw new CalendarProblem(CalendarProblemKind.Refused, "calendar_unavailable", "this server can't reach that kind of calendar");
-        var connection = await ConnectionAsync(account, cancellation);
-        var listing = await ChangesAsync(provider, connection, link with { SyncToken = null }, cancellation);
-        var zone = await zoneOf(link.AccountId, cancellation);
-        var today = ImportWindow.Today(time.GetUtcNow(), zone);
-        var mine = await instance.GetAsync(cancellation);
-        var count = 0;
-        foreach (var remote in listing.Changed)
-        {
-            // A listing can be long and each event's rule is the calendar's to word: the preview's own
-            // deadline holds between events.
-            cancellation.ThrowIfCancellationRequested();
-            if (!ImportWindow.Importable(remote, today, zone)) continue;
-            if (remote.Data.Marker is { } marker)
-            {
-                // Another server's event is left to it; one of ours pairs with its task when the person
-                // can see that task, as a run decides it. Otherwise a run makes a task of it, as here.
-                if (marker.Instance != mine) continue;
-                if (await entities.GetAsync(marker.TaskId, cancellation) is { Collection: "tasks" }
-                    && sharing.Index.Viewers(marker.TaskId).Contains(link.AccountId)) continue;
-            }
-            count++;
-        }
-        return count;
+        return (provider, await ConnectionAsync(account, cancellation));
     }
 
     /// <summary>Records a failed run on the link: the problem, one more failure, and the wait before the next try.</summary>
@@ -578,10 +716,16 @@ public sealed class CalendarSync(
             if (marks.TryGetValue((kind, subject, mark), out var had)) markRemoved[(kind, subject, mark)] = new CalendarMarkKey(kind, subject, mark, had.UpdatedAt);
         }
 
-        /// <summary>Allow-delete marks of tasks with no event left: nothing for them to allow.</summary>
+        /// <summary>
+        /// Allow-delete marks with nothing left to allow: the task has no event, or this run found it
+        /// paired and on the calendar still (the removal was undone or reversed, or the mass action
+        /// stopped between its mark and its correction), so a later delete of it is counted again
+        /// (Security 1b M1).
+        /// </summary>
         private void ForgetUnusedAllowDeletes()
         {
-            foreach (var mark in marks.Values.Where(each => each.Mark == CalendarMarks.AllowDelete && !byTask.ContainsKey(each.SubjectId)))
+            foreach (var mark in marks.Values.Where(each => each.Mark == CalendarMarks.AllowDelete
+                && (!byTask.ContainsKey(each.SubjectId) || (docs.TryGetValue(each.SubjectId, out var doc) && InScope(each.SubjectId, doc)))))
             {
                 Unmark(mark.Kind, mark.SubjectId, mark.Mark);
             }

@@ -137,6 +137,45 @@ public sealed class CalendarManagerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_allow_delete_on_a_task_found_on_the_calendar_still_is_forgotten_and_its_later_delete_is_counted()
+    {
+        // Security 1b M1: a removal undone (or the tag put back) before the run leaves the marks behind.
+        var ids = new List<string>();
+        for (var n = 1; n <= 21; n++) ids.Add(await rig.AddTaskAsync($"Task {n}", CalendarRig.Day("2026-12-04")));
+        await rig.RunAsync();
+        foreach (var id in ids) await rig.MarkAsync(CalendarMarks.Task, id, CalendarMarks.AllowDelete);
+        rig.Time.Advance(TimeSpan.FromMinutes(1));
+        foreach (var id in ids) await rig.EditTaskAsync(id, new JsonObject { ["notes"] = "still here" });
+
+        var kept = await rig.RunAsync();
+
+        Assert.Equal(0, kept.EventsDeleted);
+        Assert.DoesNotContain(await MarksAsync(), mark => mark.Mark == CalendarMarks.AllowDelete);
+        foreach (var id in ids) await rig.EditTaskAsync(id, new JsonObject { ["deletedAt"] = rig.Clock.Now() });
+        var trashed = await rig.RunAsync();
+        Assert.NotNull(trashed.Guard);
+        Assert.Equal(21, rig.Fake.Events(rig.CalendarId).Count);
+    }
+
+    [Fact]
+    public async Task Clean_up_leaves_the_events_another_link_on_the_same_calendar_pairs_even_while_it_is_off()
+    {
+        // Dev 1 1b E3: the person's other account on the same calendar, Off with its items kept (F17).
+        await rig.AddTaskAsync("Dentist", CalendarRig.Day("2026-12-04"));
+        await rig.RunAsync();
+        await rig.Calendars.SaveLinkAsync(CalendarRig.NewLink("link2", rig.CalendarId, CalendarRig.Tag) with
+        {
+            CalendarAccountId = "acct2", Mode = CalendarModes.Off, TagId = null, ItemsTagId = CalendarRig.Tag,
+        }, Token);
+        var item = Assert.Single(await rig.Calendars.ItemsAsync(rig.LinkId, Token));
+        await rig.Calendars.SaveItemsAsync("link2", [item with { LinkId = "link2" }], [], Token);
+
+        var count = await rig.Engine.CleanupAsync(await LinkAsync(), delete: false, Token);
+
+        Assert.Equal((0, 1), (count.Events, count.KeptOthers));
+    }
+
+    [Fact]
     public async Task A_refused_create_needs_attention_and_retry_sends_it_again()
     {
         var id = await rig.AddTaskAsync("Dentist", CalendarRig.Day("2026-11-30"));
