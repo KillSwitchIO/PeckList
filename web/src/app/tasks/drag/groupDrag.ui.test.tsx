@@ -39,7 +39,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 /** Press on a row's title and move the pointer to another row's middle, then let go. */
-function dragOnto(title: string, onto: string, offset = 5, mark = 'drop-line') {
+function dragOnto(title: string, onto: string, offset = 5, mark = 'drop-slot') {
   const rows = [...document.querySelectorAll('[data-drag-row]')];
   const y = (name: string) =>
     TOP +
@@ -55,7 +55,7 @@ function dragOnto(title: string, onto: string, offset = 5, mark = 'drop-line') {
   fireEvent.pointerUp(window);
 }
 
-/** As dragOnto, where letting go changes nothing: no line, no group lit up. */
+/** As dragOnto, where letting go changes nothing: no slot, no group lit up, its old place open. */
 function dragOntoNowhere(title: string, onto: string) {
   const rows = [...document.querySelectorAll('[data-drag-row]')];
   const y = (name: string) =>
@@ -68,8 +68,9 @@ function dragOntoNowhere(title: string, onto: string) {
   fireEvent.pointerMove(window, { clientX: 300, clientY: y(title) - 10 });
   fireEvent.pointerMove(window, { clientX: 300, clientY: y(onto) });
   expect(screen.getByTestId('drag-card')).toHaveTextContent(title);
-  expect(screen.queryByTestId('drop-line')).toBeNull();
+  expect(screen.queryByTestId('drop-slot')).toBeNull();
   expect(screen.queryByTestId('drop-group')).toBeNull();
+  expect(screen.getByTestId('drop-home')).toBeInTheDocument();
   fireEvent.pointerUp(window);
 }
 
@@ -270,7 +271,7 @@ describe('dragging tasks between groups', () => {
     });
     fireEvent.pointerMove(window, { clientX: 300, clientY: y(last!) - 10 });
     fireEvent.pointerMove(window, { clientX: 300, clientY: y(first!) - 16 });
-    expect(screen.getByTestId('drop-line')).toBeInTheDocument();
+    expect(screen.getByTestId('drop-slot')).toBeInTheDocument();
     expect(screen.queryByTestId('drop-group')).toBeNull();
     fireEvent.pointerUp(window);
     await waitFor(() => expect(pinned()).toEqual(['Pin three', 'Pin one', 'Pin two']));

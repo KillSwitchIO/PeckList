@@ -8,6 +8,7 @@ import { mockViewport, renderApp, testStore } from '../../../test/renderApp.tsx'
 
 const ROW = 40;
 const TOP = 100;
+const CANCEL = { x: 40, y: 600 };
 
 beforeEach(() => {
   localStorage.clear();
@@ -29,6 +30,10 @@ beforeEach(() => {
       }) as DOMRect;
     if (this.hasAttribute('data-drag-row')) return box(TOP + rows.indexOf(this) * ROW, ROW);
     if (this.hasAttribute('data-drag-zone')) return box(TOP, rows.length * ROW);
+    // The Cancel circle, bottom left.
+    if (this.getAttribute('data-testid') === 'drag-cancel') {
+      return { ...box(CANCEL.y - 24, 48), left: CANCEL.x - 24, right: CANCEL.x + 24, width: 48 };
+    }
     return box(0, 0);
   });
 });
@@ -81,10 +86,10 @@ describe('dragging tasks in a list', () => {
     const { outline } = await chores();
     // Fold up above Wash.
     const release = drag('Fold', { x: 300, y: TOP + 5 });
-    expect(screen.getByTestId('drop-line')).toBeInTheDocument();
+    expect(screen.getByTestId('drop-slot')).toBeInTheDocument();
     release();
     await waitFor(() => expect(outline()).toEqual(['Fold', 'Wash', 'Dry']));
-    expect(screen.queryByTestId('drop-line')).toBeNull();
+    expect(screen.queryByTestId('drop-slot')).toBeNull();
   });
 
   it('nests when pulled right, under the task above', async () => {
@@ -102,7 +107,7 @@ describe('dragging tasks in a list', () => {
     // Fold onto the middle of Wash: outlined, then nested as Wash's last subtask.
     const release = drag('Fold', { x: 300, y: TOP + ROW / 2 });
     expect(screen.getByTestId('drop-onto')).toBeInTheDocument();
-    expect(screen.queryByTestId('drop-line')).toBeNull();
+    expect(screen.queryByTestId('drop-slot')).toBeNull();
     release();
     await waitFor(() => expect(outline()).toEqual(['Wash', '  Fold', 'Dry']));
     expect(screen.getByText('Moved under Wash')).toBeInTheDocument();
@@ -115,9 +120,65 @@ describe('dragging tasks in a list', () => {
     const { outline } = await chores();
     drag('Fold', { x: 300, y: TOP + 5 });
     fireEvent.keyDown(window, { key: 'Escape' });
-    expect(screen.queryByTestId('drop-line')).toBeNull();
+    expect(screen.queryByTestId('drop-slot')).toBeNull();
     fireEvent.pointerUp(window);
     expect(outline()).toEqual(['Wash', 'Dry', 'Fold']);
+  });
+
+  it('the task lifts out and the rows part where it will land, then close up', async () => {
+    const { outline } = await chores();
+    const li = (title: string) =>
+      screen
+        .getByRole('button', { name: `Open ${title}` })
+        .closest<HTMLElement>('[data-drag-row]')!;
+    // Lifted: its row folds away and its place stays open as the gap, so nothing moves yet.
+    const release = drag('Fold', { x: 300, y: TOP + 2 * ROW + 25 });
+    expect(li('Fold').style.height).toBe('0px');
+    expect(li('Dry').style.paddingBottom).toBe(`${ROW}px`);
+    expect(screen.getByTestId('drop-slot')).toBeInTheDocument();
+    // Up above Wash: the gap opens there.
+    fireEvent.pointerMove(window, { clientX: 300, clientY: TOP + 5 });
+    expect(li('Wash').style.paddingTop).toBe(`${ROW}px`);
+    expect(li('Dry').style.paddingBottom).toBe('');
+    // Wash moved down for the gap: its top half, where it now shows, keeps the gap above it.
+    fireEvent.pointerMove(window, { clientX: 300, clientY: TOP + ROW + 5 });
+    expect(li('Wash').style.paddingTop).toBe(`${ROW}px`);
+    // Near Wash's bottom edge as it now shows (its middle would nest), the gap moves under it.
+    fireEvent.pointerMove(window, { clientX: 300, clientY: TOP + ROW + 33 });
+    expect(li('Wash').style.paddingTop).toBe('');
+    expect(li('Dry').style.paddingTop).toBe(`${ROW}px`);
+    release();
+    await waitFor(() => expect(outline()).toEqual(['Wash', 'Fold', 'Dry']));
+    // Every row as it was.
+    for (const title of ['Wash', 'Dry', 'Fold']) {
+      expect(li(title).style.paddingTop).toBe('');
+      expect(li(title).style.height).toBe('');
+    }
+    expect(screen.queryByTestId('drag-cancel')).toBeNull();
+  });
+
+  it('let go on Cancel, in the Undo spot, puts it back with nothing to undo', async () => {
+    const { outline } = await chores();
+    drag('Fold', { x: 300, y: TOP + 5 });
+    const cancel = screen.getByTestId('drag-cancel');
+    expect(cancel).toHaveTextContent('Cancel');
+    expect(cancel).not.toHaveAttribute('data-hot');
+    // Onto the circle: it lights up and the gap goes back where Fold was.
+    fireEvent.pointerMove(window, { clientX: CANCEL.x + 10, clientY: CANCEL.y - 10 });
+    expect(screen.getByTestId('drag-cancel')).toHaveAttribute('data-hot', 'true');
+    expect(screen.getByTestId('drop-home')).toBeInTheDocument();
+    expect(screen.queryByTestId('drop-slot')).toBeNull();
+    fireEvent.pointerUp(window);
+    expect(screen.queryByTestId('drag-cancel')).toBeNull();
+    expect(outline()).toEqual(['Wash', 'Dry', 'Fold']);
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    // Off it again before letting go, the drag goes on as usual.
+    const release = drag('Fold', { x: 300, y: TOP + 5 });
+    fireEvent.pointerMove(window, { clientX: CANCEL.x, clientY: CANCEL.y });
+    fireEvent.pointerMove(window, { clientX: 300, clientY: TOP + 5 });
+    expect(screen.getByTestId('drag-cancel')).not.toHaveAttribute('data-hot');
+    release();
+    await waitFor(() => expect(outline()).toEqual(['Fold', 'Wash', 'Dry']));
   });
 
   it('a click without moving still opens the task', async () => {
