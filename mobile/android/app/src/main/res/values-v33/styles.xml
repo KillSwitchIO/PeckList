@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The bird on every launch screen, even when whatever opens the app asks Android 13 and
+         later for a plain one (the background alone until the page paints its own bird). -->
+    <style name="LaunchScreenBase" parent="Theme.SplashScreen">
+        <item name="android:windowSplashScreenBehavior">icon_preferred</item>
+    </style>
+</resources>
