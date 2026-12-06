@@ -266,6 +266,22 @@ app (ADR-0017 in the project notes). There is no second copy of the UI.
 - **Icon and launch screen**: vector drawables drawn from `web/public/icon.svg` (adaptive icon
   with a monochrome layer for themed icons, and a legacy one for Android 7); the launch screen
   uses the web app's background colors, light and dark.
+- **Light or dark before the page**: the launch screen, the window behind the system bars and the
+  WebView's own background follow the theme picked in Settings > Appearance, not only the phone's.
+  The web app hands it to the shell with `setTheme` (shell api 20,
+  `web/src/app/native/nativeTheme.ts`). `NightMode.java` passes it to
+  `UiModeManager.setApplicationNightMode` from Android 12, which also draws the next launch screen
+  in it. Below Android 12 it goes to AppCompat, which the app's window follows from its first frame;
+  the system's own launch screen there still follows the phone. The bars' icons follow a change
+  made while the app is open (`MainActivity.onConfigurationChanged`).
+- **One place for the start-up mark**: the launch screen draws the bird in the middle of the whole
+  screen, and the page draws it in the middle of the WebView, which sits between the system bars.
+  So the shell tells the page, before its scripts run, how far apart the two are
+  (`LaunchPlace.java`, `window.pecklistLaunchNudge`), and `public/boot.js` moves the page's mark
+  by that much. The bars' padding is on the content, not the whole window, so the launch screen
+  stays full size as it hands over. Then `MainActivity.handOver` asks the page where its mark is
+  and moves the launch screen's icon there: by nothing on a current page, or to the middle of the
+  WebView for an older web build from a server.
 - **Provider sign-in**: the plugin catches the WebView's move to `/auth/oidc/<name>/login` and
   opens `/auth/app/handoff` in a Custom Tab instead, with a PKCE challenge. The server signs the
   tab in through the provider, asks the person to confirm, and sends the tab to

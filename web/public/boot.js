@@ -10,3 +10,12 @@ try {
 } catch {
   // No storage (a private window): the device's light or dark it is.
 }
+// In the Android app: the start-up mark in the middle of the screen, where the phone's launch screen
+// draws it, not in the middle of the page between the system bars (the shell's LaunchPlace says how
+// far, in CSS px), so the hand-over from one to the other doesn't move it.
+{
+  const nudge = window.pecklistLaunchNudge;
+  if (typeof nudge === 'number' && Number.isFinite(nudge) && Math.abs(nudge) < 200) {
+    document.documentElement.style.setProperty('--pl-launch-nudge', `${nudge}px`);
+  }
+}

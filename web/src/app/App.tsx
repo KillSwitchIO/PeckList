@@ -8,6 +8,7 @@ import { ListShortcuts } from './native/listShortcuts.ts';
 import { PhoneChannelSync } from './native/phoneChannels.ts';
 import { NativeLanguage } from './native/nativeLanguage.ts';
 import { NativeClock } from './native/nativeClock.ts';
+import { NativeTheme } from './native/nativeTheme.ts';
 import { PushClock } from './reminders/PushClock.tsx';
 import { SaveSignIn } from './native/saveSignIn.ts';
 import { WidgetFeed } from './native/widgetFeed.ts';
@@ -45,6 +46,7 @@ export function App() {
           <SaveSignIn />
           <NativeLanguage />
           <NativeClock />
+          <NativeTheme />
           <PushClock />
           <BackgroundCheckPrompt />
           {/* Inside the providers: only once the workspace is open (FetchAhead). */}

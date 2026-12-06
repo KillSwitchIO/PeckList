@@ -141,6 +141,8 @@ dependencies {
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
     implementation "androidx.browser:browser:$androidxBrowserVersion"
+    // Already in the app through Capacitor; the page's start-up mark is told where to go (LaunchPlace).
+    implementation "androidx.webkit:webkit:$androidxWebkitVersion"
     testImplementation "junit:junit:$junitVersion"
     // Test-only, never in the APK: Android's own SQLite in the JVM for NativeStoreTest.
     testImplementation "org.robolectric:robolectric:$robolectricVersion"

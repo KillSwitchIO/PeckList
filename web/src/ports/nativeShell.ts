@@ -273,4 +273,9 @@ export interface NativeShell {
    * the app; null: the phone's own setting, read live.
    */
   setClock?(twentyFour: boolean | null): Promise<void>;
+  /**
+   * Api 20: light, dark or the phone's own as picked in Settings, for what Android draws before the
+   * page: the launch screen, the window and the WebView behind the page.
+   */
+  setTheme?(mode: 'light' | 'dark' | 'system'): Promise<void>;
 }

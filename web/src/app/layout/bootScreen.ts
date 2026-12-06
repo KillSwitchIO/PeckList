@@ -3,8 +3,10 @@
 // One copy for every stage of a start: the page's own HTML has it before any script runs
 // (vite.config.ts writes it into index.html), and LoadingScreen shows the same while the app
 // waits. The circle is where and as big as the Android app's launch screen draws it (160 dp in
-// the middle, ic_launch_mark.xml), so the hand-over from the phone's screen to the page doesn't
-// move. Plain text (no React, no MUI): it is in the page before the app's code loads.
+// the middle of the screen, ic_launch_mark.xml; public/boot.js moves it there from the middle of the
+// page, which in the app sits between the system bars), so the hand-over from the phone's screen
+// to the page doesn't move. Plain text (no React, no MUI): it is in the page before the app's code
+// loads.
 
 /** Forest, the palette a workspace starts with (core/palette.ts), light and dark. */
 const LIGHT = '--pl-boot-bg:#FAFAF7;--pl-boot-track:#DCEBD3;--pl-boot-arc:#548049';
@@ -20,7 +22,7 @@ export const BOOT_SCREEN_CSS = [
   `@media (prefers-color-scheme:dark){:root:not([data-boot-theme=light]){${DARK}}}`,
   `:root[data-boot-theme=dark]{${DARK}}`,
   '.pl-boot{position:fixed;inset:0;display:grid;place-items:center;background:var(--pl-boot-bg)}',
-  '.pl-boot-mark{position:relative;width:160px;height:160px}',
+  '.pl-boot-mark{position:relative;width:160px;height:160px;transform:translateY(var(--pl-launch-nudge,0px))}',
   '.pl-boot-mark svg{display:block;width:160px;height:160px}',
   // The ring waits a second before it shows, as LoadingScreen does (SPINNER_AFTER_MS).
   '.pl-boot-spin{position:absolute;inset:-14px;box-sizing:border-box;border-radius:50%;' +

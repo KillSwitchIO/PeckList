@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import bootScript from '../../../public/boot.js?raw';
 import { buildPalette } from '../../core/palette.ts';
 import { BOOT_SCREEN_CSS, BOOT_SCREEN_HTML } from './bootScreen.ts';
 
@@ -40,5 +41,37 @@ describe('the start-up screen', () => {
     expect(page.querySelector('.pl-boot-mark svg circle')).toHaveAttribute('fill', '#3C5436');
     expect(page.querySelector('.pl-boot-spin')).not.toBeNull();
     expect(BOOT_SCREEN_CSS).toMatch(/\.pl-boot-spin\{[^}]*animation:pl-boot-in \.2s ease-out 1s/);
+  });
+
+  describe('in the Android app', () => {
+    afterEach(() => {
+      delete (window as { pecklistLaunchNudge?: unknown }).pecklistLaunchNudge;
+      document.documentElement.removeAttribute('style');
+    });
+
+    /** public/boot.js, as the page runs it before its first paint. */
+    const runBootScript = () => {
+      new Function(bootScript)();
+    };
+
+    it('puts the bird where the phone’s launch screen draws it, not in the middle of the page (Ben, rc.4)', () => {
+      // The shell says how far (LaunchPlace): half the difference of the system bars, up.
+      (window as { pecklistLaunchNudge?: unknown }).pecklistLaunchNudge = -13.1;
+      runBootScript();
+      expect(document.documentElement.style.getPropertyValue('--pl-launch-nudge')).toBe('-13.1px');
+      expect(BOOT_SCREEN_CSS).toMatch(
+        /\.pl-boot-mark\{[^}]*transform:translateY\(var\(--pl-launch-nudge,0px\)\)/,
+      );
+    });
+
+    it('leaves the bird in the middle of the page anywhere else, or for a value it can’t use', () => {
+      runBootScript();
+      expect(document.documentElement.style.getPropertyValue('--pl-launch-nudge')).toBe('');
+      for (const odd of ['-13', Number.NaN, 5000]) {
+        (window as { pecklistLaunchNudge?: unknown }).pecklistLaunchNudge = odd;
+        runBootScript();
+        expect(document.documentElement.style.getPropertyValue('--pl-launch-nudge')).toBe('');
+      }
+    });
   });
 });

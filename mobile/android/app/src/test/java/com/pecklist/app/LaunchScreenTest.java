@@ -93,6 +93,45 @@ public class LaunchScreenTest {
         assertTrue(squeezed(mark).contains(squeezed(bird)));
     }
 
+    /**
+     * Behind the status and navigation bars, after the launch screen: the app's own background,
+     * light or dark. AppCompat's (#303030 in dark) drew a lighter band above and below the dark
+     * page (Ben, 0.18.0-rc.4).
+     */
+    @Test
+    public void theWindowBehindTheBarsIsTheAppsBackground() throws Exception {
+        Element app = style("values", "AppTheme.NoActionBar");
+        assertEquals("@style/AppTheme.NoActionBar", item(style("values", "AppTheme.NoActionBarLaunch"), "postSplashScreenTheme"));
+        assertEquals("@color/system_bars", item(app, "android:windowBackground"));
+        for (String values : new String[] {"values", "values-night"}) {
+            assertEquals(values, color(values, "launch_background"), color(values, "system_bars"));
+        }
+    }
+
+    /**
+     * Light and dark are the same screens in other colours: a night folder holds colours only, no
+     * sizes, styles or drawables of its own that would put anything elsewhere in the dark.
+     */
+    @Test
+    public void darkChangesOnlyColours() throws Exception {
+        File[] folders = new File(RES).listFiles();
+        assertNotNull(folders);
+        for (File folder : folders) {
+            if (!folder.getName().contains("night")) continue;
+            assertTrue(folder.getName(), folder.getName().startsWith("values-night"));
+            for (String file : folder.list()) assertEquals(folder.getName(), "colors.xml", file);
+        }
+    }
+
+    private static String color(String values, String name) throws Exception {
+        NodeList colors = xml(RES + values + "/colors.xml").getElementsByTagName("color");
+        for (int i = 0; i < colors.getLength(); i++) {
+            Element color = (Element) colors.item(i);
+            if (name.equals(color.getAttribute("name"))) return color.getTextContent().trim();
+        }
+        throw new AssertionError("no color " + name + " in " + values);
+    }
+
     private static String read(String path) throws Exception {
         return new String(Files.readAllBytes(new File(path).toPath()), StandardCharsets.UTF_8);
     }
