@@ -15,7 +15,7 @@ home screen or start menu, and works offline. Installing needs HTTPS (or `localh
 ## The Android app
 
 The Android app is the same PeckList in a native shell, with reminders that arrive on time with
-the app closed and sign-in through your real browser. Installing it (from the release page or
+the app closed and sign-in through your real browser. Installing it (from [Downloads](../install/downloads.md) or
 with Obtainium), connecting, the browser sign-in and notifications are on their own page:
 [the Android app](android-app.md).
 

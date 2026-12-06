@@ -1,6 +1,6 @@
 # Windows
 
-Each [release](https://gitlab.com/killswitch10/pecklist/-/releases) has an installer for **Windows
+The [Downloads](downloads.md) page has an installer for **Windows
 x64** (Windows 10, 11, Server 2019 and later; it also runs on Windows on ARM): the server as a
 Windows service and the `pecklist` command line, with everything they need built in. A portable zip
 is there too, for running the server from a folder.
@@ -19,7 +19,7 @@ Control**. Where it is on, run the server in [Docker Desktop](docker.md), or the
 
 ## Install
 
-Download `pecklist-setup-<version>-x64.exe` from the release page and run it. Both parts are ticked:
+Download `pecklist-setup-<version>-x64.exe` from [Downloads](downloads.md) and run it. Both parts are ticked:
 
 - **Server (Windows service):** the **PeckList** service, started now and with Windows.
 - **Command line:** `pecklist` on PATH (the arm64 build on Windows on ARM). Untick the server for

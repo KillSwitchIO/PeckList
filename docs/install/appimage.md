@@ -1,8 +1,7 @@
 # AppImage
 
 An AppImage is one file you download, mark as runnable and start: nothing to install and nothing
-left behind when you delete it. Each [release](https://gitlab.com/killswitch10/pecklist/-/releases)
-has two, for **x64** and **arm64**:
+left behind when you delete it. [Downloads](downloads.md) has two, for **x64** and **arm64**:
 
 | File                                 | What                                                    |
 | ------------------------------------ | ------------------------------------------------------- |

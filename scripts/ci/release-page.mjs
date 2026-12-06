@@ -49,6 +49,12 @@ export const isDownload = (file) =>
   file === 'SHA256SUMS';
 
 /**
+ * The Google Play bundle: uploaded with the other downloads (the Play Console takes it from the
+ * package registry) but not linked on the release page, where nobody installs it.
+ */
+export const isPlayBundle = (file) => file.endsWith('.aab');
+
+/**
  * SHA256SUMS naming each file both ways: a file saved from the release page has the version in its
  * name, and one fetched through a `latest` link, as the install guides do, does not.
  */
@@ -107,6 +113,38 @@ export function signatureText({ sums, image, projectUrl }) {
 export const publishedLine = (iso) =>
   `Published ${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC. GitLab lists a pre-release just before the newest full release, hence the earlier date and the Historical release badge: that keeps GitLab's latest-release link, which installed servers and the install guides follow, on a full release.`;
 
+/**
+ * The docs page that lists a release's files: the site's root for a release (its docs go live with
+ * it), Next for a pre-release (the numbered versions stay as released).
+ */
+export const downloadsPage = (prerelease) =>
+  `https://docs.pecklist.com/${prerelease ? 'next/' : ''}install/downloads/`;
+
+/**
+ * The few downloads most people want, as a table at the top of the release page: the rest is under
+ * Assets and on the docs' Downloads page. With the release's tag each row links to that release's
+ * own file; without one (no tag known) the names are plain text.
+ * @param {{ image: string, version: string, projectUrl: string, tag?: string, prerelease?: boolean }} release
+ */
+export function downloadTable({ image, version, projectUrl, tag, prerelease = false }) {
+  const link = (file) => {
+    const saved = versionedName(file, version);
+    return tag
+      ? `[\`${saved}\`](${projectUrl}/-/releases/${tag}/downloads/${file})`
+      : `\`${saved}\``;
+  };
+  return `| Get | Download |
+| --- | --- |
+| PeckList server on Windows | ${link('pecklist-setup-x64.exe')} |
+| PeckList for Android | ${link('pecklist-android.apk')} |
+| Linux AppImage, x64 | ${link('pecklist-server-linux-x64.AppImage')} |
+| Linux AppImage, arm64 | ${link('pecklist-server-linux-arm64.AppImage')} |
+| Docker image | \`docker pull ${image}:${version}\` |
+| Checksums and their signature | ${link('SHA256SUMS')}, ${link('SHA256SUMS.sigstore.json')} |
+
+Everything else is under **Assets** below. [All downloads](${downloadsPage(prerelease)}) explains each file.`;
+}
+
 /** The release page's text around the changelog section. */
 export function describeRelease({
   notes,
@@ -114,11 +152,14 @@ export function describeRelease({
   version,
   prerelease,
   projectUrl,
+  tag = undefined,
   signed = undefined,
   imageSigned = undefined,
   publishedAt = new Date().toISOString(),
 }) {
-  return `${notes}
+  return `${downloadTable({ image, version, projectUrl, tag, prerelease })}
+
+${notes}
 
 ## Install
 
@@ -140,8 +181,7 @@ the [documentation](https://docs.pecklist.com/).
   \`pecklist-cli-<platform>-portable\` (the command line as one file, also for Windows on ARM).
 - **AppImage:** \`pecklist-server-linux-x64-${version}.AppImage\` (the server, to try on a desktop) and
   \`pecklist-cli-linux-x64-${version}.AppImage\`, also for arm64.
-- **Android:** \`pecklist-android-${version}.apk\`. \`pecklist-play-${version}.aab\` is the same app as a bundle
-  for Google Play, which only the Play Console installs.
+- **Android:** \`pecklist-android-${version}.apk\`.
 
 The command line talks to any server: \`pecklist login --server https://...\`, then \`pecklist tasks add ...\`; see
 the [command line docs](https://docs.pecklist.com/reference/cli).${signatureText({

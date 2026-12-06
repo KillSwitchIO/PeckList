@@ -35,8 +35,8 @@ pages and tells you when there is a new version.
 </TabItem>
 <TabItem value="download-the-apk" label="Download the APK">
 
-1. Open the [latest release](https://gitlab.com/killswitch10/pecklist/-/releases) on the phone.
-2. Download `pecklist-android-<version>.apk`.
+1. Open [Downloads](../install/downloads.md) on the phone.
+2. Tap the Android download (`pecklist-android.apk`).
 3. Open it and allow your browser to install apps when Android asks.
 
 To check the download, compare its SHA-256 with its line in the
