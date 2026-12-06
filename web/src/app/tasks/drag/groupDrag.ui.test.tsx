@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays, localTimeZone, todayIn } from '../../../core/dates.ts';
 import { createList, inboxList } from '../../../core/lists.ts';
-import { createTask } from '../../../core/tasks.ts';
+import { createTask, setPinned } from '../../../core/tasks.ts';
 import type { WorkspaceFile } from '../../../core/types.ts';
 import { mockViewport, renderApp, testStore } from '../../../test/renderApp.tsx';
 
@@ -52,6 +52,24 @@ function dragOnto(title: string, onto: string, offset = 5, mark = 'drop-line') {
   fireEvent.pointerMove(window, { clientX: 300, clientY: y(onto) + offset });
   expect(screen.getByTestId(mark)).toBeInTheDocument();
   expect(screen.getByTestId('drag-card')).toHaveTextContent(title);
+  fireEvent.pointerUp(window);
+}
+
+/** As dragOnto, where letting go changes nothing: no line, no group lit up. */
+function dragOntoNowhere(title: string, onto: string) {
+  const rows = [...document.querySelectorAll('[data-drag-row]')];
+  const y = (name: string) =>
+    TOP +
+    rows.indexOf(screen.getByRole('button', { name: `Open ${name}` }).closest('[data-drag-row]')!) *
+      ROW +
+    ROW / 2;
+  const from = screen.getByRole('button', { name: `Open ${title}` });
+  fireEvent.pointerDown(from, { button: 0, clientX: 300, clientY: y(title), pointerType: 'mouse' });
+  fireEvent.pointerMove(window, { clientX: 300, clientY: y(title) - 10 });
+  fireEvent.pointerMove(window, { clientX: 300, clientY: y(onto) });
+  expect(screen.getByTestId('drag-card')).toHaveTextContent(title);
+  expect(screen.queryByTestId('drop-line')).toBeNull();
+  expect(screen.queryByTestId('drop-group')).toBeNull();
   fireEvent.pointerUp(window);
 }
 
@@ -155,7 +173,9 @@ describe('dragging tasks between groups', () => {
     });
   });
 
-  it('within Overdue (which takes nothing) shows no landing place and changes nothing', async () => {
+  // 0.18.0-rc.3 (Ben, Android 16): in Today and Upcoming a drag within Overdue followed the finger
+  // with no line and went back where it started, as Overdue takes no drops.
+  it('within Overdue, a drag puts it in a new place there and keeps its date', async () => {
     const store = testStore();
     await store.getState().init();
     const today = todayIn(localTimeZone(), Date.now());
@@ -170,6 +190,7 @@ describe('dragging tasks between groups', () => {
       for (const [title, date] of [
         ['Old bill', addDays(today, -2)],
         ['Old call', addDays(today, -3)],
+        ['Old note', addDays(today, -1)],
         ['Walk dog', today],
       ] as const) {
         next = createTask(ctx, next, {
@@ -183,32 +204,78 @@ describe('dragging tasks between groups', () => {
     await store.getState().flush();
     await renderApp('/today', store);
     await screen.findByRole('button', { name: 'Open Old bill' });
-    const before = JSON.stringify(
-      store.getState().workspace!.entities.tasks.map((task) => task.schedule),
-    );
-    const rows = [...document.querySelectorAll('[data-drag-row]')];
-    const y = (name: string) =>
-      TOP +
-      rows.indexOf(
-        screen.getByRole('button', { name: `Open ${name}` }).closest('[data-drag-row]')!,
-      ) *
-        ROW +
-      ROW / 2;
-    const from = screen.getByRole('button', { name: 'Open Old call' });
-    fireEvent.pointerDown(from, {
+    const schedules = () =>
+      JSON.stringify(store.getState().workspace!.entities.tasks.map((task) => task.schedule));
+    const before = schedules();
+    const overdue = () =>
+      [...document.querySelectorAll<HTMLElement>('[data-drop-kind="none"] [data-drag-row]')].map(
+        (row) => row.querySelector('[aria-label^="Open "]')!.getAttribute('aria-label')!.slice(5),
+      );
+    expect(overdue()).toEqual(['Old bill', 'Old call', 'Old note']);
+    // Old note up above Old bill: a line where it lands, not the whole group.
+    dragOnto('Old note', 'Old bill', -16);
+    await waitFor(() => expect(overdue()).toEqual(['Old note', 'Old bill', 'Old call']));
+    expect(screen.getByText('Task moved')).toBeInTheDocument();
+    expect(schedules()).toBe(before);
+    // A task from another group still can't be dropped into Overdue.
+    dragOntoNowhere('Walk dog', 'Old call');
+    expect(overdue()).toEqual(['Old note', 'Old bill', 'Old call']);
+    expect(schedules()).toBe(before);
+  });
+
+  it('within Pinned, a drag puts it in a new place among the pins and keeps it pinned', async () => {
+    const store = testStore();
+    await store.getState().init();
+    const today = todayIn(localTimeZone(), Date.now());
+    const ids: string[] = [];
+    store.getState().apply((ctx, ws) => {
+      let next: WorkspaceFile = ws;
+      for (const title of ['Pin one', 'Pin two', 'Pin three']) {
+        const made = createTask(ctx, next, {
+          title,
+          listId: inboxList(next).id,
+          schedule: { start: today, end: null, allDay: true, timeZone: localTimeZone() },
+        });
+        ids.push(made.task.id);
+        next = made.workspace;
+      }
+      return next;
+    });
+    // Pinned a moment apart, oldest first.
+    for (const id of ids) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      store.getState().apply((ctx, ws) => setPinned(ctx, ws, id, true));
+    }
+    await store.getState().flush();
+    await renderApp('/today', store);
+    await screen.findAllByRole('button', { name: 'Open Pin three' });
+    const pinRows = () => [
+      ...document.querySelectorAll<HTMLElement>('[data-drop-kind="pin"] [data-drag-row]'),
+    ];
+    const pinned = () =>
+      pinRows().map((row) =>
+        row.querySelector('[aria-label^="Open "]')!.getAttribute('aria-label')!.slice(5),
+      );
+    expect(pinned()).toEqual(['Pin one', 'Pin two', 'Pin three']);
+    // Every row in document order, as the layout mock stacks them.
+    const all = [...document.querySelectorAll('[data-drag-row]')];
+    const y = (row: Element) => TOP + all.indexOf(row) * ROW + ROW / 2;
+    const [first, , last] = pinRows();
+    const press = last!.querySelector('[aria-label="Open Pin three"]')!;
+    fireEvent.pointerDown(press, {
       button: 0,
       clientX: 300,
-      clientY: y('Old call'),
+      clientY: y(last!),
       pointerType: 'mouse',
     });
-    fireEvent.pointerMove(window, { clientX: 300, clientY: y('Old call') - 10 });
-    fireEvent.pointerMove(window, { clientX: 300, clientY: y('Old bill') - 5 });
-    expect(screen.queryByTestId('drop-line')).toBeNull();
+    fireEvent.pointerMove(window, { clientX: 300, clientY: y(last!) - 10 });
+    fireEvent.pointerMove(window, { clientX: 300, clientY: y(first!) - 16 });
+    expect(screen.getByTestId('drop-line')).toBeInTheDocument();
     expect(screen.queryByTestId('drop-group')).toBeNull();
     fireEvent.pointerUp(window);
-    expect(
-      JSON.stringify(store.getState().workspace!.entities.tasks.map((task) => task.schedule)),
-    ).toBe(before);
+    await waitFor(() => expect(pinned()).toEqual(['Pin three', 'Pin one', 'Pin two']));
+    const tasks = store.getState().workspace!.entities.tasks;
+    expect(ids.every((id) => tasks.find((task) => task.id === id)!.pinnedAt)).toBe(true);
   });
 
   it('goes on with touch events when a phone cancels the held finger (Android)', async () => {

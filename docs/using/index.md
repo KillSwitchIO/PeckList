@@ -220,8 +220,9 @@ their start; the due date is the deadline.
   a day (Today, Tomorrow, a day in Upcoming) or **No date** sets its date (keeping its time),
   **Next 7 days** and **Later** date it to their first day, priority, tag and list groups set its
   priority, swap its tag or move it to that list, and **Pinned** pins it (dragging a task out of
-  Pinned unpins it). Overdue only drags out: letting go over it, or over the task's own group,
-  changes nothing. Drop it on a list in the sidebar to move it there. Or use **Move to list...** in
+  Pinned unpins it). Within its own group a line shows where it will land, and it keeps its date,
+  in **Overdue** and **Pinned** too (where it keeps its pin). Overdue takes no tasks from other
+  groups: letting go over it changes nothing. Drop it on a list in the sidebar to move it there. Or use **Move to list...** in
   its menu, or <kbd>Alt</kbd>+<kbd>Up</kbd> / <kbd>Alt</kbd>+<kbd>Down</kbd> / <kbd>Alt</kbd>+<kbd>Right</kbd> / <kbd>Alt</kbd>+<kbd>Left</kbd>.
 - **Groups**: a group's whole heading row (apart from its buttons) folds and unfolds it.
 - **Check off**: ticking a task's box sends the bird. On **Today** it pops out of the box and
