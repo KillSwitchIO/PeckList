@@ -4,9 +4,12 @@ import { test } from 'node:test';
 import { cutProblems, releasedAtFor } from './ci/cut-release.mjs';
 import { labelProblem, promotedTags } from './ci/promote-image.mjs';
 import {
+  describeRelease,
   digestOfRelease,
   downloadLinks,
+  downloadTable,
   isDownload,
+  isPlayBundle,
   versionedName,
   versionedSums,
   imageDigestLink,
@@ -297,4 +300,63 @@ test('a version prepared but never cut is prepared again, not skipped over', () 
   assert.equal(plannedVersion('0.8.0-rc.1', ['fix: x'], true), '0.8.0');
   // A patch's pre-release with a feature since moves on to the minor.
   assert.equal(plannedVersion('0.12.1-rc.1', ['feat: x'], true), '0.13.0');
+});
+
+// --- The download table at the top of a release page ---
+
+test('the release page opens with a short table of the downloads most people want', () => {
+  const page = describeRelease({
+    notes: '## 0.18.0',
+    image,
+    version: '0.18.0',
+    prerelease: false,
+    projectUrl: 'https://gitlab.com/o/p',
+    tag: 'v0.18.0+20261207',
+  });
+  // The table comes first, before the changelog.
+  assert.ok(page.startsWith('| Get | Download |'));
+  assert.ok(page.indexOf('| Get | Download |') < page.indexOf('## 0.18.0'));
+  // Each row links to this release's own file, by the stable path the latest links use.
+  assert.match(
+    page,
+    /\[`pecklist-setup-0\.18\.0-x64\.exe`\]\(https:\/\/gitlab\.com\/o\/p\/-\/releases\/v0\.18\.0\+20261207\/downloads\/pecklist-setup-x64\.exe\)/,
+  );
+  assert.match(page, /pecklist-android-0\.18\.0\.apk`\]\(.*\/downloads\/pecklist-android\.apk\)/);
+  assert.match(page, /pecklist-server-linux-x64-0\.18\.0\.AppImage/);
+  assert.match(page, /pecklist-server-linux-arm64-0\.18\.0\.AppImage/);
+  assert.match(page, /`docker pull registry\.gitlab\.com\/killswitch10\/pecklist:0\.18\.0`/);
+  assert.match(page, /\/downloads\/SHA256SUMS\)/);
+  assert.match(page, /\/downloads\/SHA256SUMS\.sigstore\.json\)/);
+  assert.match(page, /Everything else is under \*\*Assets\*\* below\./);
+  assert.match(page, /\(https:\/\/docs\.pecklist\.com\/install\/downloads\/\)/);
+  // A pre-release points at Next: the numbered docs are the last release's.
+  assert.match(
+    downloadTable({ image, version: '0.18.0-rc.1', projectUrl: 'https://p', prerelease: true }),
+    /\(https:\/\/docs\.pecklist\.com\/next\/install\/downloads\/\)/,
+  );
+  // The page names no Play bundle: nothing links to it.
+  assert.doesNotMatch(page, /\.aab|pecklist-play/);
+});
+
+test('without a tag the table still names the files, as plain text', () => {
+  const table = downloadTable({ image, version: '0.18.0', projectUrl: 'https://p' });
+  assert.match(table, /`pecklist-android-0\.18\.0\.apk`/);
+  assert.doesNotMatch(table, /\]\(https:\/\/p\//);
+});
+
+test('the Play bundle is uploaded but not linked on the release page', () => {
+  const files = ['pecklist-android.apk', 'pecklist-play.aab', 'SHA256SUMS'];
+  // Still a download: the Play Console takes it from the package registry.
+  assert.deepEqual(files.filter(isDownload), files);
+  assert.deepEqual(files.filter(isPlayBundle), ['pecklist-play.aab']);
+  const linked = downloadLinks(
+    'https://api',
+    '0.8.0-abc',
+    '0.8.0',
+    files.filter((file) => !isPlayBundle(file)),
+  );
+  assert.deepEqual(
+    linked.map((link) => link.direct_asset_path),
+    ['/pecklist-android.apk', '/SHA256SUMS'],
+  );
 });

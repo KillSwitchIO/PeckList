@@ -12,6 +12,7 @@ import {
   SUMS_BUNDLE,
   describeRelease,
   downloadLinks,
+  isPlayBundle,
   imageDigestLink,
 } from './release-page.mjs';
 import { releaseNotes } from '../release-notes.mjs';
@@ -151,13 +152,14 @@ async function main() {
         version,
         prerelease,
         projectUrl: CI_PROJECT_URL,
+        tag,
         signed,
         imageSigned,
       }),
       assets: {
         links: [
           ...downloadLinks(api, `${version}-${CI_COMMIT_SHORT_SHA}`, version, [
-            ...files,
+            ...files.filter((file) => !isPlayBundle(file)),
             'SHA256SUMS',
             ...(signed ? [SUMS_BUNDLE] : []),
           ]),

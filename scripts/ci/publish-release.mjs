@@ -10,6 +10,7 @@ import {
   describeRelease,
   downloadLinks,
   isDownload,
+  isPlayBundle,
   packageUrl,
   versionedName,
   versionedSums,
@@ -59,7 +60,12 @@ for (const file of files) {
   );
   console.log(`uploaded ${saved}`);
 }
-const links = downloadLinks(api, version, version, files);
+const links = downloadLinks(
+  api,
+  version,
+  version,
+  files.filter((file) => !isPlayBundle(file)),
+);
 links.push({
   name: `Container image ${image}:${version}`,
   url: `${projectUrl}/container_registry`,
@@ -68,7 +74,7 @@ links.push({
 
 // 2. The release.
 const notes = releaseNotes(readFileSync(join(root, 'CHANGELOG.md'), 'utf8'), version) ?? '';
-const description = describeRelease({ notes, image, version, prerelease, projectUrl });
+const description = describeRelease({ notes, image, version, prerelease, projectUrl, tag });
 
 const existing = await call('GET', `${api}/releases/${encodeURIComponent(tag)}`);
 if (existing.status === 404) {

@@ -6,7 +6,7 @@ and [Arch Linux](arch.md).
 This page is for any other distribution, and for running the server from a folder. To just try
 it on a desktop, the [AppImage](appimage.md) is one file to download and start.
 
-Each [release](https://gitlab.com/killswitch10/pecklist/-/releases) has a portable download for
+Each release (see [Downloads](downloads.md)) has a portable download for
 **x64** and **arm64**: the server with everything it needs built in. No .NET, Node or database
 server to install.
 

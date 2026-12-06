@@ -112,6 +112,16 @@ export function convertPage(docPath, text, read) {
   while (i < lines.length) {
     const line = lines[i];
     const fence = /^(\s*)```(\w*)(.*)$/.exec(line);
+    if (fence && !inFence && fence[2] === 'downloads') {
+      // The site makes this block from the release's own links (website/src/remark/downloads.js).
+      i += 1;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) i += 1;
+      i += 1;
+      out.push(
+        'The files of every release, with their checksums, are on its page in the [release list](https://gitlab.com/killswitch10/pecklist/-/releases).',
+      );
+      continue;
+    }
     if (fence) {
       inFence = !inFence;
       const title = /title="([^"]*)"/.exec(fence[3]);

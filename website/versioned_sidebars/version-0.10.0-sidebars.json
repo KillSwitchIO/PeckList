@@ -29,6 +29,11 @@
       "items": [
         {
           "type": "doc",
+          "id": "install/downloads",
+          "label": "Downloads"
+        },
+        {
+          "type": "doc",
           "id": "install/docker",
           "label": "Docker"
         },

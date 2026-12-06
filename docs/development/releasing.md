@@ -116,6 +116,14 @@ A newer merge can overtake a release commit's `deploy-test`. `cut-release` then 
 
 Re-running a job of the tag's pipeline is safe: `promote-image` and `dockerhub-image` copy the same
 bytes again.
+The release page starts with a short table of the downloads most people want (Windows, Android, the
+Linux AppImages, the image, the checksums), then the notes, and its Assets list has every file
+except the Google Play bundle, which stays in the package registry. The docs'
+[Downloads](../install/downloads.md) page lists every file of the docs version's own release (Next:
+the newest release, a release candidate included), made at docs build time from the release's links
+(`website/src/remark/downloads.js`); the install guides' commands follow the same release. The docs
+site is built again for each release and release candidate tag, so Next stays current.
+
 Each download's name carries its version (`pecklist-android-0.8.0.apk`). Its `latest` link does not,
 so the newest release's files are always at
 `https://gitlab.com/killswitch10/pecklist/-/releases/permalink/latest/downloads/<file>`, with `<file>`
@@ -200,7 +208,8 @@ one the test server ran.
 - [ ] After the tag pipeline: the release page, `docker pull ...:X.Y.Z` has the digest on the page,
       and a native download's `pecklist --version`.
 - [ ] The APK installs over the previous release on a phone (same signing key, higher version code).
-- [ ] Google Play: upload `pecklist-play-X.Y.Z.aab` from the release page in Play Console, by hand
+- [ ] Google Play: upload `pecklist-play-X.Y.Z.aab` in Play Console, by hand (it is not on the release page: take it from
+      the package registry, `packages/generic/pecklist/X.Y.Z-<commit>/`)
       for now ([Android](android.md#google-play)). Play refuses a version code it has had, so only
       release and rc bundles go there.
 - [ ] For F-Droid (a final release): the SHA-256 of

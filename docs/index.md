@@ -38,6 +38,7 @@ serves the app and keeps everyone's data, in SQLite or PostgreSQL.
 | Try it in two minutes                          | [Quick start](getting-started/quick-start.md)                                                         |
 | Run it for real with Docker                    | [Docker Compose](install/docker-compose.md), then [reverse proxy and HTTPS](install/reverse-proxy.md) |
 | Run it without Docker                          | [Linux](install/linux.md) or [Windows](install/windows.md)                                            |
+| Download an app, package or the command line  | [Downloads](install/downloads.md)                                                                     |
 | Sign in with Authentik, Pocket ID, Keycloak... | [Single sign-on](guides/single-sign-on.md)                                                            |
 | Change a setting                               | [How settings work](configuration/index.md) and [all settings](configuration/reference.md)            |
 | Back up, move or restore                       | [Backups and restore](guides/backups.md)                                                              |

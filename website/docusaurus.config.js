@@ -2,9 +2,12 @@
 // from main as docs.pecklist.com. Locally: pnpm --filter @pecklist/docs start (or build).
 import { fileURLToPath } from 'node:url';
 import { themes } from 'prism-react-renderer';
+import { readFileSync } from 'node:fs';
+import downloads from './src/remark/downloads.js';
 import snippets from './src/remark/snippets.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
+const versions = JSON.parse(readFileSync(new URL('./versions.json', import.meta.url), 'utf8'));
 const repo = 'https://gitlab.com/killswitch10/pecklist';
 // Visit counts: Umami at stats.pecklist.com (website "docs.pecklist.com"); only the scripts and the
 // report endpoints are public there.
@@ -46,7 +49,11 @@ export default {
           // Only main's pages are edited; a release's copy stays as it shipped.
           editUrl: ({ version, docPath }) =>
             version === 'current' ? `${repo}/-/edit/main/docs/${docPath}` : undefined,
-          remarkPlugins: [[snippets, { root }]],
+          remarkPlugins: [
+            [snippets, { root }],
+            // Each docs version's downloads and install commands use its own release's files.
+            [downloads, { root, repo, versions }],
+          ],
         },
         blog: false,
         // A few pages outside the versions (website/src/pages), at one address every version
