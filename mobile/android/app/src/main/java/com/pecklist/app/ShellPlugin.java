@@ -44,9 +44,9 @@ public class ShellPlugin extends Plugin {
      * 0.14.0, so a shell at 10 has both), 11 setShortcuts and showKeyboard, 12 setWidgetTasks, 13
      * takeAddText, 14 saveSignIn, 15 setLanguage, 16 the native store (storeLoad and the rest), 17
      * setClock, 18 the whole store in one read (WholeStoreRead, not a plugin method), 19
-     * discardCaptures. The next method is 20.
+     * discardCaptures, 20 setTheme. The next method is 21.
      */
-    private static final int API = 19;
+    private static final int API = 20;
 
     static final String NOTIFICATIONS = "notifications";
 
@@ -490,6 +490,20 @@ public class ShellPlugin extends Plugin {
         Boolean twentyFour = call.getData().isNull("twentyFour") ? null : call.getBoolean("twentyFour");
         if (Clock.set(getContext(), twentyFour)) Widgets.redraw(getContext());
         call.resolve();
+    }
+
+    /**
+     * Api 20: light, dark or the phone's own ("system"), as picked in the app's Settings, for what
+     * Android draws before the page: the next launch screen, the window and the WebView behind the
+     * page (NightMode, web/src/app/native/nativeTheme.ts). Resolves once it is switched.
+     */
+    @PluginMethod
+    public void setTheme(PluginCall call) {
+        String mode = call.getString("mode");
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+            NightMode.set(getContext(), mode);
+            call.resolve();
+        });
     }
 
     /**
@@ -1021,6 +1035,8 @@ public class ShellPlugin extends Plugin {
     @Override
     public void load() {
         super.load();
+        // Before the page loads: where its start-up mark goes, the launch screen's place (LaunchPlace).
+        LaunchPlace.tellPage(getActivity(), bridge.getWebView(), bridge.getLocalUrl(), ServerChoice.get(getContext()));
         if (getActivity() != null) opened(getActivity().getIntent());
         Held.listen(() -> notifyListeners("held", new JSObject(), true));
         // A picture the keyboard inserted (KeyboardContent), for the web app to paste where it went.

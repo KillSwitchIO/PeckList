@@ -2,6 +2,7 @@ package com.pecklist.app;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -16,7 +17,9 @@ import androidx.core.splashscreen.SplashScreen;
 import androidx.core.splashscreen.SplashScreenViewProvider;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.Logger;
 import com.getcapacitor.WebViewListener;
@@ -54,6 +57,12 @@ public class MainActivity extends BridgeActivity {
 
     /** The page has shown something (ShellWebViewClient.onPageCommitVisible). Main thread. */
     private boolean pageShown;
+
+    /** Asking the page where its start-up mark is, as it first shows. Main thread. */
+    private boolean askingMark;
+
+    /** The middle of the page's start-up mark, CSS px from the WebView's top; null without one. */
+    private Float pageMark;
 
     private long backPressedAt;
 
@@ -128,17 +137,31 @@ public class MainActivity extends BridgeActivity {
         launchScreen.setOnExitAnimationListener(this::handOver);
     }
 
-    /** The page has shown its first paint. */
+    /**
+     * The page has shown its first paint: where its start-up mark is, for the launch screen's icon
+     * to meet it (handOver), then the launch screen can go.
+     */
     void pageShown() {
-        pageShown = true;
+        if (pageShown || askingMark) return;
+        WebView webView = bridge != null ? bridge.getWebView() : null;
+        if (webView == null) {
+            pageShown = true;
+            return;
+        }
+        askingMark = true;
+        webView.evaluateJavascript(LaunchHandOver.MARK_MIDDLE, (answer) -> {
+            pageMark = LaunchHandOver.markMiddle(answer);
+            pageShown = true;
+        });
     }
 
     /**
-     * The page's bird is in the middle of the WebView, which sits between the system bars
-     * (keepClearOfSystemBars). The launch screen's icon moves there as the screen fades, from
-     * wherever it is now (LaunchHandOver): on Android 16 the app's window has already laid the
-     * launch screen out inside the bars, and a fixed offset moved it twice (QA, 2026-12-04). That
-     * first move is the system's, drawn before this runs. Before Android 12 there is no icon view.
+     * The launch screen's icon meets the page's bird as the screen fades (LaunchHandOver): a current
+     * page draws it in the middle of the screen, where the icon already is (LaunchPlace), so it stays
+     * put; an older web build's is in the middle of the WebView, and the icon moves there. The
+     * launch screen is in the window itself, not inside the bars' padding (keepClearOfSystemBars),
+     * so it stays where the system drew it: padding the whole window moved it 34 px at once (Ben,
+     * 0.18.0-rc.4). Before Android 12 there is no icon view.
      */
     private void handOver(SplashScreenViewProvider launchScreen) {
         View icon = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? launchScreen.getIconView() : null;
@@ -148,10 +171,33 @@ public class MainActivity extends BridgeActivity {
             int[] pageAt = new int[2];
             icon.getLocationOnScreen(iconAt);
             page.getLocationOnScreen(pageAt);
-            float move = LaunchHandOver.iconMove(iconAt[1], icon.getHeight(), pageAt[1], page.getHeight());
+            float density = getResources().getDisplayMetrics().density;
+            float move = LaunchHandOver.iconMove(iconAt[1], icon.getHeight(), pageAt[1], page.getHeight(), pageMark, density);
             icon.animate().translationYBy(move).setDuration(HAND_OVER_MS).start();
         }
         launchScreen.getView().animate().alpha(0f).setDuration(HAND_OVER_MS).withEndAction(launchScreen::remove).start();
+    }
+
+    /**
+     * Light or dark changed while the app is open: picked in the app (NightMode) or, on the phone's
+     * own, on the phone. The bars' icons and the backgrounds behind the bars and the page follow it.
+     * Capacitor's SystemBars styles the icons too, but with the light or dark it worked out at the
+     * start, so a dark app kept dark icons on its dark bars.
+     */
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        styleForNightMode(newConfig);
+    }
+
+    private void styleForNightMode(Configuration config) {
+        boolean night = (config.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        View root = getWindow().getDecorView();
+        WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(getWindow(), root);
+        bars.setAppearanceLightStatusBars(!night);
+        bars.setAppearanceLightNavigationBars(!night);
+        root.setBackgroundColor(ContextCompat.getColor(this, R.color.system_bars));
+        if (bridge != null) bridge.getWebView().setBackgroundColor(ContextCompat.getColor(this, R.color.launch_background));
     }
 
     @Override
@@ -251,16 +297,19 @@ public class MainActivity extends BridgeActivity {
     /**
      * Android 15 draws apps under the status and navigation bars. Capacitor would leave that to the
      * page's CSS on newer WebViews, which a server's older web build does not do; so the WebView is
-     * kept clear of the bars here, whatever build it runs, with the app's background behind them.
+     * kept clear of the bars here, whatever build it runs, with the app's background behind them
+     * (also the theme's window background, AppTheme.NoActionBar). The content is padded, not the
+     * whole window: the launch screen goes into the window as it hands over, and stays full size.
      */
     private void keepClearOfSystemBars() {
         View root = getWindow().getDecorView();
+        View content = findViewById(android.R.id.content);
         root.setBackgroundColor(ContextCompat.getColor(this, R.color.system_bars));
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> {
             int kinds = WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout();
             Insets bars = insets.getInsets(kinds);
             Insets keyboard = insets.getInsets(WindowInsetsCompat.Type.ime());
-            view.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, keyboard.bottom));
+            content.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, keyboard.bottom));
             // Used up here, so the page's env(safe-area-inset-*) is 0 and nothing pads twice.
             return new WindowInsetsCompat.Builder(insets)
                 .setInsets(kinds, Insets.NONE)

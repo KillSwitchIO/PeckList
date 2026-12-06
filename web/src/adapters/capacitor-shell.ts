@@ -62,6 +62,7 @@ interface ShellPlugin {
   discardCaptures(): Promise<void>;
   setLanguage(options: { language: string | null }): Promise<void>;
   setClock(options: { twentyFour: boolean | null }): Promise<void>;
+  setTheme(options: { mode: 'light' | 'dark' | 'system' }): Promise<void>;
   storeLoad(options: { origin: string; after: string | null; budget?: number }): Promise<unknown>;
   storeSave(options: { origin: string } & StoreSave): Promise<void>;
   storeClear(options: { origin: string }): Promise<void>;
@@ -339,6 +340,7 @@ export function createCapacitorShell(): NativeShell | null {
     },
     setLanguage: (language) => plugin.setLanguage({ language }),
     setClock: (twentyFour) => plugin.setClock({ twentyFour }),
+    setTheme: (mode) => plugin.setTheme({ mode }),
     store: nativeStoreCalls(plugin),
   };
 }
