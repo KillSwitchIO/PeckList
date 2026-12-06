@@ -598,7 +598,7 @@ function AppFrame() {
           )}
 
         {/* On a phone, above the bottom navigation and the + button. */}
-        <UndoToast bottomOffset={isPhone ? BOTTOM_TABS_HEIGHT + 72 : 0} wideBottomOffset={72} />
+        <UndoToast />
         <SyncNoticeToast />
         <PullToRefresh />
         <ReminderScheduler />

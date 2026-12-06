@@ -213,16 +213,19 @@ their start; the due date is the deadline.
 - **Complete**: the circle on the left, or <kbd>Space</kbd>. **Won't do** is in the task's menu.
 - **Move**: drag it up or down (on a phone, hold it a moment first, anywhere on the row but its
   checkbox: the title, date, tags or the space around them); the task rides along under your
-  finger, and near the top or bottom of the screen the page scrolls on. In a list's own order a
-  line shows where it will land: drag it right to make it a subtask, left to undo that, or drop it
+  finger, and near the top or bottom of the screen the page scrolls on. The task lifts out of the
+  list and the rows part to open a gap where it will land. In a list's own order, drag it right
+  to make it a subtask (the gap moves right), left to undo that, or drop it
   on the middle of another task to nest it there; a list sorted another way switches to its own
   order when you drop. Into another group, the whole group lights up and the task takes its value:
   a day (Today, Tomorrow, a day in Upcoming) or **No date** sets its date (keeping its time),
   **Next 7 days** and **Later** date it to their first day, priority, tag and list groups set its
   priority, swap its tag or move it to that list, and **Pinned** pins it (dragging a task out of
-  Pinned unpins it). Within its own group a line shows where it will land, and it keeps its date,
+  Pinned unpins it). Within its own group the gap shows where it will land, and it keeps its date,
   in **Overdue** and **Pinned** too (where it keeps its pin). Overdue takes no tasks from other
-  groups: letting go over it changes nothing. Drop it on a list in the sidebar to move it there. Or use **Move to list...** in
+  groups: letting go over it changes nothing, and the gap goes back to where the task was. To
+  call a drag off, let go on **Cancel**, the circle that shows where Undo does while you drag (or
+  press <kbd>Escape</kbd>). Drop it on a list in the sidebar to move it there. Or use **Move to list...** in
   its menu, or <kbd>Alt</kbd>+<kbd>Up</kbd> / <kbd>Alt</kbd>+<kbd>Down</kbd> / <kbd>Alt</kbd>+<kbd>Right</kbd> / <kbd>Alt</kbd>+<kbd>Left</kbd>.
 - **Groups**: a group's whole heading row (apart from its buttons) folds and unfolds it.
 - **Check off**: ticking a task's box sends the bird. On **Today** it pops out of the box and

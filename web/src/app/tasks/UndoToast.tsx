@@ -6,6 +6,7 @@ import { useStoreState } from '../store/hooks.ts';
 import { countUse } from '../telemetry/usage.ts';
 import { visuallyHidden } from '../layout/visuallyHidden.ts';
 import { holdLateTaps, releaseLateTaps } from './lateTaps.ts';
+import { UNDO_SPOT } from './undoSpot.ts';
 import { commitOutsideUndo, undoOutsideUndo, useOutsideUndo } from './outsideUndo.ts';
 
 /** How long Undo stays. */
@@ -22,15 +23,7 @@ const SIZE = 48;
  * (hiding a calendar's event) shows the same way, and is made when the button goes. For a moment
  * after it goes, a tap where it was is let fall, so a late tap at Undo opens nothing underneath.
  */
-export function UndoToast({
-  bottomOffset = 0,
-  wideBottomOffset = 0,
-}: {
-  /** Room to keep below it on a phone */
-  bottomOffset?: number;
-  /** Room to keep below it on bigger screens (the + button) */
-  wideBottomOffset?: number;
-}) {
+export function UndoToast() {
   const stored = useStoreState((state) => state.lastUndoable);
   const undoStored = useStoreState((state) => state.undo);
   const dismissStored = useStoreState((state) => state.dismissUndo);
@@ -118,10 +111,7 @@ export function UndoToast({
       ref={box}
       sx={{
         position: 'fixed',
-        // Phones: bottom left, clear of the add button on the right. Bigger screens: bottom right.
-        left: { xs: 16, sm: 'auto' },
-        right: { xs: 'auto', sm: 24 },
-        bottom: { xs: 16 + bottomOffset, sm: 24 + wideBottomOffset },
+        ...UNDO_SPOT,
         zIndex: (theme) => theme.zIndex.snackbar,
         transform: leaving
           ? `translateX(${leaving * 200}px)`
