@@ -363,8 +363,9 @@ What the daily usage report holds, and what it never holds: [privacy](../using/p
 
 Send the anonymous daily usage report: one request a day from the server to the project's
 collector, with counts in ranges and switches, never names, titles, addresses or anything people
-wrote. Turn it off and nothing is sent. **Admin > General** shows the report exactly as it
-would go. **Default:** `true`. **Where:** any, live.
+wrote. The first report goes once the server is a day old. Turn it off and nothing is sent.
+**Admin > General** shows the report exactly as it would go. **Default:** `true`; `false` in edge
+and development builds. **Where:** any, live.
 
 ### `CRASH_REPORTS`
 

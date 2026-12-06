@@ -91,6 +91,8 @@ test_distro() {
     case "$state" in running | degraded) break ;; esac
     sleep 1
   done
+  # A test server sends no telemetry: every start of the service reads this drop-in.
+  inside 'mkdir -p /etc/systemd/system/pecklist.service.d && printf "[Service]\nEnvironment=TELEMETRY=false\n" > /etc/systemd/system/pecklist.service.d/test.conf && systemctl daemon-reload'
   docker cp "$dist/." "$container:/packages"
   [ "$family" = deb ] && inside 'apt-get update -qq'
 
@@ -200,7 +202,7 @@ test_arm64() {
   inside 'DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /packages/pecklist_arm64.deb /packages/pecklist-cli_arm64.deb > /dev/null'
   inside 'pecklist -v' | grep -q '(client)' || fail "pecklist -v"
   inside 'pecklist-server --version > /dev/null' || fail "pecklist-server --version"
-  inside 'cd /var/lib/pecklist && set -a && . /etc/pecklist/pecklist.env && set +a && setpriv --reuid=pecklist --regid=pecklist --init-groups /usr/lib/pecklist/pecklist > /tmp/server.log 2>&1 &'
+  inside 'cd /var/lib/pecklist && set -a && . /etc/pecklist/pecklist.env && set +a && TELEMETRY=false setpriv --reuid=pecklist --regid=pecklist --init-groups /usr/lib/pecklist/pecklist > /tmp/server.log 2>&1 &'
   for _ in $(seq 1 120); do
     if inside 'curl -fsS http://localhost:8080/healthz' > /dev/null 2>&1; then break; fi
     sleep 1

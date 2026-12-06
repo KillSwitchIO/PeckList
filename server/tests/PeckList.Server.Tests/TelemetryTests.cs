@@ -44,6 +44,15 @@ public sealed class TelemetryTests(ServerFixture fixture) : IClassFixture<Server
     private static TelemetryService Service(WebApplicationFactory<Program> server) =>
         server.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<TelemetryService>().Single();
 
+    /// <summary>Makes the install this many hours old (its id made then).</summary>
+    private static async Task AgeInstall(WebApplicationFactory<Program> server, double hours)
+    {
+        await server.Services.GetRequiredService<TelemetryReport>().InstallAsync(Token);
+        await server.Services.GetRequiredService<Core.Accounts.ISecretStore>().PutAsync(
+            TelemetryReport.Kind, "installed-at",
+            DateTimeOffset.UtcNow.AddHours(-hours).ToString("O", System.Globalization.CultureInfo.InvariantCulture), Token);
+    }
+
     [Fact]
     public void A_test_server_never_reaches_the_projects_collector()
     {
@@ -97,6 +106,7 @@ public sealed class TelemetryTests(ServerFixture fixture) : IClassFixture<Server
         var (server, sender) = Start(("TELEMETRY_URL", "https://collector.example.test/v1/ping"));
         using var _server = server;
         var service = Service(server);
+        await AgeInstall(server, 30);
 
         await service.RunOnceAsync(Token);
         await service.RunOnceAsync(Token);
@@ -107,6 +117,50 @@ public sealed class TelemetryTests(ServerFixture fixture) : IClassFixture<Server
         await server.Services.GetRequiredService<TelemetryReport>().MarkSentAsync(DateTimeOffset.UtcNow.AddHours(-25), Token);
         await service.RunOnceAsync(Token);
         Assert.Equal(2, sender.Sent.Count);
+    }
+
+    // 0.18.0-rc.3: test containers, CI and QA servers live minutes or hours, and every one sent a
+    // report the first hour, so the telemetry dashboard showed hundreds of installs that were tests.
+    [Fact]
+    public async Task The_first_report_waits_until_the_install_is_a_day_old()
+    {
+        var (server, sender) = Start();
+        using var _server = server;
+        var service = Service(server);
+
+        await service.RunOnceAsync(Token);
+        Assert.Empty(sender.Sent);
+        await AgeInstall(server, 23);
+        await service.RunOnceAsync(Token);
+        Assert.Empty(sender.Sent);
+
+        await AgeInstall(server, 25);
+        await service.RunOnceAsync(Token);
+        var sent = Assert.Single(sender.Sent);
+        Assert.Equal(1, sent.Ping.InstallAgeDays);
+    }
+
+    [Fact]
+    public void A_build_from_a_checkout_or_CI_sends_no_report_unless_TELEMETRY_is_set()
+    {
+        // The test run's own build is unstamped, as a developer's or CI's is: the dev channel.
+        Assert.Equal("dev", ServerApp.Channel);
+        Assert.False(ServerApp.TelemetryByDefault);
+        var path = fixture.NewDbPath();
+        string? Bare(string key) => key == "DB_PATH" ? path : null;
+        Assert.False(SettingsLoader.Load(new Core.Configuration.FileAwareSecretSource(Bare), inContainer: false).Settings.Telemetry);
+        string? AskedFor(string key) => key == "TELEMETRY" ? "true" : Bare(key);
+        Assert.True(SettingsLoader.Load(new Core.Configuration.FileAwareSecretSource(AskedFor), inContainer: false).Settings.Telemetry);
+    }
+
+    [Fact]
+    public async Task The_settings_page_shows_the_report_off_by_default_in_a_build_from_a_checkout()
+    {
+        var (server, _) = Start();
+        using var _server = server;
+        var admin = await LogIn(server);
+        var view = await admin.GetFromJsonAsync<SettingsView>("/api/admin/settings", Token);
+        Assert.Equal("false", view!.Settings.Single(setting => setting.Key == "TELEMETRY").Default);
     }
 
     [Theory]

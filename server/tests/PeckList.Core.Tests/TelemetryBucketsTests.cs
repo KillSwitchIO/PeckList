@@ -31,6 +31,14 @@ public sealed class TelemetryBucketsTests
     public void The_channel_comes_from_the_version(string version, string channel) =>
         Assert.Equal(channel, TelemetryBuckets.ChannelOf(version));
 
+    [Theory]
+    [InlineData("release", true)]
+    [InlineData("pre", true)]
+    [InlineData("edge", false)]
+    [InlineData("dev", false)]
+    public void Only_builds_people_download_report_unless_asked(string channel, bool on) =>
+        Assert.Equal(on, TelemetryBuckets.OnByDefault(channel));
+
     [Fact]
     public void A_ping_with_anything_but_buckets_and_switches_is_refused()
     {

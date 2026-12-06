@@ -53,7 +53,7 @@ public sealed class DebugDump(LayeredSettings layers, ServerSettings settings, I
         }, cancellation);
 
         var shown = new List<object>();
-        foreach (var definition in SettingsCatalog.For(layers))
+        foreach (var definition in SettingsCatalog.For(layers, ServerApp.TelemetryByDefault))
         {
             string? value;
             SettingSource source;

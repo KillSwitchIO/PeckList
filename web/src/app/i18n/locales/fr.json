@@ -677,7 +677,7 @@
   "serverSettings.DEMO_RESET_EVERY": "Réinitialiser la démo toutes les (minutes)",
   "telemetry.about": "Une fois par jour, ce serveur envoie au projet PeckList un rapport anonyme : la version, sa configuration et des chiffres par tranches. Jamais de noms, de titres, d’adresses ni rien de ce que les personnes ont écrit.",
   "telemetry.sentAt": "Dernier envoi {when}.",
-  "telemetry.notSent": "Pas encore envoyé.",
+  "telemetry.notSent": "Pas encore envoyé. Le premier rapport part quand ce serveur a un jour.",
   "telemetry.off": "Désactivé : rien n’est envoyé.",
   "telemetry.show": "Voir ce qui est envoyé",
   "telemetry.newId": "Nouvel ID d’installation",

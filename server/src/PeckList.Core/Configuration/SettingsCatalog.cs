@@ -137,6 +137,15 @@ public static class SettingsCatalog
     /// <summary>The fixed settings plus those of each provider the layers name.</summary>
     public static IReadOnlyList<SettingDefinition> For(ISecretSource source) => [.. Fixed, .. ProviderNames(source).SelectMany(ForProvider)];
 
+    /// <summary>
+    /// Every setting, with <c>TELEMETRY</c>'s default as this build has it: <c>false</c> in dev and
+    /// edge builds (ServerApp.TelemetryByDefault), so the settings page shows what is in effect.
+    /// </summary>
+    public static IReadOnlyList<SettingDefinition> For(ISecretSource source, bool telemetryByDefault) =>
+        telemetryByDefault
+            ? For(source)
+            : [.. For(source).Select(each => each.Key == "TELEMETRY" ? each with { Default = "false" } : each)];
+
     /// <summary>The providers the layers name in <c>OIDC_PROVIDERS</c>, whether or not each is fully set up.</summary>
     public static IEnumerable<string> ProviderNames(ISecretSource source) =>
         (source.Get("OIDC_PROVIDERS") ?? "")

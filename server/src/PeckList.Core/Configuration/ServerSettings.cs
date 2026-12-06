@@ -169,8 +169,8 @@ public sealed record ServerSettings
     public static readonly Uri DefaultTelemetryUrl = new("https://telemetry.pecklist.com/api/public/v1/ping");
 
     /// <summary>
-    /// Send the anonymous daily usage report (<c>TELEMETRY</c>, on by default; PL-116). The
-    /// <c>DO_NOT_TRACK=1</c> convention turns it off too.
+    /// Send the anonymous daily usage report (<c>TELEMETRY</c>, on by default; PL-116). Dev and
+    /// edge builds default to off. The <c>DO_NOT_TRACK=1</c> convention turns it off too.
     /// </summary>
     public bool Telemetry { get; init; } = true;
 
@@ -243,8 +243,10 @@ public sealed record ServerSettings
     /// Read and check every setting. All problems are reported at once, so a broken config is
     /// fixed in one pass. <paramref name="inContainer"/> picks the default database path:
     /// <c>/data</c> in the image, <c>./data</c> next to a developer's checkout.
+    /// <paramref name="telemetryByDefault"/> is whether the usage report is on when <c>TELEMETRY</c>
+    /// isn't set: off for dev and edge builds (ServerApp.TelemetryByDefault).
     /// </summary>
-    public static ServerSettings Read(ISecretSource source, bool inContainer)
+    public static ServerSettings Read(ISecretSource source, bool inContainer, bool telemetryByDefault = true)
     {
         var errors = new List<string>();
         string? Get(string name)
@@ -438,7 +440,7 @@ public sealed record ServerSettings
             CalendarGoogleClientId = Get("CALENDAR_GOOGLE_CLIENT_ID"),
             CalendarGoogleClientSecret = Get("CALENDAR_GOOGLE_CLIENT_SECRET"),
             Mcp = Flag("MCP", false),
-            Telemetry = Flag("TELEMETRY", true) && !Flag("DO_NOT_TRACK", false),
+            Telemetry = Flag("TELEMETRY", telemetryByDefault) && !Flag("DO_NOT_TRACK", false),
             CrashReports = Flag("CRASH_REPORTS", true),
             TelemetryUrl = telemetryUrl,
             Mail = mail,

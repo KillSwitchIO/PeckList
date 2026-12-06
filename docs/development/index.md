@@ -37,7 +37,7 @@ pnpm test:coverage     # with the coverage safety net
 pnpm test:browser      # the *.browser.test files in headless Chrome and Firefox (real IndexedDB and layout)
 pnpm lint && pnpm typecheck
 pnpm build && pnpm e2e # end-to-end, against a production build
-# two devices through a real server (any running image, its ADMIN_PASSWORD given):
+# two devices through a real server (any running image with TELEMETRY=false, its ADMIN_PASSWORD given):
 E2E_BASE_URL=http://localhost:6183 E2E_ADMIN_PASSWORD=... pnpm e2e:server
 # the web client's own code (store, sync engine, HTTP) as several people against a real server:
 # friends, groups, sharing, hand-over, account removal, refusals, concurrent edits
@@ -48,6 +48,9 @@ E2E_APK=mobile/android/app/build/outputs/apk/foss/debug/app-foss-debug.apk pnpm 
 
 The `src/integration` tests are skipped unless `PECKLIST_URL` is set. Run them against a fresh
 server: each run adds accounts.
+
+A server started for tests gets `TELEMETRY=false`, so test runs never count as installs. A
+build from a checkout sends nothing anyway; a released image would, once it is a day old.
 
 ### Staying quick with thousands of tasks
 

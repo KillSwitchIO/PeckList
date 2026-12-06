@@ -216,7 +216,7 @@ public static class Cli
             {
                 var loaded = SettingsLoader.Load(environment, inContainer);
                 var layers = loaded.Layers;
-                foreach (var definition in SettingsCatalog.For(layers))
+                foreach (var definition in SettingsCatalog.For(layers, loaded.TelemetryByDefault))
                 {
                     var (value, source) = layers.Explain(definition.Key);
                     var shown = value is null ? $"(default: {definition.Default ?? "none"})"

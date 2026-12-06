@@ -102,7 +102,7 @@ public sealed class TelemetryReport(
         {
             InstallId = id,
             Version = ServerApp.Version,
-            Channel = ServerApp.Stamped ? TelemetryBuckets.ChannelOf(ServerApp.Version) : "dev",
+            Channel = ServerApp.Channel,
             InstallAgeDays = Math.Max(0, (int)(now - since).TotalDays),
             Runtime = new TelemetryRuntime(
                 Os(),
@@ -239,8 +239,10 @@ internal static class Machine
 
 /// <summary>
 /// Sends the report once a day while <c>TELEMETRY</c> is on (spec: PL-116). It looks every hour
-/// and sends when the last report is a day old, so restarts do not send more often. A failed send
-/// is logged quietly (a server with no internet should not fill its log) and tried at the next look.
+/// and sends when the last report is a day old, so restarts do not send more often. The first one
+/// waits until the install is a day old, so a server started for a test and thrown away the same
+/// day never sends. A failed send is logged quietly (a server with no internet should not fill its
+/// log) and tried at the next look.
 /// </summary>
 public sealed class TelemetryService(
     TelemetryReport report, ITelemetrySender sender, LiveSettings live, TimeProvider time, ILogger<TelemetryService> logger,
@@ -250,6 +252,9 @@ public sealed class TelemetryService(
     /// <summary>A report goes when the last one is at least this old (a day, less a little drift).</summary>
     public static readonly TimeSpan Gap = TimeSpan.FromHours(23.5);
 
+    /// <summary>How old an install is before its first report (installAgeDays of 1 or more).</summary>
+    public static readonly TimeSpan FirstAfter = TimeSpan.FromDays(1);
+
     internal Task RunOnceAsync(CancellationToken stopping) => RunAsync(stopping);
 
     protected override async Task RunAsync(CancellationToken stopping)
@@ -258,6 +263,9 @@ public sealed class TelemetryService(
         // Crash reports that could not go wait for this hourly look, usage reports on or not.
         if (crashes is not null) await crashes.RetryAsync(stopping);
         if (!settings.Telemetry) return;
+        // A day old first: test containers live minutes or hours, and never send.
+        var (_, since) = await report.InstallAsync(stopping);
+        if (Time.GetUtcNow() - since < FirstAfter) return;
         if (await report.SentAtAsync(stopping) is { } last && Time.GetUtcNow() - last < Gap) return;
         var ping = await report.BuildAsync(stopping);
         await sender.SendAsync(settings.TelemetryUrl, ping, stopping);

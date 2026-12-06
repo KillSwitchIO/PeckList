@@ -64,6 +64,22 @@ public sealed class ServerSettingsTests
         Assert.Throws<SettingsException>(() => Read(new() { ["TELEMETRY_URL"] = "collector:9000" }));
     }
 
+    // 0.18.0-rc.3: dev and edge builds only run in tests and CI; their reports filled the dashboard.
+    [Fact]
+    public void A_build_people_dont_download_sends_no_report_unless_TELEMETRY_turns_it_on()
+    {
+        static ServerSettings ReadBuild(Dictionary<string, string> env) => ServerSettings.Read(Source(env, null), true, telemetryByDefault: false);
+        Assert.False(ReadBuild([]).Telemetry);
+        Assert.True(ReadBuild(new() { ["TELEMETRY"] = "true" }).Telemetry);
+        Assert.False(ReadBuild(new() { ["TELEMETRY"] = "true", ["DO_NOT_TRACK"] = "1" }).Telemetry);
+        // Release and pre builds keep it on unless asked.
+        Assert.True(Read([]).Telemetry);
+        // The settings page shows the default in effect.
+        var none = Source([], null);
+        Assert.Equal("false", SettingsCatalog.For(none, telemetryByDefault: false).Single(each => each.Key == "TELEMETRY").Default);
+        Assert.Equal("true", SettingsCatalog.For(none, telemetryByDefault: true).Single(each => each.Key == "TELEMETRY").Default);
+    }
+
     [Fact]
     public void Umami_is_off_unless_its_address_and_website_are_both_set()
     {

@@ -240,6 +240,13 @@ public static partial class TelemetryBuckets
         return "pre";
     }
 
+    /// <summary>
+    /// Whether a channel's builds send the usage report unless <c>TELEMETRY</c> says otherwise:
+    /// release and pre builds are the ones people download; dev and edge builds only run in
+    /// tests and CI, and stay quiet unless <c>TELEMETRY=true</c> turns the report on.
+    /// </summary>
+    public static bool OnByDefault(string channel) => channel is "release" or "pre";
+
     /// <summary>Why a ping cannot be taken, or null when it can.</summary>
     public static string? Problem(TelemetryPing ping)
     {

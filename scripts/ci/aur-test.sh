@@ -63,7 +63,7 @@ container=$(docker create \
 
   # The service'"'"'s start, by hand: its user, folder and environment file.
   (
-    cd /var/lib/pecklist && set -a && . /etc/pecklist/pecklist.env && set +a &&
+    cd /var/lib/pecklist && set -a && . /etc/pecklist/pecklist.env && set +a && export TELEMETRY=false &&
       exec setpriv --reuid=pecklist --regid=pecklist --init-groups -- /usr/lib/pecklist/pecklist
   ) > server.log 2>&1 &
   started=$!

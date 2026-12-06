@@ -93,7 +93,7 @@ public static class SettingsEndpoints
             ServerSettings next;
             try
             {
-                next = ServerSettings.Read(layers, loaded.InContainer);
+                next = ServerSettings.Read(layers, loaded.InContainer, loaded.TelemetryByDefault);
             }
             catch (SettingsException error)
             {
@@ -173,7 +173,7 @@ public static class SettingsEndpoints
     {
         var layers = loaded.Layers.WithPage(saved);
         var list = new List<SettingView>();
-        foreach (var definition in SettingsCatalog.For(layers))
+        foreach (var definition in SettingsCatalog.For(layers, loaded.TelemetryByDefault))
         {
             string? value;
             SettingSource source;

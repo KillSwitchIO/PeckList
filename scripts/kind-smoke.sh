@@ -43,6 +43,8 @@ kind export kubeconfig --name "$CLUSTER" --internal
 # The examples as written, or another image.
 work="$tools/examples"
 cp -r "$root/examples/kubernetes" "$work"
+# A test server sends no telemetry (in the copy only, never the example).
+printf '\nTELEMETRY=false\n' >> "$work/base/pecklist.env"
 if [ -n "${IMAGE:-}" ]; then
   name="${IMAGE%:*}"; tag="${IMAGE##*:}"
   for file in "$work"/base/kustomization.yaml "$work"/components/backup/kustomization.yaml; do
