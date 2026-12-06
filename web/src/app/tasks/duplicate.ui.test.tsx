@@ -1,14 +1,19 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createList, inboxList } from '../../core/lists.ts';
 import { createTask, deleteTask } from '../../core/tasks.ts';
+import { holdClock } from '../../test/holdClock.ts';
 import { mockViewport, renderApp, testStore } from '../../test/renderApp.tsx';
 
 beforeEach(() => {
   localStorage.clear();
   vi.unstubAllGlobals();
   mockViewport('desktop');
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 async function inboxWith(...titles: string[]) {
@@ -31,6 +36,8 @@ async function inboxWith(...titles: string[]) {
 describe('duplicating a task (PL-139)', () => {
   it('copies it from its menu, right below, opened with the title selected; Undo takes it back', async () => {
     const { rows, tasks } = await inboxWith('Mow', 'Rake');
+    // The copy's details open "at once" however long the runner takes to draw them.
+    const release = holdClock();
     fireEvent.contextMenu(screen.getByRole('button', { name: 'Open Mow' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Duplicate' }));
     await waitFor(() => expect(rows()).toEqual(['Mow', 'Mow', 'Rake']));
@@ -42,6 +49,7 @@ describe('duplicating a task (PL-139)', () => {
     expect(screen.getByText('Task duplicated')).toBeInTheDocument();
 
     const details = await screen.findByRole('region', { name: 'Task details' });
+    release();
     const title = within(details).getByRole<HTMLTextAreaElement>('textbox', { name: 'Title' });
     await waitFor(() => expect(title).toHaveFocus());
     expect([title.selectionStart, title.selectionEnd]).toEqual([0, 3]);

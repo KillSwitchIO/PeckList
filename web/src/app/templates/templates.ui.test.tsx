@@ -7,6 +7,7 @@ import { createList } from '../../core/lists.ts';
 import { createTask, setTaskStatus } from '../../core/tasks.ts';
 import { blankTask, createTemplate, templatesOf } from '../../core/templates.ts';
 import type { WorkspaceFile } from '../../core/types.ts';
+import { holdClock } from '../../test/holdClock.ts';
 import { mockViewport, renderApp, testStore } from '../../test/renderApp.tsx';
 
 beforeEach(() => {
@@ -135,8 +136,11 @@ describe('templates (PL-140)', () => {
             .workspace,
       );
     const group = await screen.findByRole('list', { name: 'Tasks' });
+    // The task opens as just made however long the runner takes to draw it.
+    const release = holdClock();
     await userEvent.click(within(group).getByRole('button', { name: 'Use' }));
     expect(await screen.findByDisplayValue('Pack')).toBeInTheDocument();
+    release();
 
     // Undo with the task still open full screen: the view closes, back to the templates, instead
     // of staying up to say the task no longer exists. The toast is drawn above the full view for a

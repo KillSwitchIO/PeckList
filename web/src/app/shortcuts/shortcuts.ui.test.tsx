@@ -1,14 +1,19 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { inboxList } from '../../core/lists.ts';
 import { createTask } from '../../core/tasks.ts';
+import { holdClock } from '../../test/holdClock.ts';
 import { mockViewport, renderApp, testStore } from '../../test/renderApp.tsx';
 
 beforeEach(() => {
   localStorage.clear();
   vi.unstubAllGlobals();
   mockViewport('desktop');
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 async function inboxWith(...titles: string[]) {
@@ -118,8 +123,11 @@ describe('keyboard shortcuts', () => {
     await inboxWith('Mow', 'Rake');
     const mow = screen.getByRole('button', { name: 'Open Mow' });
     mow.focus();
+    // Each opening counts as by keyboard however long the runner takes to draw the details.
+    let release = holdClock();
     await userEvent.keyboard('{Enter}');
     const details = await screen.findByRole('region', { name: 'Task details' });
+    release();
     const title = within(details).getByRole('textbox', { name: 'Title' });
     await waitFor(() => expect(title).toHaveFocus());
     await userEvent.keyboard('{Escape}');
@@ -127,8 +135,10 @@ describe('keyboard shortcuts', () => {
     expect(screen.getByRole('button', { name: 'Open Mow' })).toHaveFocus();
 
     // Space opens it too; the close button gives the row back as well.
+    release = holdClock();
     await userEvent.keyboard(' ');
     const again = await screen.findByRole('region', { name: 'Task details' });
+    release();
     await waitFor(() =>
       expect(within(again).getByRole('textbox', { name: 'Title' })).toHaveFocus(),
     );
