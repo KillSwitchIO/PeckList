@@ -97,7 +97,9 @@ public sealed class ClientTelemetryTests(ServerFixture fixture) : IClassFixture<
         Assert.DoesNotContain("device-", text);
         Assert.Null(TelemetryBuckets.Problem(info.Report));
 
-        // The report goes; the next day starts empty.
+        // The report goes (the install a day old, as the first report waits for); the next day starts empty.
+        await server.Services.GetRequiredService<ISecretStore>().PutAsync(TelemetryReport.Kind, "installed-at",
+            DateTimeOffset.UtcNow.AddDays(-2).ToString("O", System.Globalization.CultureInfo.InvariantCulture), Token);
         await server.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<TelemetryService>().Single().RunOnceAsync(Token);
         Assert.NotNull(Assert.Single(sender.Sent).Clients);
         Assert.Null((await admin.GetFromJsonAsync<TelemetryInfo>("/api/admin/telemetry", Token))!.Report.Clients);

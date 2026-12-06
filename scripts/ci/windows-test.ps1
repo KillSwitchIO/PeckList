@@ -78,6 +78,14 @@ function GrantedSids([string]$path) {
 
 function ServiceEnvironment { @((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\PeckList' -Name Environment).Environment) }
 
+# A test server sends no telemetry: TELEMETRY=false in the service's environment, then a restart.
+# (The seconds it ran before send nothing either: the first report waits a day.)
+function NoTelemetry {
+    $lines = @(ServiceEnvironment | Where-Object { $_ -notlike 'TELEMETRY=*' }) + 'TELEMETRY=false'
+    Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\PeckList' -Name Environment -Type MultiString -Value $lines
+    Restart-Service PeckList
+}
+
 # The status of a sign-in as admin (PowerShell 5.1 throws on anything but 2xx).
 function SignIn([string]$with) {
     $body = @{ username = 'admin'; password = $with } | ConvertTo-Json
@@ -120,6 +128,8 @@ try {
     Check 'it starts with Windows' ($service.StartMode -eq 'Auto')
     Check "it runs as NT SERVICE\PeckList (was $($service.StartName))" ($service.StartName -eq 'NT SERVICE\PeckList')
     Check "it answers on port $port" (Healthy $port)
+    NoTelemetry
+    Check "it answers on port $port after a restart" (Healthy $port)
 
     $password = (Get-Content $passwordFile -ErrorAction SilentlyContinue | Select-Object -First 1)
     Check 'the admin password file was written' (-not [string]::IsNullOrWhiteSpace($password))
@@ -205,6 +215,8 @@ try {
     Check 'and is not used' ((Get-Content (Join-Path $data 'pecklist.conf') -Raw) -notmatch '^planted')
     Check "the install onto kept data exits 0 (was $code)" ($code -eq 0)
     Check "it answers on port $port" (Healthy $port)
+    NoTelemetry
+    Check "it answers on port $port after a restart" (Healthy $port)
     Check 'the password file was not rewritten' ((Get-Content $passwordFile | Select-Object -First 1) -eq $password)
     $status = SignIn $password
     Check "the same admin password still signs in (status $status)" ($status -eq 200)

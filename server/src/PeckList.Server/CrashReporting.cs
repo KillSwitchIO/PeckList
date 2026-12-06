@@ -112,7 +112,7 @@ public sealed class CrashReporting(
         {
             Source = "server",
             Version = ServerApp.Version,
-            Channel = ServerApp.Stamped ? Channel(ServerApp.Version) : "dev",
+            Channel = ServerApp.Channel,
             Kind = error.GetType().Name,
             Fingerprint = print,
             Stack = error.ToString(),

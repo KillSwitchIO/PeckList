@@ -12,6 +12,7 @@ using PeckList.Server.Audit;
 using PeckList.Server.Logging;
 using PeckList.Server.Mcp;
 using PeckList.Core.Sync;
+using PeckList.Core.Telemetry;
 
 namespace PeckList.Server;
 
@@ -27,6 +28,15 @@ public static partial class ServerApp
     /// <summary>Built by CI with its version stamped (the image, the native packages), not on a developer's machine.</summary>
     public static bool Stamped { get; } = typeof(ServerApp).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
         .Any(each => each.Key == "PeckListStamped" && each.Value == "true");
+
+    /// <summary>The channel this build comes from: release, pre, edge or dev (any unstamped build).</summary>
+    public static string Channel { get; } = Stamped ? TelemetryBuckets.ChannelOf(Version) : "dev";
+
+    /// <summary>
+    /// Whether the daily usage report is on when <c>TELEMETRY</c> isn't set: only for the builds
+    /// people download (release and pre), never for dev and edge builds, which only tests run.
+    /// </summary>
+    public static bool TelemetryByDefault { get; } = TelemetryBuckets.OnByDefault(Channel);
 
     public static WebApplication Build(string[] args)
     {

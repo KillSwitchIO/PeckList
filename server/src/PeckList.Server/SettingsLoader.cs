@@ -17,7 +17,8 @@ public sealed record LoadedSettings(
     bool InContainer,
     IReadOnlyDictionary<string, string> PageAtStart,
     string? PageProblem,
-    IReadOnlyList<string>? PageLeftOut = null);
+    IReadOnlyList<string>? PageLeftOut = null,
+    bool TelemetryByDefault = true);
 
 /// <summary>
 /// Reads settings in two steps (spec: Server settings): environment and <c>CONFIG_FILE</c> first,
@@ -39,10 +40,14 @@ public static partial class SettingsLoader
     /// <summary>Whether a saved page value is a secret (sealed with the settings key).</summary>
     public static bool IsPageSecret(string value) => value.StartsWith(PageSecret, StringComparison.Ordinal);
 
-    public static LoadedSettings Load(ISecretSource environment, bool inContainer)
+    /// <summary>Load with this build's own telemetry default (off for dev and edge builds).</summary>
+    public static LoadedSettings Load(ISecretSource environment, bool inContainer) =>
+        Load(environment, inContainer, ServerApp.TelemetryByDefault);
+
+    public static LoadedSettings Load(ISecretSource environment, bool inContainer, bool telemetryByDefault)
     {
         var layers = LayeredSettings.FromEnvironment(environment);
-        var bootstrap = ServerSettings.Read(layers, inContainer);
+        var bootstrap = ServerSettings.Read(layers, inContainer, telemetryByDefault);
         Dictionary<string, string> page;
         try
         {
@@ -51,13 +56,15 @@ public static partial class SettingsLoader
         catch (SettingsException error)
         {
             // The settings key needs CONFIG_KEY (or another one): start without the page values.
-            return new LoadedSettings(bootstrap, layers, inContainer, new Dictionary<string, string>(), error.Message);
+            return new LoadedSettings(bootstrap, layers, inContainer, new Dictionary<string, string>(), error.Message,
+                TelemetryByDefault: telemetryByDefault);
         }
-        if (page.Count == 0) return new LoadedSettings(bootstrap, layers, inContainer, page, null);
+        if (page.Count == 0) return new LoadedSettings(bootstrap, layers, inContainer, page, null, TelemetryByDefault: telemetryByDefault);
         var withPage = layers.WithPage(page);
         try
         {
-            return new LoadedSettings(ServerSettings.Read(withPage, inContainer), withPage, inContainer, page, null);
+            return new LoadedSettings(ServerSettings.Read(withPage, inContainer, telemetryByDefault), withPage, inContainer, page, null,
+                TelemetryByDefault: telemetryByDefault);
         }
         catch (SettingsException error)
         {
@@ -72,15 +79,15 @@ public static partial class SettingsLoader
                 var fewer = layers.WithPage(page.Where(pair => !leftOut.Contains(pair.Key)).ToDictionary(StringComparer.Ordinal));
                 try
                 {
-                    return new LoadedSettings(ServerSettings.Read(fewer, inContainer), fewer, inContainer, page,
-                        $"Not used: {string.Join(", ", leftOut)}. {error.Message}", [.. leftOut]);
+                    return new LoadedSettings(ServerSettings.Read(fewer, inContainer, telemetryByDefault), fewer, inContainer, page,
+                        $"Not used: {string.Join(", ", leftOut)}. {error.Message}", [.. leftOut], telemetryByDefault);
                 }
                 catch (SettingsException next)
                 {
                     problem = next.Message;
                 }
             }
-            return new LoadedSettings(bootstrap, layers, inContainer, page, error.Message);
+            return new LoadedSettings(bootstrap, layers, inContainer, page, error.Message, TelemetryByDefault: telemetryByDefault);
         }
     }
 

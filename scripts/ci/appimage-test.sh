@@ -33,7 +33,7 @@ check() { # name, image, setup
     su tryer -s /bin/sh -c '
       set -e
       cd ~ && export APPIMAGE_EXTRACT_AND_RUN=1
-      /dist/pecklist-server-linux-x64.AppImage > server.log 2>&1 &
+      TELEMETRY=false /dist/pecklist-server-linux-x64.AppImage > server.log 2>&1 &
       started=\$!
       for i in \$(seq 60); do curl -fs http://localhost:8080/healthz >/dev/null 2>&1 && break; sleep 1; done
       curl -fs http://localhost:8080/healthz > /dev/null || { cat server.log; echo \"no /healthz\"; exit 1; }

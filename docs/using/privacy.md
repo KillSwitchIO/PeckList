@@ -10,7 +10,10 @@ both from the server (never from people's browsers or phones), and both can be t
   day the server reads the latest release from GitLab.
 - **The daily usage report** ([`TELEMETRY`](../configuration/reference.md#telemetry)): once a
   day the server sends an anonymous report to the project, so we know which versions, databases
-  and setups are in use and what to keep working. It is on by default.
+  and setups are in use and what to keep working. It is on by default in releases and
+  pre-releases, and the first report goes only once the server is a day old, so a server started
+  to try something and removed the same day sends nothing. Edge and development builds send
+  nothing unless `TELEMETRY=true`.
 
 Visit counts are different: they are off unless you set up [`UMAMI_URL`](../configuration/reference.md#umami_url),
 and then people's browsers report page views to **your** Umami server, not to the project. If
@@ -73,7 +76,7 @@ Everything in it is a range or a switch. An admin can see the report exactly as 
 
 | Part    | Fields                                                                                                                                                               |
 | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Install | A random install id (made on the server's first start; an admin can make a new one), the version, its channel (release, pre-release, edge, dev), days since install |
+| Install | A random install id (made on the server's first start; an admin can make a new one, and the first report then waits a day again), the version, its channel (release, pre-release, edge, dev), days since install |
 | Runtime | Operating system family (linux, windows, macos), CPU architecture, whether it runs in a container, the .NET version, SQLite or PostgreSQL, database size range      |
 | Setup   | Password sign-in on or off, no-auth mode, how many identity providers and whether each is a preset (Google) or another, the registration mode, the backup schedule, the update check on or off, API keys in use (a range), any push subscriptions, email off or on and the mail provider preset's name (Gmail, SendGrid, ...; "custom" for any other server), passkeys on or off, whether `PUBLIC_URL` is HTTPS, whether `TRUSTED_PROXIES` is set, which log outputs are on (file, OTLP, Loki, GELF, Elasticsearch, syslog), crash reports on or off, demo mode |
 | Scale   | Ranges of people, lists, shared lists, open tasks, closed tasks and stored data                                                                                     |
