@@ -12,8 +12,8 @@ import {
   SUMS_BUNDLE,
   describeRelease,
   downloadLinks,
-  isPlayBundle,
   imageDigestLink,
+  linkedFiles,
 } from './release-page.mjs';
 import { releaseNotes } from '../release-notes.mjs';
 import { readVersions, root } from '../versions.mjs';
@@ -158,11 +158,12 @@ async function main() {
       }),
       assets: {
         links: [
-          ...downloadLinks(api, `${version}-${CI_COMMIT_SHORT_SHA}`, version, [
-            ...files.filter((file) => !isPlayBundle(file)),
-            'SHA256SUMS',
-            ...(signed ? [SUMS_BUNDLE] : []),
-          ]),
+          ...downloadLinks(
+            api,
+            `${version}-${CI_COMMIT_SHORT_SHA}`,
+            version,
+            linkedFiles(files, signed),
+          ),
           imageDigestLink(CI_REGISTRY_IMAGE, version, IMAGE_DIGEST),
         ],
       },

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import bootScript from '../../../public/boot.js?raw';
 import { buildPalette } from '../../core/palette.ts';
@@ -62,6 +64,24 @@ describe('the start-up screen', () => {
       expect(BOOT_SCREEN_CSS).toMatch(
         /\.pl-boot-mark\{[^}]*transform:translateY\(var\(--pl-launch-nudge,0px\)\)/,
       );
+    });
+
+    it('is the mark the shell measures to meet its launch icon (LaunchHandOver)', () => {
+      // The hand-over asks the page where its mark is by this selector; a rename here would leave the
+      // icon moving to the middle of the WebView again, with nothing failing.
+      const java = readFileSync(
+        resolve(
+          process.cwd(),
+          '../mobile/android/app/src/main/java/com/pecklist/app/LaunchHandOver.java',
+        ),
+        'utf8',
+      );
+      const selector = /querySelector\('(\.[\w-]+)'\)/.exec(java)?.[1];
+      expect(selector).toBeDefined();
+      const host = document.createElement('div');
+      host.innerHTML = BOOT_SCREEN_HTML;
+      expect(host.querySelector(selector!)).not.toBeNull();
+      expect(BOOT_SCREEN_CSS).toContain(selector! + '{');
     });
 
     it('leaves the bird in the middle of the page anywhere else, or for a value it can’t use', () => {

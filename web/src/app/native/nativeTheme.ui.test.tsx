@@ -1,12 +1,14 @@
 // What Android draws before the page (the launch screen, the window) follows the light or dark
 // picked in Settings (shell api 20; Ben, 0.18.0-rc.4: a white flash starting the app in dark).
 import { act, render } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { updateSettings } from '../../core/settings.ts';
 import { FakeShell } from '../../test/fakeShell.ts';
 import { testStore } from '../../test/renderApp.tsx';
 import { StoreContext } from '../store/hooks.ts';
-import { NativeTheme } from './nativeTheme.ts';
+import { NativeTheme, THEME_API } from './nativeTheme.ts';
 import { setNativeShell } from './shell.ts';
 
 /** The shell at the api a test asks for, keeping each mode it is handed. */
@@ -72,5 +74,24 @@ describe('the launch screen is in the picked light or dark', () => {
     act(() => store.getState().apply((ctx, ws) => updateSettings(ctx, ws, { themeMode: 'dark' })));
     await settle();
     expect(shell.handed).toEqual([]);
+  });
+});
+
+describe('the shell this repository ships answers the theme calls', () => {
+  // The page asks for api 20 before it calls setTheme: a shell that reports less, or has no method
+  // of that name, would leave every launch screen following the phone's own setting, silently.
+  const shell = readFileSync(
+    resolve(process.cwd(), '../mobile/android/app/src/main/java/com/pecklist/app/ShellPlugin.java'),
+    'utf8',
+  );
+
+  it('reports at least the api the page waits for', () => {
+    const reported = Number(/private static final int API = (\d+);/.exec(shell)?.[1]);
+    expect(reported).toBeGreaterThanOrEqual(THEME_API);
+  });
+
+  it('has the setTheme method the page calls, taking the mode', () => {
+    expect(shell).toMatch(/@PluginMethod\s+public void setTheme\(PluginCall call\)/);
+    expect(shell).toMatch(/call\.getString\("mode"\)/);
   });
 });

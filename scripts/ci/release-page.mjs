@@ -68,6 +68,18 @@ export function versionedSums(sums, version) {
 }
 
 /**
+ * The files a release links, from the ones its checksums name: every download but the Google Play
+ * bundle (the Play Console takes that from the package registry), the checksums themselves, and
+ * their signature when there is one. The release page's table and its Assets list both come from
+ * these, so a table row never names a file the release doesn't have.
+ */
+export const linkedFiles = (files, signed) => [
+  ...files.filter((file) => !isPlayBundle(file)),
+  'SHA256SUMS',
+  ...(signed ? [SUMS_BUNDLE] : []),
+];
+
+/**
  * The release's links for its downloads. People see and save the versioned name, while the stable
  * path keeps `latest` download links working from one release to the next.
  */
@@ -123,10 +135,19 @@ export const downloadsPage = (prerelease) =>
 /**
  * The few downloads most people want, as a table at the top of the release page: the rest is under
  * Assets and on the docs' Downloads page. With the release's tag each row links to that release's
- * own file; without one (no tag known) the names are plain text.
- * @param {{ image: string, version: string, projectUrl: string, tag?: string, prerelease?: boolean }} release
+ * own file; without one (no tag known) the names are plain text. The signature is linked only
+ * when the release has one (signed): a release made while Sigstore was down, or one republished from
+ * an old tag, has no `SHA256SUMS.sigstore.json` to link.
+ * @param {{ image: string, version: string, projectUrl: string, tag?: string, prerelease?: boolean, signed?: boolean }} release
  */
-export function downloadTable({ image, version, projectUrl, tag, prerelease = false }) {
+export function downloadTable({
+  image,
+  version,
+  projectUrl,
+  tag,
+  prerelease = false,
+  signed = false,
+}) {
   const link = (file) => {
     const saved = versionedName(file, version);
     return tag
@@ -140,7 +161,7 @@ export function downloadTable({ image, version, projectUrl, tag, prerelease = fa
 | Linux AppImage, x64 | ${link('pecklist-server-linux-x64.AppImage')} |
 | Linux AppImage, arm64 | ${link('pecklist-server-linux-arm64.AppImage')} |
 | Docker image | \`docker pull ${image}:${version}\` |
-| Checksums and their signature | ${link('SHA256SUMS')}, ${link('SHA256SUMS.sigstore.json')} |
+| ${signed ? 'Checksums and their signature' : 'Checksums'} | ${signed ? `${link('SHA256SUMS')}, ${link(SUMS_BUNDLE)}` : link('SHA256SUMS')} |
 
 Everything else is under **Assets** below. [All downloads](${downloadsPage(prerelease)}) explains each file.`;
 }
@@ -157,7 +178,7 @@ export function describeRelease({
   imageSigned = undefined,
   publishedAt = new Date().toISOString(),
 }) {
-  return `${downloadTable({ image, version, projectUrl, tag, prerelease })}
+  return `${downloadTable({ image, version, projectUrl, tag, prerelease, signed: signed === true })}
 
 ${notes}
 

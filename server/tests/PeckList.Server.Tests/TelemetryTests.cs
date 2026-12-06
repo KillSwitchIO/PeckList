@@ -34,6 +34,15 @@ public sealed class TelemetryTests(ServerFixture fixture) : IClassFixture<Server
         return (server, sender);
     }
 
+    /// <summary>A server with TELEMETRY not set at all, as a checkout's or CI's build starts it.</summary>
+    private (WebApplicationFactory<Program> Server, FakeSender Sender) StartWithTelemetryUnset()
+    {
+        var sender = new FakeSender();
+        var server = fixture.Factory([("ADMIN_PASSWORD", AdminPassword), ("DB_PATH", fixture.NewDbPath()), ("TELEMETRY", "")])
+            .WithWebHostBuilder(host => host.ConfigureTestServices(services => services.AddSingleton<ITelemetrySender>(sender)));
+        return (server, sender);
+    }
+
     private static async Task<HttpClient> LogIn(WebApplicationFactory<Program> server)
     {
         var client = server.Browser();
@@ -151,6 +160,55 @@ public sealed class TelemetryTests(ServerFixture fixture) : IClassFixture<Server
         Assert.False(SettingsLoader.Load(new Core.Configuration.FileAwareSecretSource(Bare), inContainer: false).Settings.Telemetry);
         string? AskedFor(string key) => key == "TELEMETRY" ? "true" : Bare(key);
         Assert.True(SettingsLoader.Load(new Core.Configuration.FileAwareSecretSource(AskedFor), inContainer: false).Settings.Telemetry);
+    }
+
+    // The server as it runs, not the settings parser alone: a build from a checkout sends nothing
+    // a day old or not, an unrelated save on the settings page keeps it that way, and only
+    // TELEMETRY=true (here, from the page) turns it on.
+    [Fact]
+    public async Task A_running_server_of_a_checkout_build_sends_nothing_until_TELEMETRY_is_turned_on()
+    {
+        var (server, sender) = StartWithTelemetryUnset();
+        using var _server = server;
+        var service = Service(server);
+        await AgeInstall(server, 30);
+        var admin = await LogIn(server);
+
+        await service.RunOnceAsync(Token);
+        Assert.Empty(sender.Sent);
+        Assert.False((await admin.GetFromJsonAsync<TelemetryInfo>("/api/admin/telemetry", Token))!.Enabled);
+
+        // Saving a setting that has nothing to do with it must not bring the report back.
+        (await admin.PutAsJsonAsync("/api/admin/settings", new { values = new Dictionary<string, string> { ["REGISTRATION"] = "open" } }, Token)).EnsureSuccessStatusCode();
+        Assert.False((await admin.GetFromJsonAsync<TelemetryInfo>("/api/admin/telemetry", Token))!.Enabled);
+        await service.RunOnceAsync(Token);
+        Assert.Empty(sender.Sent);
+
+        (await admin.PutAsJsonAsync("/api/admin/settings", new { values = new Dictionary<string, string> { ["TELEMETRY"] = "true" } }, Token)).EnsureSuccessStatusCode();
+        Assert.True((await admin.GetFromJsonAsync<TelemetryInfo>("/api/admin/telemetry", Token))!.Enabled);
+        await service.RunOnceAsync(Token);
+        Assert.Single(sender.Sent);
+    }
+
+    // The privacy page says an admin's new install id makes the first report wait a day again.
+    [Fact]
+    public async Task A_new_install_id_makes_the_first_report_wait_a_day_again()
+    {
+        var (server, sender) = Start();
+        using var _server = server;
+        var service = Service(server);
+        await AgeInstall(server, 30);
+        var admin = await LogIn(server);
+        var before = (await admin.GetFromJsonAsync<TelemetryInfo>("/api/admin/telemetry", Token))!.Report.InstallId;
+
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync("/api/admin/telemetry/new-id", null, Token)).StatusCode);
+        await service.RunOnceAsync(Token);
+        Assert.Empty(sender.Sent);
+
+        await AgeInstall(server, 25);
+        await service.RunOnceAsync(Token);
+        var sent = Assert.Single(sender.Sent);
+        Assert.NotEqual(before, sent.Ping.InstallId);
     }
 
     [Fact]
