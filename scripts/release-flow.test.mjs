@@ -10,6 +10,7 @@ import {
   downloadTable,
   isDownload,
   isPlayBundle,
+  linkedFiles,
   versionedName,
   versionedSums,
   imageDigestLink,
@@ -312,6 +313,7 @@ test('the release page opens with a short table of the downloads most people wan
     prerelease: false,
     projectUrl: 'https://gitlab.com/o/p',
     tag: 'v0.18.0+20261207',
+    signed: true,
   });
   // The table comes first, before the changelog.
   assert.ok(page.startsWith('| Get | Download |'));
@@ -344,19 +346,107 @@ test('without a tag the table still names the files, as plain text', () => {
   assert.doesNotMatch(table, /\]\(https:\/\/p\//);
 });
 
+// What a release job has: the files its checksums name (the Play bundle among them), then the
+// release page and Assets list it makes from them (cut-release.mjs).
+const folder = [
+  'pecklist-setup-x64.exe',
+  'pecklist-android.apk',
+  'pecklist-play.aab',
+  'pecklist-server-linux-x64.AppImage',
+  'pecklist-server-linux-arm64.AppImage',
+  'pecklist-cli-linux-x64.AppImage',
+  'pecklist_amd64.deb',
+  'pecklist.x86_64.rpm',
+  'pecklist-server-linux-x64-portable.tar.gz',
+  'SHA256SUMS',
+];
+const releasePage = (signed) => {
+  const links = downloadLinks('https://api', '0.18.0-abc', '0.18.0', linkedFiles(folder, signed));
+  const page = describeRelease({
+    notes: '## 0.18.0',
+    image,
+    version: '0.18.0',
+    prerelease: false,
+    projectUrl: 'https://gitlab.com/o/p',
+    tag: 'v0.18.0+20261207',
+    signed,
+  });
+  // Every link of the page's table: the name it shows, and the file it points at.
+  const table = page.slice(0, page.indexOf('## 0.18.0'));
+  const rows = [...table.matchAll(/\[`([^`]+)`\]\([^)]*\/downloads\/([^)]+)\)/g)].map(
+    ([, shown, file]) => ({ shown, file }),
+  );
+  return { page, links, rows };
+};
+
 test('the Play bundle is uploaded but not linked on the release page', () => {
-  const files = ['pecklist-android.apk', 'pecklist-play.aab', 'SHA256SUMS'];
-  // Still a download: the Play Console takes it from the package registry.
-  assert.deepEqual(files.filter(isDownload), files);
-  assert.deepEqual(files.filter(isPlayBundle), ['pecklist-play.aab']);
-  const linked = downloadLinks(
-    'https://api',
-    '0.8.0-abc',
-    '0.8.0',
-    files.filter((file) => !isPlayBundle(file)),
-  );
+  assert.deepEqual(folder.filter(isDownload), folder);
+  assert.deepEqual(folder.filter(isPlayBundle), ['pecklist-play.aab']);
+  for (const signed of [true, false]) {
+    const { page, links } = releasePage(signed);
+    // The Assets list: every download but the bundle.
+    assert.equal(
+      links.some((link) => /\.aab$|play/.test(link.direct_asset_path + link.url + link.name)),
+      false,
+    );
+    assert.ok(links.some((link) => link.direct_asset_path === '/pecklist-android.apk'));
+    assert.doesNotMatch(page, /\.aab|pecklist-play/);
+  }
+});
+
+test('every link in the release page table is a file the release has, by the name its Assets list saves', () => {
+  for (const signed of [true, false]) {
+    const { links, rows } = releasePage(signed);
+    // The table is there, with its files: the installer, the app, two AppImages and the checksums.
+    assert.ok(rows.length >= 5, `only ${rows.length} linked files`);
+    assert.ok(rows.some((row) => row.file === 'pecklist-android.apk'));
+    for (const { shown, file } of rows) {
+      const asset = links.find((link) => link.direct_asset_path === `/${file}`);
+      assert.ok(asset, `${file} is linked on the page but is not one of the release's files`);
+      // The name on the page is the one the file is saved under in the registry.
+      assert.ok(
+        asset.url.endsWith(`/${encodeURIComponent(shown)}`),
+        `${shown} is not ${asset.url}`,
+      );
+      assert.equal(shown, versionedName(file, '0.18.0'));
+    }
+  }
+});
+
+test('a release without a signature does not link one, and says only checksums', () => {
+  // Signing fails open (scripts/ci/sigstore.sh): the release has no SHA256SUMS.sigstore.json then,
+  // and a legacy tag rebuild passes no signed flag at all.
+  const unsigned = releasePage(false);
   assert.deepEqual(
-    linked.map((link) => link.direct_asset_path),
-    ['/pecklist-android.apk', '/SHA256SUMS'],
+    unsigned.rows.map((row) => row.file).filter((file) => file.includes('sigstore')),
+    [],
   );
+  assert.equal(
+    unsigned.links.some((link) => link.direct_asset_path === '/SHA256SUMS.sigstore.json'),
+    false,
+  );
+  assert.match(
+    unsigned.page,
+    /\| Checksums \| \[`SHA256SUMS`\]\([^)]*\/downloads\/SHA256SUMS\) \|/,
+  );
+  assert.doesNotMatch(
+    unsigned.page.slice(0, unsigned.page.indexOf('## 0.18.0')),
+    /sigstore|their signature/,
+  );
+
+  const signed = releasePage(true);
+  assert.ok(signed.rows.some((row) => row.file === 'SHA256SUMS.sigstore.json'));
+  assert.ok(signed.links.some((link) => link.direct_asset_path === '/SHA256SUMS.sigstore.json'));
+  assert.match(signed.page, /| Checksums and their signature |/);
+
+  // No flag (a legacy tag rebuild, which uploads no bundle): no signature link either.
+  const legacy = describeRelease({
+    notes: '## 0.18.0',
+    image,
+    version: '0.18.0',
+    prerelease: false,
+    projectUrl: 'https://gitlab.com/o/p',
+    tag: 'v0.18.0+20261207',
+  });
+  assert.doesNotMatch(legacy, /sigstore\.json\)/);
 });

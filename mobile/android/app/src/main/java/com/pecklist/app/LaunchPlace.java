@@ -15,7 +15,7 @@ import java.util.Set;
 /**
  * Where the page puts its start-up mark (web/src/app/layout/bootScreen.ts): in the middle of the
  * screen, where Android draws the launch screen's, not in the middle of the WebView. The WebView
- * sits between the system bars (MainActivity.keepClearOfSystemBars), whose heights differ (a tall
+ * sits between the system bars (SystemBars.keepClear), whose heights differ (a tall
  * status bar, a thin gesture bar), so its middle is lower: the mark jumped 34 px down as the
  * launch screen handed over, in light and in dark (Ben, 0.18.0-rc.4). The page gets the difference
  * before any of its own scripts run, as {@code window.pecklistLaunchNudge} in CSS px (negative:
@@ -48,17 +48,27 @@ final class LaunchPlace {
         WindowInsets insets = activity.getWindowManager().getCurrentWindowMetrics().getWindowInsets();
         android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
         float density = activity.getResources().getDisplayMetrics().density;
-        Set<String> origins = new LinkedHashSet<>();
-        for (String url : new String[] {localUrl, server}) {
-            String origin = originOf(url);
-            if (origin != null) origins.add(origin);
-        }
+        Set<String> origins = originsOf(localUrl, server);
         if (origins.isEmpty()) return;
         try {
             WebViewCompat.addDocumentStartJavaScript(webView, script(nudge(bars.top, bars.bottom, density)), origins);
         } catch (IllegalArgumentException error) {
             Logger.warn("PeckList", "Launch place: " + error.getMessage());
         }
+    }
+
+    /**
+     * The origins whose pages get the nudge: the app's own bundled page and the chosen server's, and
+     * nothing else (the script runs in every frame of these origins, so it is never given a wider
+     * match). An address that is no origin (none chosen, no scheme) is left out.
+     */
+    static Set<String> originsOf(String... urls) {
+        Set<String> origins = new LinkedHashSet<>();
+        for (String url : urls) {
+            String origin = originOf(url);
+            if (origin != null) origins.add(origin);
+        }
+        return origins;
     }
 
     private static String originOf(String url) {

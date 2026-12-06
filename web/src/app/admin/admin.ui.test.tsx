@@ -1095,7 +1095,9 @@ describe('admin', () => {
     const { state } = await adminApp('superadmin', '/admin/general');
     const notice = await screen.findByText(/sends an anonymous usage report once a day/);
     const telemetry = screen.getByRole('region', { name: 'Telemetry' });
-    expect(within(telemetry).getByText(/Not sent yet/)).toBeInTheDocument();
+    expect(telemetry).toHaveTextContent(
+      /Not sent yet. The first report goes once this server is a day old./,
+    );
 
     await userEvent.click(within(telemetry).getByRole('button', { name: "See what's sent" }));
     const report = await screen.findByRole('dialog', {

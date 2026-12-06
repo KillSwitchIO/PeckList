@@ -15,11 +15,6 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.core.content.ContextCompat;
 import androidx.core.splashscreen.SplashScreen;
 import androidx.core.splashscreen.SplashScreenViewProvider;
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowCompat;
-import androidx.core.view.WindowInsetsCompat;
-import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.Logger;
 import com.getcapacitor.WebViewListener;
@@ -108,7 +103,8 @@ public class MainActivity extends BridgeActivity {
                 }
             });
         }
-        keepClearOfSystemBars();
+        // The WebView clear of the system bars, the launch screen not (SystemBars.keepClear).
+        SystemBars.keepClear(this);
         // Every kind's channel from the start, so the phone's settings list them all (PL-115).
         Channels.ensure(this);
         // The plugins loaded in super.onCreate; one of them just made a channel nothing uses.
@@ -159,7 +155,7 @@ public class MainActivity extends BridgeActivity {
      * The launch screen's icon meets the page's bird as the screen fades (LaunchHandOver): a current
      * page draws it in the middle of the screen, where the icon already is (LaunchPlace), so it stays
      * put; an older web build's is in the middle of the WebView, and the icon moves there. The
-     * launch screen is in the window itself, not inside the bars' padding (keepClearOfSystemBars),
+     * launch screen is in the window itself, not inside the bars' padding (SystemBars.keepClear),
      * so it stays where the system drew it: padding the whole window moved it 34 px at once (Ben,
      * 0.18.0-rc.4). Before Android 12 there is no icon view.
      */
@@ -178,26 +174,11 @@ public class MainActivity extends BridgeActivity {
         launchScreen.getView().animate().alpha(0f).setDuration(HAND_OVER_MS).withEndAction(launchScreen::remove).start();
     }
 
-    /**
-     * Light or dark changed while the app is open: picked in the app (NightMode) or, on the phone's
-     * own, on the phone. The bars' icons and the backgrounds behind the bars and the page follow it.
-     * Capacitor's SystemBars styles the icons too, but with the light or dark it worked out at the
-     * start, so a dark app kept dark icons on its dark bars.
-     */
+    /** Light or dark changed while the app is open: the bars' icons and backgrounds follow (SystemBars). */
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        styleForNightMode(newConfig);
-    }
-
-    private void styleForNightMode(Configuration config) {
-        boolean night = (config.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        View root = getWindow().getDecorView();
-        WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(getWindow(), root);
-        bars.setAppearanceLightStatusBars(!night);
-        bars.setAppearanceLightNavigationBars(!night);
-        root.setBackgroundColor(ContextCompat.getColor(this, R.color.system_bars));
-        if (bridge != null) bridge.getWebView().setBackgroundColor(ContextCompat.getColor(this, R.color.launch_background));
+        SystemBars.followNightMode(this, newConfig, bridge != null ? bridge.getWebView() : null);
     }
 
     @Override
@@ -292,31 +273,6 @@ public class MainActivity extends BridgeActivity {
             })
             .setNegativeButton(android.R.string.cancel, null)
             .show();
-    }
-
-    /**
-     * Android 15 draws apps under the status and navigation bars. Capacitor would leave that to the
-     * page's CSS on newer WebViews, which a server's older web build does not do; so the WebView is
-     * kept clear of the bars here, whatever build it runs, with the app's background behind them
-     * (also the theme's window background, AppTheme.NoActionBar). The content is padded, not the
-     * whole window: the launch screen goes into the window as it hands over, and stays full size.
-     */
-    private void keepClearOfSystemBars() {
-        View root = getWindow().getDecorView();
-        View content = findViewById(android.R.id.content);
-        root.setBackgroundColor(ContextCompat.getColor(this, R.color.system_bars));
-        ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> {
-            int kinds = WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout();
-            Insets bars = insets.getInsets(kinds);
-            Insets keyboard = insets.getInsets(WindowInsetsCompat.Type.ime());
-            content.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, keyboard.bottom));
-            // Used up here, so the page's env(safe-area-inset-*) is 0 and nothing pads twice.
-            return new WindowInsetsCompat.Builder(insets)
-                .setInsets(kinds, Insets.NONE)
-                .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
-                .build();
-        });
-        root.requestApplyInsets();
     }
 
     @Override

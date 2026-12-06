@@ -113,6 +113,8 @@ android {
     // ROBOLECTRIC_LOCAL_REPO where to keep it. CI sets both: Central answers 429 for a day to an
     // address that fetches the same large file over and over, and a CI job starts with no ~/.m2.
     testOptions {
+        // The app's own colours and themes in the JVM tests (SystemBarsTest reads R.color.system_bars).
+        unitTests.includeAndroidResources = true
         unitTests.all {
             def repo = System.getenv('ROBOLECTRIC_REPO_URL')
             if (repo) systemProperty 'robolectric.dependency.repo.url', repo

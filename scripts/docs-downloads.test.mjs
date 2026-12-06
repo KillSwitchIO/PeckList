@@ -7,6 +7,7 @@ import downloads, {
   resetReleaseList,
   whatIs,
 } from '../website/src/remark/downloads.js';
+import { describeRelease } from './ci/release-page.mjs';
 
 const repo = 'https://gitlab.com/killswitch10/pecklist';
 const direct = (tag, file) => `${repo}/-/releases/${tag}/downloads/${file}`;
@@ -55,6 +56,44 @@ test('a docs version finds its own release, and Next the newest, a release candi
   assert.equal(releaseFor(releases, '0.9.0').tag_name, 'v0.9.0+20261108');
   assert.equal(releaseFor(releases, '0.18.0'), undefined);
   assert.equal(releaseFor(releases, undefined).tag_name, 'v0.18.0-rc.3+20261206');
+});
+
+test('Next follows the version, not the date: the release over its candidates, a newer line over both', () => {
+  const rc = (tag, created) => release(tag, created, []);
+  const final = rc('v0.18.0+20261207', '2026-12-07T10:00:00Z');
+  // The final release is newer than its candidates by version, and Next switches to it.
+  assert.equal(releaseFor([...releases, final], undefined).tag_name, 'v0.18.0+20261207');
+  // Even when its page was made earlier than a candidate's (candidates are cut again in a batch).
+  const early = rc('v0.18.0+20261201', '2026-12-01T10:00:00Z');
+  assert.equal(releaseFor([...releases, early], undefined).tag_name, 'v0.18.0+20261201');
+  // The next line's first candidate is newer than the release before it.
+  const next = rc('v0.18.1-rc.1+20261208', '2026-12-08T10:00:00Z');
+  assert.equal(releaseFor([...releases, early, next], undefined).tag_name, 'v0.18.1-rc.1+20261208');
+  // Versions compare as numbers: 0.17.0 is newer than 0.9.0, rc.10 than rc.9.
+  assert.equal(releaseFor([releases[3], releases[0]], undefined).tag_name, 'v0.17.0+20261202');
+  const nine = rc('v0.19.0-rc.9+20261210', '2026-12-10T10:00:00Z');
+  const ten = rc('v0.19.0-rc.10+20261211', '2026-12-09T10:00:00Z');
+  assert.equal(releaseFor([nine, ten], undefined).tag_name, 'v0.19.0-rc.10+20261211');
+  // A docs version never takes another version's release, a candidate's included.
+  assert.equal(releaseFor([...releases, next], '0.18.1'), undefined);
+});
+
+test('the Downloads page describes every file the release page puts in its table', () => {
+  // The table names these files for their stable paths; a file the docs can't describe would be a
+  // row without a name on the page, or a rename the docs missed.
+  const page = describeRelease({
+    notes: '',
+    image: 'registry.gitlab.com/killswitch10/pecklist',
+    version: '0.18.0',
+    prerelease: false,
+    projectUrl: repo,
+    tag: 'v0.18.0+20261207',
+    signed: true,
+  });
+  const table = page.slice(0, page.indexOf('Everything else'));
+  const files = [...table.matchAll(/\/downloads\/([^)]+)\)/g)].map((match) => match[1]);
+  assert.ok(files.length >= 6, files.join(', '));
+  for (const file of files) assert.notEqual(whatIs(file), '', file + ' has no description');
 });
 
 test('a release lists the files it had, by their unversioned names, without the Play bundle', () => {
