@@ -690,6 +690,43 @@ export function placeBetween(
 }
 
 /**
+ * Put a pinned task between two others in the Pinned group, which shows the oldest pin first
+ * (PL-089): its pin time moves between theirs, and it stays pinned. Either side may be null (the
+ * group's start or end).
+ */
+export function placeAmongPins(
+  ctx: OpContext,
+  workspace: WorkspaceFile,
+  id: Id,
+  after: Id | null,
+  before: Id | null,
+): WorkspaceFile {
+  const task = requireEntity(workspace, 'tasks', id);
+  if (!isPinned(task)) return workspace;
+  const pinTime = (other: Id | null): number | null => {
+    const at = other ? getEntity(workspace, 'tasks', other)?.pinnedAt : null;
+    return at ? Date.parse(at) : null;
+  };
+  const low = pinTime(after);
+  const high = pinTime(before);
+  let at: number;
+  if (low !== null && high !== null) {
+    // Pins a millisecond apart leave no room between: level with the first.
+    at = high - low > 1 ? Math.floor((low + high) / 2) : low;
+  } else if (low !== null) {
+    // The end: pinned now, as a new pin would be (after the last, whatever the clock says).
+    at = Math.max(low + 1, Date.parse(isoNow(ctx)));
+  } else if (high !== null) {
+    at = high - 1;
+  } else {
+    return workspace;
+  }
+  const pinnedAt = new Date(at).toISOString();
+  if (pinnedAt === task.pinnedAt) return workspace;
+  return putEntity(workspace, 'tasks', updateEntity(ctx, task, { pinnedAt }));
+}
+
+/**
  * A view's pinned tasks (oldest pin first), for the Pinned group on top, and all its tasks in
  * their order: a pinned task also stays in the section it belongs to (R-FB-118).
  */

@@ -47,16 +47,22 @@ import { useNarrowed } from './useNarrowed.tsx';
 import { useListView, type ListViewSettings } from '../lists/listGrouping.ts';
 import { inOrder, orderTasks, VIEW_GROUPINGS } from '../../core/listView.ts';
 
-/** Overdue and today, without the pinned tasks (they head the view, in Pinned). */
+/**
+ * Pinned on top, then overdue and today, all in one drag area: a pinned task reorders among the
+ * pins, or leaves them for a day, as in Upcoming and the lists.
+ */
 function OverdueAndToday({
   today,
   view,
   source,
+  pinned,
 }: {
   today: string;
   view: ListViewSettings;
   /** The tasks to draw from (narrowed by the view's filter) */
   source: WorkspaceFile;
+  /** The view's pinned tasks, oldest pin first */
+  pinned: Task[];
 }) {
   const all = todayGroups(source, today);
   const groups = {
@@ -89,7 +95,12 @@ function OverdueAndToday({
       />
     </GroupSection>
   );
-  return <TaskDragProvider>{inOrder([overdue, todays], view.groupReversed)}</TaskDragProvider>;
+  return (
+    <TaskDragProvider>
+      <PinnedGroup tasks={pinned} showList />
+      {inOrder([overdue, todays], view.groupReversed)}
+    </TaskDragProvider>
+  );
 }
 
 function AddForToday({ today }: { today: string }) {
@@ -138,11 +149,12 @@ export function TodayView() {
         {view.grouping === 'date' ? (
           <>
             {empty && <EmptyState title={t('empty.today')} hint={t('empty.today.hint')} />}
-            <PinnedGroup
-              tasks={pinnedFirst([...groups.overdue, ...groups.today, ...undated]).pinned}
-              showList
+            <OverdueAndToday
+              today={today}
+              view={view}
+              source={workspace}
+              pinned={pinnedFirst([...groups.overdue, ...groups.today, ...undated]).pinned}
             />
-            <OverdueAndToday today={today} view={view} source={workspace} />
             <CompletedGroup tasks={done} showList />
           </>
         ) : (

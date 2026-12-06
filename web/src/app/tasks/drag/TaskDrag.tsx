@@ -18,7 +18,13 @@ import {
 import { createPortal, flushSync } from 'react-dom';
 import { getEntity } from '../../../core/collections.ts';
 import { projectDrop, type Drop, type DragRow } from '../../../core/taskDrag.ts';
-import { canNestUnder, descendants, moveTask, placeBetween } from '../../../core/tasks.ts';
+import {
+  canNestUnder,
+  descendants,
+  moveTask,
+  placeAmongPins,
+  placeBetween,
+} from '../../../core/tasks.ts';
 import { dropIntoGroup, leavingPinned, type GroupTarget } from '../../../core/groupDrop.ts';
 import { localTimeZone } from '../../../core/dates.ts';
 import type { Id, Task } from '../../../core/types.ts';
@@ -54,6 +60,8 @@ interface Active {
   y: number;
   /** The group it was dragged out of, if its rows stand for one */
   from?: GroupTarget;
+  /** The rows it was dragged out of: a new place among them, even where nothing drops (Overdue) */
+  zone: Element | null;
   /** Where its row was, for the card that follows the finger */
   row: { left: number; width: number; height: number; grab: number };
 }
@@ -61,8 +69,11 @@ interface Active {
 type Landing =
   | (Drop & { listId: Id; onto?: Id })
   | { group: GroupTarget }
-  /** A new place within its own group: between these two (null: the group's start or end). */
-  | { reorder: { after: Id | null; before: Id | null } };
+  /**
+   * A new place within its own group: between these two (null: the group's start or end). In
+   * Pinned, a new place among the pins.
+   */
+  | { reorder: { after: Id | null; before: Id | null }; pins?: boolean };
 
 /** The group a zone stands for: null for a list's own order, or a zone that takes no drops. */
 function groupOf(zone: Element): GroupTarget | null {
@@ -189,25 +200,28 @@ export function TaskDragProvider({
     };
     if (target || !root.current) return nowhere();
     const zone = zoneAt(root.current, y);
-    // Over a group that takes nothing (Overdue, Pinned): letting go here changes nothing.
-    if (!zone || zone.dataset.dropKind === 'none') return nowhere();
+    if (!zone) return nowhere();
     const rows = zoneRows(zone, current.hidden);
     const group = groupOf(zone);
-    if (group) {
-      // A group: the task takes its value, so the whole group lights up (no place within it).
+    const takesNothing = zone.dataset.dropKind === 'none';
+    if (group || takesNothing) {
+      // Its own rows (Overdue too, which takes no drops), or another zone of its own group: a new
+      // place among its top rows (R-FB-75), its date or pin as it is. In Pinned, among the pins.
       const same =
-        current.from?.kind === group.kind &&
-        current.from.value === group.value &&
-        current.from.until === group.until;
+        zone === current.zone ||
+        (group !== null &&
+          current.from?.kind === group.kind &&
+          current.from.value === group.value &&
+          current.from.until === group.until);
       if (same) {
-        // Its own group: a new place in it, among its top rows (R-FB-75). Pins keep pin order.
-        if (group.kind === 'pin' || current.depth !== 0) return nowhere();
+        if (current.depth !== 0) return nowhere();
         const top = rows.filter((row) => row.depth === 0);
         const index = top.filter((row) => row.box.top + row.box.height / 2 < y).length;
         setOnto(null);
         setGroupBox(null);
         drop.current = {
           reorder: { after: top[index - 1]?.id ?? null, before: top[index]?.id ?? null },
+          ...(group?.kind === 'pin' ? { pins: true } : {}),
         };
         const zoneBox = zone.getBoundingClientRect();
         const lineTop =
@@ -220,6 +234,10 @@ export function TaskDragProvider({
         setLine({ top: lineTop, left, width: Math.max(40, zoneBox.right - left - 8) });
         return;
       }
+      // Another group that takes nothing (Overdue): letting go here changes nothing.
+      if (!group) return nowhere();
+      // A group that isn't its own: the task takes its value, so the whole group lights up (no
+      // place within it).
       setOnto(null);
       setLine(null);
       drop.current = { group };
@@ -301,7 +319,8 @@ export function TaskDragProvider({
         );
       } else if (landing && 'reorder' in landing) {
         const { after, before } = landing.reorder;
-        apply((ctx, ws) => placeBetween(ctx, ws, current.id, after, before), t('undo.moved'));
+        const place = landing.pins ? placeAmongPins : placeBetween;
+        apply((ctx, ws) => place(ctx, ws, current.id, after, before), t('undo.moved'));
       } else if (landing && 'group' in landing) {
         apply(
           (ctx, ws) =>
@@ -435,6 +454,7 @@ export function TaskDragProvider({
       x,
       y,
       ...(from ? { from } : {}),
+      zone,
       row: { left: rowBox.left, width: rowBox.width, height: rowBox.height, grab: y - rowBox.top },
     };
     flushSync(() => setActive(current));

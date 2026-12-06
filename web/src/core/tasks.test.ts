@@ -25,6 +25,7 @@ import {
   siblings,
   isPinned,
   pinnedFirst,
+  placeAmongPins,
   placeBetween,
   postponeTo,
   setPinned,
@@ -617,5 +618,39 @@ describe('placing a task between two others', () => {
     };
     s.ws = placeBetween(s.ctx, s.ws, a.id, b.id, c.id);
     expect(order(a.id) > order(b.id)).toBe(true);
+  });
+});
+
+describe('placing a pinned task among the pins', () => {
+  it('moves its pin time between theirs, keeps it pinned, and leaves the unpinned alone', () => {
+    const s = setup();
+    const [a, b, c] = [s.add('A'), s.add('B'), s.add('C')];
+    const loose = s.add('Loose');
+    // Pinned at set times: A, then B, then C.
+    const pinAt = (id: string, at: string) => {
+      s.ws = {
+        ...s.ws,
+        entities: {
+          ...s.ws.entities,
+          tasks: s.ws.entities.tasks.map((t) => (t.id === id ? { ...t, pinnedAt: at } : t)),
+        },
+      };
+    };
+    pinAt(a.id, '2026-12-01T10:00:00.000Z');
+    pinAt(b.id, '2026-12-01T11:00:00.000Z');
+    pinAt(c.id, '2026-12-01T12:00:00.000Z');
+    const shown = () => pinnedFirst(s.ws.entities.tasks).pinned.map((t) => t.title);
+    // C to the top, then between A and B, then to the end.
+    s.ws = placeAmongPins(s.ctx, s.ws, c.id, null, a.id);
+    expect(shown()).toEqual(['C', 'A', 'B']);
+    s.ws = placeAmongPins(s.ctx, s.ws, c.id, a.id, b.id);
+    expect(shown()).toEqual(['A', 'C', 'B']);
+    expect(getEntity(s.ws, 'tasks', c.id)!.pinnedAt).toBe('2026-12-01T10:30:00.000Z');
+    s.ws = placeAmongPins(s.ctx, s.ws, a.id, b.id, null);
+    expect(shown()).toEqual(['C', 'B', 'A']);
+    expect([a, b, c].every((t) => isPinned(getEntity(s.ws, 'tasks', t.id)!))).toBe(true);
+    // A task that isn't pinned stays unpinned.
+    const before = s.ws;
+    expect(placeAmongPins(s.ctx, s.ws, loose.id, null, b.id)).toBe(before);
   });
 });
