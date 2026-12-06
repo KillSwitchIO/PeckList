@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { localTimeZone, todayIn } from '../../core/dates.ts';
 import { inboxList } from '../../core/lists.ts';
 import { createTask, setTaskStatus } from '../../core/tasks.ts';
@@ -91,6 +91,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   scrollTo(0);
   document.getElementById('root')?.remove();
 });
@@ -108,9 +109,15 @@ describe('the copy kept for the next start', () => {
 
   it('is kept again once the page shows the change', async () => {
     const { complete } = await todayWithMilk();
+    // The change and the moment after it on the test's clock, with nothing awaited in between: a
+    // slow runner can neither stretch the moment nor run the start's own keep (SETTLED_AFTER_MS)
+    // inside it.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     complete();
+    act(() => vi.advanceTimersByTime(RESAVE_AFTER_MS - 1));
+    expect(keptSnapshot()).toBeNull();
+    act(() => vi.advanceTimersByTime(1));
     // Left a moment later from another view: the copy was kept while Today showed the change.
-    await act(() => new Promise((resolve) => setTimeout(resolve, RESAVE_AFTER_MS + 100)));
     scrollTo(400);
     hide();
 

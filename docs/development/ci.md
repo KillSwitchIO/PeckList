@@ -85,7 +85,9 @@ job) has approved, and "Pipelines must succeed" then keeps the merge request fro
   `:latest`, which every pipeline runs. A merge request that changes one pushes `:mr-<iid>` instead,
   and only its own e2e and Android jobs run that, so an unmerged image reaches no one else. A run from
   the UI on another branch pushes `:ref-<branch>`, but that run's own jobs still use `:latest` unless
-  `CI_IMAGES_TAG=ref-<branch>` is set as a pipeline variable too.
+  `CI_IMAGES_TAG=ref-<branch>` is set as a pipeline variable too. The browsers image makes Roboto
+  their default font, as on an Android phone: the layout tests measure a phone's rows, and Debian's
+  own default is wider.
 - **Heavy jobs one at a time.** `web-build`, `android-release` and `packages` share a
   `resource_group`, so a release does not run four builds against each other on one runner;
   each finishes in minutes alone where they took the better part of an hour together.

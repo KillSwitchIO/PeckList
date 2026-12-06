@@ -2,27 +2,49 @@
 // 360 and 375 px wide, the buttons beside the title stay put whatever its length, and each is
 // still a 24 px target (WCAG 2.2's least; QA found Today's circle at 18). In German, Spanish and
 // French too (PL-148): the titles are Intl's ranges there, and the buttons' words differ.
+// Measured in a phone's font: the browsers image (ci/browsers.Dockerfile) makes Roboto system-ui,
+// as on Android. A desktop's wider fallback (Debian's DejaVu Sans) cuts titles a phone fits.
 import { act, cleanup, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { updateSettings } from '../../core/settings.ts';
 import { renderApp } from '../../test/renderApp.tsx';
 import { calendarTitle } from './calendarTitle.ts';
+
+// One day for every run, so "this year" and "another year" are the same rows whenever it runs.
+// Only Date is the test's: the page's timeouts stay real.
+const TODAY = '2026-06-15';
+
+beforeAll(() => {
+  // Text in system-ui is as wide as in Roboto, and not as in the fallback after it.
+  const width = (font: string) => {
+    const context = document.createElement('canvas').getContext('2d')!;
+    context.font = `20px ${font}`;
+    return context.measureText('Apr 29 - May 10 Wed').width;
+  };
+  expect(
+    width('system-ui'),
+    'system-ui is not Roboto here: the phone titles are measured in the browsers image (ci/browsers.Dockerfile)',
+  ).toBe(width('Roboto, monospace'));
+});
 
 // The browsers open at 375 px (vitest.browser.config.ts). A narrower phone is the page at that
 // width: both are below the sm breakpoint, so only the room changes. (vitest/browser's
 // page.viewport would do it too, but its types clash with jest-dom's in the jsdom tests' check.)
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(`${TODAY}T12:00:00`));
   localStorage.clear();
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   document.body.style.width = '';
 });
 
 // The widest two-month titles, a month boundary in a short run, and one day, this year; then the
 // widest in another year: within one month a phone writes the year short (Ben, 2026-11-21), and
 // across two months it leaves the year off, as main did.
-const YEAR = new Date().getFullYear();
+const YEAR = Number(TODAY.slice(0, 4));
 const NEXT = YEAR + 1;
 const SHORT = String(NEXT).slice(2);
 const DAYS: [string, number, RegExp][] = [
@@ -108,15 +130,14 @@ describe.each([360, 375])('the Days title at %i px', (width) => {
 describe.each(LANGUAGES.slice(1))('the Days title in $language at 360 px', (language) => {
   it('fits whole, and the buttons beside it stay put', async () => {
     document.body.style.width = '360px';
-    const today = new Date().toISOString().slice(0, 10);
     const places = new Set<string>();
     const compacted: string[] = [];
     for (const [date, days] of DAYS) {
       const found = await titleAt(date, days, language);
       // The text itself is pinned in calendarTitle.test.ts; here, that it is the phone's (or its
       // numbers, when the short months don't fit) and fits whole.
-      const whole = calendarTitle('days', date, days, today, language.language, true);
-      const numbers = calendarTitle('days', date, days, today, language.language, true, true);
+      const whole = calendarTitle('days', date, days, TODAY, language.language, true);
+      const numbers = calendarTitle('days', date, days, TODAY, language.language, true, true);
       expect([whole, numbers]).toContain(found.text);
       if (found.text !== whole) compacted.push(whole);
       expect(found.whole, `"${found.text}" is cut at 360 px by ${found.over} px`).toBe(true);

@@ -46,6 +46,10 @@ PECKLIST_URL=http://localhost:6183 PECKLIST_ADMIN_PASSWORD=... pnpm --filter @pe
 E2E_APK=mobile/android/app/build/outputs/apk/foss/debug/app-foss-debug.apk pnpm e2e:android
 ```
 
+The calendar title's browser test measures a phone's row, so it needs Roboto as the browsers'
+`system-ui` font, as in the CI browsers image (`ci/browsers.Dockerfile`); anywhere else it stops
+and says so. The other browser tests run anywhere.
+
 The `src/integration` tests are skipped unless `PECKLIST_URL` is set. Run them against a fresh
 server: each run adds accounts.
 
