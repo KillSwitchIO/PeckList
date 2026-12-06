@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createList, inboxList } from '../../../core/lists.ts';
@@ -209,5 +209,171 @@ describe('dragging tasks in a list', () => {
     expect(outline()).toEqual(['Wash', 'Fold', 'Dry']);
     await userEvent.keyboard('{Alt>}{ArrowRight}{/Alt}');
     expect(outline()).toEqual(['Wash', '  Fold', 'Dry']);
+  });
+});
+
+/** "Chores" in its own order from `titles`; a title starting with two spaces is a subtask of the one above. */
+async function listOf(titles: string[]) {
+  const store = testStore();
+  await store.getState().init();
+  let listId = '';
+  store.getState().apply((ctx, ws) => {
+    const made = createList(ctx, ws, { name: 'Chores', color: '#CFE3A3' });
+    listId = made.list.id;
+    let next = made.workspace;
+    let parentId: string | undefined;
+    for (const title of titles) {
+      const sub = title.startsWith('  ');
+      const created = createTask(ctx, next, {
+        title: title.trim(),
+        listId,
+        ...(sub && parentId ? { parentId } : {}),
+      });
+      next = created.workspace;
+      if (!sub) parentId = created.task.id;
+    }
+    return next;
+  });
+  await store.getState().flush();
+  localStorage.setItem('pecklist.listGrouping', JSON.stringify({ [listId]: 'none' }));
+  await renderApp(`/lists/${listId}`, store);
+  await screen.findByRole('button', { name: `Open ${titles[titles.length - 1]!.trim()}` });
+  const outline = () => {
+    const ws: WorkspaceFile = store.getState().workspace!;
+    const live = ws.entities.tasks.filter((task) => task.deletedAt === null);
+    const depth = (id: string | null): number =>
+      id ? 1 + depth(live.find((task) => task.id === id)!.parentId) : 0;
+    return [...document.querySelectorAll<HTMLElement>('[data-drag-row]')].map((row) => {
+      const task = live.find((each) => each.id === row.dataset.dragRow)!;
+      return `${'  '.repeat(depth(task.parentId))}${task.title}`;
+    });
+  };
+  return { outline };
+}
+
+/**
+ * A drag through `path` (each point as the rows show while dragging), by mouse or by a finger
+ * held first, then let go. Returns what showed at each point: an outlined task, and which row
+ * held the gap.
+ */
+function dragThrough(title: string, path: { x: number; y: number }[], input: 'mouse' | 'touch') {
+  const row = screen.getByRole('button', { name: `Open ${title}` });
+  const rows = [...document.querySelectorAll('[data-drag-row]')];
+  const start = { x: 300, y: TOP + rows.indexOf(row.closest('[data-drag-row]')!) * ROW + ROW / 2 };
+  const gapRow = () =>
+    [...document.querySelectorAll<HTMLElement>('[data-drag-row]')]
+      .filter((each) => each.style.paddingTop || each.style.paddingBottom)
+      .map((each) => each.querySelector('[data-row-title]')?.textContent?.trim());
+  const seen: {
+    onto: boolean;
+    gap: (string | undefined)[];
+    slot: boolean;
+    home: boolean;
+    hot: boolean;
+  }[] = [];
+  const at = { pointerType: input, pointerId: 7 };
+  const moveTo = (point: { x: number; y: number }) => {
+    const client = { clientX: point.x, clientY: point.y };
+    if (input === 'touch') fireEvent.touchMove(document, { touches: [client] });
+    fireEvent.pointerMove(window, { ...at, ...client });
+  };
+  if (input === 'touch') vi.useFakeTimers();
+  fireEvent.pointerDown(row, { ...at, button: 0, clientX: start.x, clientY: start.y });
+  if (input === 'touch') act(() => vi.advanceTimersByTime(600));
+  moveTo({ x: start.x, y: start.y + 10 });
+  for (const point of path) {
+    moveTo(point);
+    seen.push({
+      onto: screen.queryByTestId('drop-onto') !== null,
+      gap: gapRow(),
+      slot: screen.queryByTestId('drop-slot') !== null,
+      home: screen.queryByTestId('drop-home') !== null,
+      hot: screen.queryByTestId('drag-cancel')?.hasAttribute('data-hot') ?? false,
+    });
+  }
+  fireEvent.pointerUp(window, at);
+  if (input === 'touch') {
+    fireEvent.touchEnd(document, { changedTouches: [{ clientX: 0, clientY: 0 }] });
+    vi.useRealTimers();
+  }
+  return seen;
+}
+
+// 0.18.0 (Ben): no dragging a task into a subtask, nor a subtask out of its parent. Over the
+// middle of a task the gap closed, the rows below slid up one under a still finger, and the drop
+// went to whatever row was there instead.
+describe.each(['mouse', 'touch'] as const)('nesting and un-nesting by %s', (input) => {
+  it('onto the middle of a task below the gap, it nests there and nothing moves meanwhile', async () => {
+    const { outline } = await listOf(['Wash', 'Dry', 'Fold']);
+    // As the rows show while Wash is dragged: its gap, then Dry, then Fold at 180-220.
+    const seen = dragThrough(
+      'Wash',
+      [
+        { x: 300, y: TOP + 2 * ROW + ROW / 2 },
+        { x: 300, y: TOP + 2 * ROW + ROW / 2 + 2 },
+      ],
+      input,
+    );
+    // Fold outlined, and the gap still above Dry, where it was (no row moved under the finger).
+    expect(seen).toMatchObject([
+      { onto: true, gap: ['Dry'] },
+      { onto: true, gap: ['Dry'] },
+    ]);
+    await waitFor(() => expect(outline()).toEqual(['Dry', 'Fold', '  Wash']));
+  });
+
+  it('a subtask dragged over a task and out between two others leaves its parent there', async () => {
+    const { outline } = await listOf(['Wash', '  Dry', 'Fold', 'Tidy']);
+    // While Dry is dragged: Wash, its gap, Fold at 180-220, Tidy at 220-260. Over Fold's middle,
+    // then pulled left to just under Fold.
+    dragThrough(
+      'Dry',
+      [
+        { x: 300, y: TOP + 2 * ROW + ROW / 2 },
+        { x: 300 - 30, y: TOP + 3 * ROW + 2 },
+      ],
+      input,
+    );
+    await waitFor(() => expect(outline()).toEqual(['Wash', 'Fold', 'Dry', 'Tidy']));
+  });
+
+  it('pulled right under the task above, it nests; pulled left, it comes back out', async () => {
+    const { outline } = await listOf(['Wash', 'Dry', 'Fold']);
+    dragThrough('Dry', [{ x: 300 + 30, y: TOP + ROW + 22 }], input);
+    await waitFor(() => expect(outline()).toEqual(['Wash', '  Dry', 'Fold']));
+    // A real move: Undo shows.
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+    dragThrough('Dry', [{ x: 300 - 30, y: TOP + ROW + 22 }], input);
+    await waitFor(() => expect(outline()).toEqual(['Wash', 'Dry', 'Fold']));
+  });
+
+  it('a subtask dragged under another task becomes its subtask', async () => {
+    const { outline } = await listOf(['Wash', '  Dry', 'Fold', '  Iron']);
+    // While Dry is dragged: Wash, its gap, Fold, Iron at 220-260. Near Iron's lower edge.
+    dragThrough('Dry', [{ x: 300, y: TOP + 3 * ROW + 35 }], input);
+    await waitFor(() => expect(outline()).toEqual(['Wash', 'Fold', '  Iron', '  Dry']));
+  });
+
+  it("a task's subtasks move with it", async () => {
+    const { outline } = await listOf(['Wash', '  Dry', 'Fold']);
+    // Wash lifts out with Dry, its place stays open (one row), Fold under it at 140-180.
+    dragThrough('Wash', [{ x: 300, y: TOP + 2 * ROW - 2 }], input);
+    await waitFor(() => expect(outline()).toEqual(['Fold', 'Wash', '  Dry']));
+  });
+
+  it('the gap opens where it will land, and it lands there', async () => {
+    const { outline } = await listOf(['Wash', 'Dry', 'Fold']);
+    const seen = dragThrough('Fold', [{ x: 300, y: TOP + 5 }], input);
+    expect(seen).toMatchObject([{ slot: true, home: false, gap: ['Wash'] }]);
+    await waitFor(() => expect(outline()).toEqual(['Fold', 'Wash', 'Dry']));
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+  });
+
+  it('let go on Cancel: the gap goes home, nothing changes, no Undo', async () => {
+    const { outline } = await listOf(['Wash', 'Dry', 'Fold']);
+    const seen = dragThrough('Fold', [{ x: 300, y: TOP + 5 }, CANCEL], input);
+    expect(seen[1]).toMatchObject({ hot: true, home: true, slot: false });
+    expect(outline()).toEqual(['Wash', 'Dry', 'Fold']);
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   });
 });

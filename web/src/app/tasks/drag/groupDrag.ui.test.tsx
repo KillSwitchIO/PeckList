@@ -38,6 +38,36 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+/** A mouse, or a finger (held a moment first, as a phone needs): each test runs with both. */
+let input: 'mouse' | 'touch' = 'mouse';
+const finger = { pointerId: 9 };
+
+function down(element: Element, y: number) {
+  if (input === 'touch') vi.useFakeTimers();
+  fireEvent.pointerDown(element, {
+    ...finger,
+    button: 0,
+    clientX: 300,
+    clientY: y,
+    pointerType: input,
+  });
+  if (input === 'touch') act(() => vi.advanceTimersByTime(600));
+}
+
+/** As a phone sends a finger's move: a touch move and a pointer move. */
+function move(y: number) {
+  if (input === 'touch') fireEvent.touchMove(document, { touches: [{ clientX: 300, clientY: y }] });
+  fireEvent.pointerMove(window, { ...finger, clientX: 300, clientY: y, pointerType: input });
+}
+
+function up() {
+  fireEvent.pointerUp(window, { ...finger, pointerType: input });
+  if (input === 'touch') {
+    fireEvent.touchEnd(document, { changedTouches: [{ clientX: 300, clientY: 0 }] });
+    vi.useRealTimers();
+  }
+}
+
 /** Press on a row's title and move the pointer to another row's middle, then let go. */
 function dragOnto(title: string, onto: string, offset = 5, mark = 'drop-slot') {
   const rows = [...document.querySelectorAll('[data-drag-row]')];
@@ -47,12 +77,12 @@ function dragOnto(title: string, onto: string, offset = 5, mark = 'drop-slot') {
       ROW +
     ROW / 2;
   const from = screen.getByRole('button', { name: `Open ${title}` });
-  fireEvent.pointerDown(from, { button: 0, clientX: 300, clientY: y(title), pointerType: 'mouse' });
-  fireEvent.pointerMove(window, { clientX: 300, clientY: y(title) + 10 });
-  fireEvent.pointerMove(window, { clientX: 300, clientY: y(onto) + offset });
+  down(from, y(title));
+  move(y(title) + 10);
+  move(y(onto) + offset);
   expect(screen.getByTestId(mark)).toBeInTheDocument();
   expect(screen.getByTestId('drag-card')).toHaveTextContent(title);
-  fireEvent.pointerUp(window);
+  up();
 }
 
 /** As dragOnto, where letting go changes nothing: no slot, no group lit up, its old place open. */
@@ -64,17 +94,21 @@ function dragOntoNowhere(title: string, onto: string) {
       ROW +
     ROW / 2;
   const from = screen.getByRole('button', { name: `Open ${title}` });
-  fireEvent.pointerDown(from, { button: 0, clientX: 300, clientY: y(title), pointerType: 'mouse' });
-  fireEvent.pointerMove(window, { clientX: 300, clientY: y(title) - 10 });
-  fireEvent.pointerMove(window, { clientX: 300, clientY: y(onto) });
+  down(from, y(title));
+  move(y(title) - 10);
+  move(y(onto));
   expect(screen.getByTestId('drag-card')).toHaveTextContent(title);
   expect(screen.queryByTestId('drop-slot')).toBeNull();
   expect(screen.queryByTestId('drop-group')).toBeNull();
   expect(screen.getByTestId('drop-home')).toBeInTheDocument();
-  fireEvent.pointerUp(window);
+  up();
 }
 
-describe('dragging tasks between groups', () => {
+describe.each(['mouse', 'touch'] as const)('dragging tasks between groups, by %s', (kind) => {
+  beforeEach(() => {
+    input = kind;
+  });
+
   it('in Today, an overdue task dragged into Today starts today', async () => {
     const store = testStore();
     await store.getState().init();
@@ -263,17 +297,12 @@ describe('dragging tasks between groups', () => {
     const y = (row: Element) => TOP + all.indexOf(row) * ROW + ROW / 2;
     const [first, , last] = pinRows();
     const press = last!.querySelector('[aria-label="Open Pin three"]')!;
-    fireEvent.pointerDown(press, {
-      button: 0,
-      clientX: 300,
-      clientY: y(last!),
-      pointerType: 'mouse',
-    });
-    fireEvent.pointerMove(window, { clientX: 300, clientY: y(last!) - 10 });
-    fireEvent.pointerMove(window, { clientX: 300, clientY: y(first!) - 16 });
+    down(press, y(last!));
+    move(y(last!) - 10);
+    move(y(first!) - 16);
     expect(screen.getByTestId('drop-slot')).toBeInTheDocument();
     expect(screen.queryByTestId('drop-group')).toBeNull();
-    fireEvent.pointerUp(window);
+    up();
     await waitFor(() => expect(pinned()).toEqual(['Pin three', 'Pin one', 'Pin two']));
     const tasks = store.getState().workspace!.entities.tasks;
     expect(ids.every((id) => tasks.find((task) => task.id === id)!.pinnedAt)).toBe(true);

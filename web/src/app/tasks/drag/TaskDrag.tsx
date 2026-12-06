@@ -378,17 +378,30 @@ export function TaskDragProvider({
     lastPoint.current = { x, y };
     const all = placesNow(current);
     const offset = scrolled();
-    const shown = (box: Place): Shown => ({
-      top: box.top - offset,
-      left: box.left,
-      width: box.right - box.left,
-      height: box.bottom - box.top,
-    });
     // Where the pointer is on the page as measured: over the open slot, at its top; below it,
     // up by its height.
     const open = slot.current;
     const page = y + offset;
     const openTop = open ? slotTop(open) : 0;
+    // Where a box as measured shows on screen: below the open slot, down by its height.
+    const shown = (box: Place): Shown => {
+      const down = (v: number) => (open && v >= openTop ? v + current.row.height : v);
+      const top = down(box.top);
+      const bottom = open && box.bottom > openTop ? box.bottom + current.row.height : box.bottom;
+      return {
+        top: top - offset,
+        left: box.left,
+        width: box.right - box.left,
+        height: bottom - top,
+      };
+    };
+    /**
+     * Onto a task or into another group, the slot stays open where it is, empty: closing it
+     * would move the rows under the pointer (the task aimed at slides up a row), and the drop
+     * would go to whatever row is there instead (0.18.0, Ben: no dragging into or out of
+     * subtasks).
+     */
+    const hold = () => setSlotBox(null);
     const at = !open
       ? page
       : page < openTop
@@ -446,7 +459,7 @@ export function TaskDragProvider({
       // A group that isn't its own: the task takes its value, so the whole group lights up (no
       // place within it).
       setOnto(null);
-      place(current, null);
+      hold();
       drop.current = { group };
       setGroupBox(shown(zone));
       return;
@@ -468,7 +481,7 @@ export function TaskDragProvider({
         listId: zone.el.dataset.list!,
         onto: over.id,
       };
-      place(current, null);
+      hold();
       setOnto(shown(over));
       return;
     }
