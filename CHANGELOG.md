@@ -4,6 +4,16 @@ All notable changes to PeckList. Each release adds its section from [Conventiona
 with `pnpm release`; the version follows [Semantic Versioning](https://semver.org/). Before 1.0.0 a
 minor release may break things; every break is listed under **Breaking changes** with what to do.
 
+## [0.18.0-rc.5] - 2026-12-06
+
+### Added
+
+- **drag:** Rows part to open a slot, and Cancel in the Undo spot
+
+### Documentation
+
+- The drag paragraph matches the gap and Cancel look
+
 ## [0.18.0-rc.4] - 2026-12-06
 
 ### Fixed
