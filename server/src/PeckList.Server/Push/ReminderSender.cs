@@ -84,7 +84,7 @@ public sealed class ReminderSender(
             {
                 if (ServerReminders.SnoozeHolds(task, snooze, ZonesOf(snooze.UserId).Now)) holding.Add((snooze, task));
             }
-            catch (Exception error) when (error is not OperationCanceledException)
+            catch (Exception error) when (!Stopped(error, cancellation))
             {
                 Failed(error, snooze.TaskId, snooze.UserId);
             }
@@ -119,7 +119,7 @@ public sealed class ReminderSender(
                         await SendAsync(taskId, task, userId, instants[i], zone, mine, to, cancellation);
                     }
                 }
-                catch (Exception error) when (error is not OperationCanceledException)
+                catch (Exception error) when (!Stopped(error, cancellation))
                 {
                     Failed(error, taskId, userId);
                 }
@@ -142,7 +142,7 @@ public sealed class ReminderSender(
                     await SendAsync(snooze.TaskId, task, snooze.UserId, time, zone, mine, to, cancellation);
                 }
             }
-            catch (Exception error) when (error is not OperationCanceledException)
+            catch (Exception error) when (!Stopped(error, cancellation))
             {
                 Failed(error, snooze.TaskId, snooze.UserId);
             }

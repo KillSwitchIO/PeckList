@@ -24,6 +24,9 @@ public sealed class PushTests(ServerFixture fixture) : IClassFixture<ServerFixtu
         /// <summary>The next send fails, as a push service that is down would.</summary>
         public bool FailNext { get; set; }
 
+        /// <summary>The next send times out, as a push service that accepts the connection and never answers would.</summary>
+        public bool TimeOutNext { get; set; }
+
         /// <summary>While set, sends wait for it, as a slow push service would.</summary>
         public TaskCompletionSource? Hold { get; set; }
 
@@ -38,6 +41,12 @@ public sealed class PushTests(ServerFixture fixture) : IClassFixture<ServerFixtu
             {
                 FailNext = false;
                 throw new HttpRequestException("push service down");
+            }
+            if (TimeOutNext)
+            {
+                TimeOutNext = false;
+                // What HttpClient throws when its own Timeout passes: a cancellation nobody asked for.
+                throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout of 10 seconds elapsing.", new TimeoutException());
             }
             lock (Sent) Sent.Add((userId, payload));
         }
@@ -130,6 +139,43 @@ public sealed class PushTests(ServerFixture fixture) : IClassFixture<ServerFixtu
 
         // The first of the two fails; the run goes on with the other.
         push.FailNext = true;
+        var sender = server.Services.GetRequiredService<ReminderSender>();
+        await sender.SendDueAsync(new DateTimeOffset(2026, 10, 25, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 10, 28, 0, 0, 0, TimeSpan.Zero), Token);
+        Assert.Single(push.Sent);
+    }
+
+    /// <summary>
+    /// A push service that never answers ends in HttpClient's timeout, which is a cancellation by
+    /// type though nobody stopped the server (audit 2026-12-24): it is one failed push, and the run
+    /// goes on with the next reminder as it does after any other failure.
+    /// </summary>
+    [Fact]
+    public async Task A_push_that_times_out_fails_alone_and_the_run_goes_on()
+    {
+        using var server = Server();
+        var (ben, benId) = await SignIn(server, "ben-to");
+        JsonObject Reminded(string id) => Entity(id, benId, new JsonObject
+        {
+            ["listId"] = "TOL1",
+            ["title"] = id,
+            ["parentId"] = null,
+            ["status"] = "open",
+            ["assignees"] = new JsonObject(),
+            ["reminders"] = new JsonArray(new JsonObject { ["at"] = "2026-10-26T09:00" }),
+        });
+        (await ben.PostAsJsonAsync("/api/sync", new
+        {
+            schemaVersion = WorkspaceSchema.CurrentVersion,
+            cursor = (long?)null,
+            changes = new object[]
+            {
+                new { collection = "lists", entity = Entity("TOL1", benId, new JsonObject { ["name"] = "Home", ["visibility"] = "private" }) },
+                new { collection = "tasks", entity = Reminded("TOT1") },
+                new { collection = "tasks", entity = Reminded("TOT2") },
+            },
+        }, Token)).EnsureSuccessStatusCode();
+
+        push.TimeOutNext = true;
         var sender = server.Services.GetRequiredService<ReminderSender>();
         await sender.SendDueAsync(new DateTimeOffset(2026, 10, 25, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 10, 28, 0, 0, 0, TimeSpan.Zero), Token);
         Assert.Single(push.Sent);

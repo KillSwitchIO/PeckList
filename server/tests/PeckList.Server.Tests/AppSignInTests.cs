@@ -464,9 +464,34 @@ public sealed class AppSignInTests(ServerFixture fixture) : IClassFixture<Server
         var tab = Browser(server);
         var challenge = await tab.GetAsync(url, Token);
         Assert.Equal(HttpStatusCode.Redirect, challenge.StatusCode);
+        // Back from the provider nothing is linked yet (audit 2026-12-24): the link's address works
+        // in anyone's browser, so the person in this tab is shown which provider account goes to
+        // which PeckList account, and only their Continue links them.
         var back = await tab.GetAsync(provider.Authorize(challenge.Headers.Location!, Kim()), Token);
-        var appLink = back.Headers.Location!;
+        Assert.Equal(HttpStatusCode.OK, back.StatusCode);
+        var html = await back.Content.ReadAsStringAsync(Token);
+        Assert.Contains("<strong>kim</strong>", html);
+        Assert.Contains("<strong>admin</strong>", html);
+        Assert.Contains("frame-ancestors 'none'", back.Headers.GetValues("Content-Security-Policy").Single());
+        Assert.Equal("same-origin", back.Headers.GetValues("Referrer-Policy").Single());
+        Assert.Empty((await app.GetFromJsonAsync<SignInMethods>("/api/account/sign-in", Token))!.Identities);
+
+        var code = System.Text.RegularExpressions.Regex.Match(html, "name=\"code\" value=\"([^\"]+)\"").Groups[1].Value;
+        async Task<HttpResponseMessage> Continue(string origin, string site)
+        {
+            var confirm = new HttpRequestMessage(HttpMethod.Post, "/auth/app/link-confirm") { Content = Form(("code", code)) };
+            confirm.Headers.Add("Origin", origin);
+            confirm.Headers.Add("Sec-Fetch-Site", site);
+            return await tab.SendAsync(confirm, Token);
+        }
+        // Another site cannot press the button for them.
+        Assert.Equal(HttpStatusCode.Forbidden, (await Continue("https://evil.example", "cross-site")).StatusCode);
+        var confirmed = await Continue("http://localhost", "same-origin");
+        Assert.Equal(HttpStatusCode.Redirect, confirmed.StatusCode);
+        var appLink = confirmed.Headers.Location!;
         Assert.Equal((Scheme, "link", "?result=linked"), (appLink.Scheme, appLink.Host, appLink.Query));
+        // Continue works once.
+        Assert.Equal(HttpStatusCode.BadRequest, (await Continue("http://localhost", "same-origin")).StatusCode);
         // The tab got no session of its own.
         Assert.Equal(HttpStatusCode.Unauthorized, (await tab.GetAsync("/auth/me", Token)).StatusCode);
 

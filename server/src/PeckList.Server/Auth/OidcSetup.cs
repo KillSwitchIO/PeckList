@@ -438,8 +438,8 @@ public static class OidcSetup
     /// The link flow's return: only for the same person who started it (the session cookie still
     /// names them), so a forged callback cannot attach someone else's provider account. A link
     /// started from the app has no session in its browser tab; the one-time code that started it
-    /// was issued to that account's own session instead (AppSignIn), and the outcome goes back to
-    /// the app.
+    /// was issued to that account's own session instead (AppSignIn), the person in the tab confirms
+    /// on a page naming both accounts, and the outcome goes back to the app.
     /// </summary>
     private static async Task LinkAsync(TicketReceivedContext context, OidcProviderSettings provider, ExternalIdentity identity, string accountId)
     {
@@ -472,6 +472,20 @@ public static class OidcSetup
                 return;
             }
             note.Actor(account);
+            // The address that began this works in any browser, so whoever signed in to the provider
+            // here need not be the person who pressed Link in the app: sent to someone else, it put
+            // their provider account on the sender's PeckList account, and their next sign-in with
+            // it landed there. Unless this tab is signed in as that account, they confirm first,
+            // seeing both names.
+            var session = await context.HttpContext.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            var here = session.Principal?.Identity?.IsAuthenticated == true ? session.Principal : null;
+            if (here?.UserId() != accountId)
+            {
+                note.Outcome = AuditOutcome.Pending;
+                note.Detail = $"{provider.Name}: waits for the person to confirm";
+                await AppSignIn.AskToLinkAsync(context.HttpContext, provider, identity, account, appScheme, here?.FindFirstValue(ClaimTypes.Name));
+                return;
+            }
         }
         var result = await context.HttpContext.RequestServices.GetRequiredService<ExternalSignIn>()
             .LinkAsync(provider, identity, accountId, context.HttpContext.RequestAborted);

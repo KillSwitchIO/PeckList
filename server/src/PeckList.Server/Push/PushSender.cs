@@ -152,7 +152,9 @@ public sealed class PushSender(
             {
                 await store.RemoveAsync(subscription.Endpoint, cancellation);
             }
-            catch (Exception error) when (error is not OperationCanceledException)
+            // A push service that never answers ends in the client's timeout, a cancellation by type:
+            // one failed device, not the end of the send (and of the reminder run behind it).
+            catch (Exception error) when (!PeriodicService.Stopped(error, cancellation))
             {
                 logger.LogWarning(error, "A push to one of {UserId}'s devices failed", userId);
             }

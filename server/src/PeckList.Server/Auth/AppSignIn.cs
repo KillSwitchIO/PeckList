@@ -35,6 +35,12 @@ public static partial class AppSignIn
     public const string Kind = "app-handoff";
     public const string LinkKind = "app-link";
     public static readonly TimeSpan CodeLifetime = TimeSpan.FromMinutes(2);
+
+    /// <summary>A link back from the provider, waiting for Continue on its confirm page.</summary>
+    public const string LinkConfirmKind = "app-link-confirm";
+
+    /// <summary>How long that confirm page waits.</summary>
+    public static readonly TimeSpan LinkConfirmLifetime = TimeSpan.FromMinutes(10);
     private const string Purpose = "pecklist.app-handoff.v1";
 
     /// <summary>PKCE S256: 32 bytes of SHA-256 as unpadded base64url.</summary>
@@ -49,6 +55,8 @@ public static partial class AppSignIn
 
     /// <summary>Linking a provider account from the app: who, with which provider, and where to report back.</summary>
     private sealed record LinkStart(string AccountId, string Provider, string Scheme, DateTimeOffset Expires);
+
+    private sealed record LinkWaiting(string AccountId, string Provider, string Scheme, ExternalIdentity Identity, DateTimeOffset Expires);
 
     public sealed record LinkStartRequest(string? Provider, string? Scheme);
 
@@ -154,11 +162,7 @@ public static partial class AppSignIn
             var calendar = start?.Provider == Calendars.GoogleConnect.LinkName && settings.Provider(start.Provider) is null;
             if (start is null || start.Expires <= time.GetUtcNow() || (!passkey && !calendar && settings.Provider(start.Provider) is null))
             {
-                return Results.Content(
-                    "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\">" +
-                    "<title>Link expired</title><p style=\"font:16px system-ui;padding:24px\">This link has expired. " +
-                    "Close this tab and press Link again in the PeckList app.</p>",
-                    "text/html; charset=utf-8", statusCode: StatusCodes.Status400BadRequest);
+                return LinkExpired();
             }
             // Adding a passkey: a page in this tab that needs no session here, then back to the app.
             if (passkey) return Results.Redirect(await PasskeyEndpoints.EnrolLink(start.AccountId, start.Scheme, secrets, protection, time, context.RequestAborted));
@@ -166,6 +170,77 @@ public static partial class AppSignIn
             if (calendar) return await context.RequestServices.GetRequiredService<Calendars.GoogleConnect>().BeginAsync(context, start.AccountId, start.Scheme);
             return Results.Challenge(OidcSetup.LinkProperties(start.AccountId, start.Scheme), [OidcSetup.Scheme(start.Provider)]);
         });
+
+        // The Continue button of the link's confirm page (AskToLinkAsync): now the accounts are linked.
+        auth.MapPost("/app/link-confirm", async (HttpContext context, ISecretStore secrets, IDataProtectionProvider protection, TimeProvider time,
+            ExternalSignIn signIn, IAccountStore accounts) =>
+        {
+            // Before the code is taken: another site's form must not use it up either.
+            if (await context.Request.TryReadFormAsync(context.RequestAborted) is not { } form || !SameOriginGuard.Allows(context))
+            {
+                return Results.BadRequest(new AuthError("invalid_request"));
+            }
+            var note = context.Audit();
+            note.Anonymous = true;
+            var waiting = await TakeAsync<LinkWaiting>(secrets, protection, LinkConfirmKind, form["code"].ToString(), context.RequestAborted);
+            if (waiting is null || waiting.Expires <= time.GetUtcNow())
+            {
+                note.Outcome = AuditOutcome.Failed;
+                return LinkExpired();
+            }
+            Protect(context, waiting.Scheme);
+            IResult Back(string outcome) => Results.Redirect($"{waiting.Scheme}://link?result={outcome}");
+            note.On(null, waiting.Identity.Username ?? waiting.Identity.Subject);
+            if (settings.Provider(waiting.Provider) is not { } provider
+                || await accounts.FindByIdAsync(waiting.AccountId, context.RequestAborted) is not { Disabled: false } account)
+            {
+                note.Outcome = AuditOutcome.Denied;
+                return Back("failed");
+            }
+            note.Anonymous = false;
+            note.Actor(account);
+            var result = await signIn.LinkAsync(provider, waiting.Identity, waiting.AccountId, context.RequestAborted);
+            var outcome = result switch
+            {
+                LinkResult.Linked => "linked",
+                LinkResult.Taken => "taken",
+                _ => "not_allowed",
+            };
+            note.Outcome = result == LinkResult.Linked ? AuditOutcome.Ok : AuditOutcome.Refused;
+            note.Detail = $"{provider.Name}: {outcome}";
+            return Back(outcome);
+        }).RequireRateLimiting(AuthSetup.LoginRateLimit).Audited("auth.oidc-linked", targetRoute: null);
+    }
+
+    private static IResult LinkExpired() => Results.Content(
+        "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\">" +
+        "<title>Link expired</title><p style=\"font:16px system-ui;padding:24px\">This link has expired. " +
+        "Close this tab and press Link again in the PeckList app.</p>",
+        "text/html; charset=utf-8", statusCode: StatusCodes.Status400BadRequest);
+
+    /// <summary>
+    /// The link's confirm page, written as the answer to the provider's callback: which provider
+    /// account goes to which PeckList account, with one Continue button. Nothing is linked until it
+    /// is pressed; what was signed in waits under a one-time code in the page's form.
+    /// </summary>
+    internal static async Task AskToLinkAsync(HttpContext context, OidcProviderSettings provider, ExternalIdentity identity, Account account,
+        string scheme, string? signedInHere)
+    {
+        var services = context.RequestServices;
+        var code = Tokens.New();
+        var waiting = new LinkWaiting(account.Id, provider.Name, scheme, identity, services.GetRequiredService<TimeProvider>().GetUtcNow() + LinkConfirmLifetime);
+        await services.GetRequiredService<ISecretStore>().PutAsync(LinkConfirmKind, Tokens.Hash(code),
+            services.GetRequiredService<IDataProtectionProvider>().CreateProtector(Purpose).Protect(JsonSerializer.Serialize(waiting)), context.RequestAborted);
+        static string E(string text) => WebUtility.HtmlEncode(text);
+        var who = identity.Username ?? identity.Email ?? identity.DisplayName ?? identity.Subject;
+        var text = $"Link the {E(provider.DisplayName)} account <strong>{E(who)}</strong> to the PeckList account "
+            + $"<strong>{E(account.Username)}</strong>? Signing in with it will then open that PeckList account. "
+            + "If you did not just ask for this in the PeckList app, close this tab.";
+        // Signed in here as someone else: say so, so a link someone else began stands out.
+        if (signedInHere is { Length: > 0 }) text += $"<br><br>You're signed in here as <strong>{E(signedInHere)}</strong>.";
+        Protect(context, scheme);
+        context.Response.ContentType = "text/html; charset=utf-8";
+        await context.Response.WriteAsync(ConfirmationPage("Link this account?", text, "/auth/app/link-confirm", ("code", code)), context.RequestAborted);
     }
 
     /// <summary>What a code stands for, used up whatever happens next; null when unknown or used.</summary>

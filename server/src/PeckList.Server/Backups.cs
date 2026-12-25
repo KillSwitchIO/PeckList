@@ -52,7 +52,7 @@ public static class Backups
                         audit.RecordSystem("backup.scheduled", detail: Path.GetFileName(path));
                     }
                 }
-                catch (Exception error) when (error is not OperationCanceledException)
+                catch (Exception error) when (!PeriodicService.Stopped(error, stopping))
                 {
                     logger.LogError(error, "Snapshot failed; trying again in {Minutes} minutes", CheckEvery.TotalMinutes);
                     audit.RecordSystem("backup.scheduled", Core.Audit.AuditOutcome.Failed, error.Message);
