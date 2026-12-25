@@ -4,6 +4,18 @@ All notable changes to PeckList. Each release adds its section from [Conventiona
 with `pnpm release`; the version follows [Semantic Versioning](https://semver.org/). Before 1.0.0 a
 minor release may break things; every break is listed under **Breaking changes** with what to do.
 
+## [0.18.1-rc.2] - 2026-12-25
+
+### Fixed
+
+- **server:** Move to .NET 10.0.16 packages for the December advisory
+- **server:** Close two sharing holes, confirm app links, survive push timeouts
+- **android:** Keep the client certificate and the session to the server itself
+- **web:** Stay open on bad data, keep changes that were lost, check at the operation
+- **server:** Bound what one account or one calendar server can make it do
+- **web:** Look for the new version where it is needed most, and switch quietly
+- Show reminders missed while the phone was off, export past an unknown time zone
+
 ## [0.18.1-rc.1] - 2026-12-06
 
 ### Fixed
