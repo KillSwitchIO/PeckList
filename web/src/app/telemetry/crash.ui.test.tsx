@@ -8,7 +8,7 @@ import { testStore } from '../../test/renderApp.tsx';
 import { SyncContext } from '../sync/syncContext.ts';
 import { createSyncEngine } from '../sync/syncEngine.ts';
 import { crashReport, scrub } from './crash.ts';
-import { CrashBoundary, NativeCrashOffer } from './CrashBoundary.tsx';
+import { CrashBoundary, NativeCrashOffer, PageCrashBoundary } from './CrashBoundary.tsx';
 import { setNativeShell } from '../native/shell.ts';
 import type { NativeShell } from '../../ports/nativeShell.ts';
 import { nativeCrashReport } from './crash.ts';
@@ -43,6 +43,32 @@ beforeEach(() => {
 });
 
 describe('crash reports (PL-116)', () => {
+  // One task a page could not draw took the whole app, sidebar and all (2026-12-24 review).
+  it('a page that breaks says so in its place, and another page starts over', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const engine = createSyncEngine({
+      transport: new FakeBackend().device(),
+      workspace: testStore(),
+      storage: createMemoryStorage(),
+    });
+    const page = (address: string, Page: () => React.ReactNode) => (
+      <SyncContext.Provider value={engine}>
+        <CrashBoundary>
+          <nav>Lists</nav>
+          <PageCrashBoundary resetKey={address}>
+            <Page />
+          </PageCrashBoundary>
+        </CrashBoundary>
+      </SyncContext.Provider>
+    );
+    const { rerender } = render(page('/today', Bomb));
+    expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong');
+    expect(screen.getByText('Lists')).toBeInTheDocument();
+    rerender(page('/inbox', () => <p>Mess Drawer</p>));
+    expect(screen.getByText('Mess Drawer')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('takes addresses, queries, emails and long ids out of a stack', () => {
     expect(
       scrub(

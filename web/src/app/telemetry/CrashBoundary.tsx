@@ -45,6 +45,58 @@ export class CrashBoundary extends Component<
   }
 }
 
+/**
+ * The same for one page, inside the shell: a page that breaks on one task it cannot draw says so
+ * where the page would be, and the sidebar and every other page go on working. The whole app used
+ * to go, and with it the way to the task that needed fixing (2026-12-24 review). Another page
+ * (`resetKey`, its address) starts over.
+ */
+export class PageCrashBoundary extends Component<
+  { children: ReactNode; resetKey: string },
+  { report: CrashReportDraft | null }
+> {
+  override state = { report: null as CrashReportDraft | null };
+
+  static getDerivedStateFromError(error: unknown) {
+    return { report: crashReport(error) };
+  }
+
+  override componentDidCatch(error: unknown, info: ErrorInfo) {
+    countError(error);
+    this.setState({ report: crashReport(error, info.componentStack) });
+  }
+
+  override componentDidUpdate(previous: { resetKey: string }) {
+    if (this.state.report && previous.resetKey !== this.props.resetKey) {
+      this.setState({ report: null });
+    }
+  }
+
+  override render() {
+    const { report } = this.state;
+    if (!report) return this.props.children;
+    return (
+      <Box role="alert" sx={{ maxWidth: 520, py: 3, display: 'grid', gap: 1.5 }}>
+        <Typography variant="h5" component="h1">
+          {t('crash.title')}
+        </Typography>
+        <Typography variant="body2" color="text.secondary">
+          {t('crash.subtitle')}
+        </Typography>
+        <Button
+          variant="contained"
+          disableElevation
+          onClick={() => window.location.reload()}
+          sx={{ justifySelf: 'start' }}
+        >
+          {t('crash.reload')}
+        </Button>
+        <CrashOffer report={report} />
+      </Box>
+    );
+  }
+}
+
 /** A part of the app could not be fetched: nothing has broken, so there is nothing to report. */
 function LoadFailedScreen() {
   return (
