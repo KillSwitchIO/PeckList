@@ -406,6 +406,73 @@ describe('device ids', () => {
     expect(randomId(4, () => 0)).toBe('AAAA');
   });
 
+  // A save that failed (storage full, the database closed under it) was dropped without a word:
+  // nothing was waiting to be saved any more, so nothing tried again, and the change lived only
+  // in this tab's memory until the next edit (2026-12-24 review).
+  it('tries a failed save again, and a flush still has it to save', async () => {
+    const memory = createMemoryStorage();
+    let failing = false;
+    const storage: StorageAdapter = {
+      ...memory,
+      save: async (workspace) => {
+        if (failing) throw new Error('QuotaExceededError');
+        return memory.save(workspace);
+      },
+    };
+    const store = makeStore(storage);
+    await store.getState().init();
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    failing = true;
+    const id = addTask(store, 'Kept');
+    await vi.advanceTimersByTimeAsync(150);
+    const storedIds = async () =>
+      ((await memory.load()) as { entities: { tasks: { id: string }[] } }).entities.tasks.map(
+        (task) => task.id,
+      );
+    expect(await storedIds()).not.toContain(id);
+    expect(logged).toHaveBeenCalled();
+    // Still failing: a flush says so, and the change stays waiting.
+    await expect(store.getState().flush()).rejects.toThrow('QuotaExceededError');
+    // Storage works again: the save comes by itself.
+    failing = false;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await storedIds()).toContain(id);
+    logged.mockRestore();
+  });
+
+  it('keeps a change made while it reads storage back for another tab', async () => {
+    const memory = createMemoryStorage();
+    let release: () => void = () => undefined;
+    let slow = false;
+    const storage: StorageAdapter = {
+      ...memory,
+      load: async () => {
+        if (slow) await new Promise<void>((resolve) => (release = resolve));
+        return memory.load();
+      },
+    };
+    const store = makeStore(storage);
+    await store.getState().init();
+    await store.getState().flush();
+    // Another tab saved a task of its own.
+    const other = makeStore(memory, 'tabB');
+    await other.getState().init();
+    addTask(other, 'From the other tab');
+    await other.getState().flush();
+
+    slow = true;
+    const reading = store.getState().reloadFromStorage();
+    addTask(store, 'Typed meanwhile');
+    release();
+    await reading;
+    expect(
+      store
+        .getState()
+        .workspace!.entities.tasks.map((task) => task.title)
+        .sort(),
+    ).toEqual(['From the other tab', 'Typed meanwhile']);
+  });
+
   it('keeps a change made while a save is waiting on storage', async () => {
     const memory = createMemoryStorage();
     let release: () => void = () => undefined;

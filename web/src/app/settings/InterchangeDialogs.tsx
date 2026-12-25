@@ -46,16 +46,17 @@ import type { ImportNote, ImportPlan } from '../../core/interchange/model.ts';
 import { thingsUrl } from '../../core/interchange/things.ts';
 import { writeZip } from '../../core/interchange/zip.ts';
 import { t, type MessageKey } from '../i18n/i18n.ts';
+import { importAgain, loadOnce } from '../loadOnce.ts';
 import { useWorkspaceStore } from '../store/hooks.ts';
 
 // The date parser loads on first use (Todoist's dates are words).
-let parserPromise: Promise<DateParser> | null = null;
-function loadParser(): Promise<DateParser> {
-  parserPromise ??= import('../../adapters/chrono-date-parser.ts').then((module) =>
+// A load that failed is not kept (loadOnce), and is asked for again by a new address
+// (importAgain): one bad moment used to break Todoist imports until the page was loaded again.
+const loadParser: () => Promise<DateParser> = loadOnce(() =>
+  importAgain(() => import('../../adapters/chrono-date-parser.ts')).then((module) =>
     module.createChronoDateParser(),
-  );
-  return parserPromise;
-}
+  ),
+);
 
 const appName = (app: ImportSource | ExportTarget) => t(`interchange.app.${app}` as MessageKey);
 

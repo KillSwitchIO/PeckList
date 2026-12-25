@@ -46,6 +46,7 @@ import { countUse } from '../telemetry/usage.ts';
 import { PendingFilesTile } from '../attachments/PendingFilesTile.tsx';
 import { usePendingFiles } from '../attachments/usePendingFiles.ts';
 import { takePastedFiles } from '../attachments/usePasteToAttach.ts';
+import { isEnter } from '../hooks/keys.ts';
 
 /** What a chip says and shows for one recognised piece of the text. */
 function chipFor(
@@ -375,7 +376,7 @@ export function AddTaskInput({
             // A title is one line: a pasted line break becomes a space.
             onChange={(event) => setTitle(event.target.value.replace(/\s*[\r\n]+\s*/g, ' '))}
             onKeyDown={(event) => {
-              if (event.key === 'Enter') {
+              if (isEnter(event)) {
                 event.preventDefault();
                 submit();
               } else if (event.key === 'Escape' && title === '') {

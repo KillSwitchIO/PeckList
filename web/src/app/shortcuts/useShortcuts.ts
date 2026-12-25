@@ -15,6 +15,8 @@ import { countUse } from '../telemetry/usage.ts';
 
 /** How long G waits for its second key. */
 const SEQUENCE_MS = 1200;
+/** Keys that go on acting while held: next and previous row. */
+const STEPS = new Set(['j', 'k', 'arrowdown', 'arrowup']);
 
 /** Task rows on the page, in order (their open buttons carry `data-task-row`). */
 const taskRows = () => [...document.querySelectorAll<HTMLElement>('main [data-task-row]')];
@@ -133,6 +135,11 @@ export function useShortcuts(): { helpOpen: boolean; openHelp: () => void; close
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
       if (typing() || popupOpen()) return;
+      // A held key acts once, except stepping through rows, which is what holding J or K is for.
+      if (event.repeat && !STEPS.has(event.key.toLowerCase())) {
+        event.preventDefault();
+        return;
+      }
       const key = event.key.toLowerCase();
       // Space and Delete act on the open task, except where they belong to a focused control
       // (a button's Space presses it); a task row's own button is fine.

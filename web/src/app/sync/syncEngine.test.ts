@@ -282,6 +282,52 @@ describe('sync engine', () => {
     ).toEqual(onPhone);
   });
 
+  // The server's copy of a task acknowledged everything this device had on it, also an edit made
+  // while the request was on its way and not in it: when another device's later change to the
+  // same task came back in that answer, the edit here was never sent, and stayed on this device
+  // alone (2026-12-24 review).
+  it('still sends an edit made during a sync whose answer brings a later change to the same task', async () => {
+    const backend = new FakeBackend();
+    backend.addAccount('ben', 'correct horse battery');
+    const laptop = await device(backend, 'laptop');
+    const phone = await device(backend, 'phone');
+    const mow = addTask(laptop.store, 'Mow');
+    await laptop.engine.getState().start();
+    await laptop.engine.getState().signIn('ben', 'correct horse battery');
+    await laptop.engine.getState().answerJoin(true);
+    await phone.engine.getState().start();
+    await phone.engine.getState().signIn('ben', 'correct horse battery');
+    expect(titles(phone.store)).toEqual(['Mow']);
+
+    // While the phone's request is on its way: a new title on the phone, then a priority on the
+    // laptop, which the server has before it answers the phone.
+    const sync = phone.transport.sync.bind(phone.transport);
+    let once = true;
+    phone.transport.sync = async (request) => {
+      if (once) {
+        once = false;
+        phone.store
+          .getState()
+          .apply((ctx, ws) => updateTask(ctx, ws, mow, { title: 'Mow the lawn' }));
+        laptop.store.getState().apply((ctx, ws) => updateTask(ctx, ws, mow, { priority: 3 }));
+        await laptop.engine.getState().syncNow();
+      }
+      return sync(request);
+    };
+    await phone.engine.getState().syncNow();
+    await phone.engine.getState().syncNow();
+    await laptop.engine.getState().syncNow();
+
+    const onLaptop = laptop.store
+      .getState()
+      .workspace!.entities.tasks.find((task) => task.id === mow)!;
+    expect(onLaptop.title).toBe('Mow the lawn');
+    expect(onLaptop.priority).toBe(3);
+    expect(
+      phone.store.getState().workspace!.entities.tasks.find((task) => task.id === mow),
+    ).toEqual(onLaptop);
+  });
+
   it('takes many pages of changes in together, not page by page (R-FB-94)', async () => {
     const backend = new FakeBackend();
     backend.addAccount('ben', 'correct horse battery');

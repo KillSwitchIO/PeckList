@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { testContext } from '../test/fixtures.ts';
 import { getEntity, putEntity } from './collections.ts';
-import { createList, inboxList } from './lists.ts';
+import { createList, deleteList, inboxList } from './lists.ts';
 import { members } from './ops.ts';
-import { subtaskTree, todayTasks } from './queries.ts';
+import { byDateThenOrder } from './filters.ts';
+import { listTasks, subtaskTree, todayTasks } from './queries.ts';
 import {
   ancestors,
   canIndent,
@@ -33,6 +34,7 @@ import {
   toggleTaskDone,
   updateTask,
   setTaskProgress,
+  subtreeHeight,
 } from './tasks.ts';
 import type { WorkspaceFile } from './types.ts';
 import { createWorkspace } from './workspace.ts';
@@ -169,6 +171,26 @@ describe('delete and restore', () => {
     expect(getEntity(s.ws, 'tasks', early.id)?.deletedAt).not.toBeNull();
   });
 
+  // Deleted first, then its list was deleted: restored, it was a live task in a list that is
+  // gone, so it showed nowhere, not in the Trash either (2026-12-24 review).
+  it('brings a task whose list has since been deleted back to the Mess Drawer, subtasks too', () => {
+    const s = setup();
+    const made = createList(s.ctx, s.ws, { name: 'Trip', color: '#CFE3A3' });
+    s.ws = made.workspace;
+    const parent = s.add('Pack', { listId: made.list.id });
+    const child = s.add('Socks', { listId: made.list.id, parentId: parent.id });
+    s.ws = deleteTask(s.ctx, s.ws, parent.id);
+    s.ctx.now = (() => {
+      const t = Date.now() + 5000;
+      return () => t;
+    })();
+    s.ws = deleteList(s.ctx, s.ws, made.list.id);
+    s.ws = restoreTask(s.ctx, s.ws, parent.id);
+    expect(getEntity(s.ws, 'tasks', parent.id)).toMatchObject({ deletedAt: null, listId: s.inbox });
+    expect(getEntity(s.ws, 'tasks', child.id)).toMatchObject({ deletedAt: null, listId: s.inbox });
+    expect(titles(listTasks(s.ws, s.inbox))).toContain('Pack');
+  });
+
   it('moves a restored subtask to the top level when its parent is still trashed', () => {
     const s = setup();
     const parent = s.add('Parent');
@@ -185,6 +207,23 @@ describe('delete and restore', () => {
 });
 
 describe('moveTask', () => {
+  // Two devices adding to one list while offline give their tasks the same key. A drop between
+  // those two threw, so the drag did nothing, every time (2026-12-24 review).
+  it('moves between two tasks that share a key, landing past both', () => {
+    const s = setup();
+    const a = s.add('a');
+    const b = s.add('b');
+    const c = s.add('c');
+    s.ws = putEntity(s.ws, 'tasks', { ...getEntity(s.ws, 'tasks', b.id)!, order: a.order });
+    expect(() => {
+      s.ws = moveTask(s.ctx, s.ws, c.id, { listId: s.inbox, afterId: a.id });
+    }).not.toThrow();
+    const moved = getEntity(s.ws, 'tasks', c.id)!;
+    expect(moved.order > a.order).toBe(true);
+    s.ws = moveTask(s.ctx, s.ws, c.id, { listId: s.inbox, beforeId: b.id });
+    expect(getEntity(s.ws, 'tasks', c.id)!.order < a.order).toBe(true);
+  });
+
   it('reorders before and after siblings', () => {
     const s = setup();
     const a = s.add('a');
@@ -652,5 +691,40 @@ describe('placing a pinned task among the pins', () => {
     // A task that isn't pinned stays unpinned.
     const before = s.ws;
     expect(placeAmongPins(s.ctx, s.ws, loose.id, null, b.id)).toBe(before);
+  });
+});
+
+// Two devices that each move a task under the other end with both moves kept (each wrote its own
+// task's parent), and a script can write the same: tasks that are each other's parent. Nothing may
+// recurse on that for ever (it took every list view down), and they must stay in reach.
+describe("tasks that are each other's parent", () => {
+  function looped() {
+    const s = setup();
+    const a = s.add('A');
+    const b = s.add('B', { parentId: a.id });
+    const c = s.add('C', { parentId: b.id });
+    const plain = s.add('Plain');
+    s.ws = putEntity(s.ws, 'tasks', { ...getEntity(s.ws, 'tasks', a.id)!, parentId: c.id });
+    return { ...s, ws: s.ws, a, b, c, plain };
+  }
+
+  it('do not send a walk down the tree round for ever', () => {
+    const s = looped();
+    expect(new Set(titles(descendants(s.ws, s.a.id)))).toEqual(new Set(['B', 'C']));
+    expect(subtreeHeight(s.ws, s.a.id)).toBeLessThanOrEqual(3);
+    expect(titles(subtaskTree(s.ws, s.a.id).map((node) => node.task))).toEqual(['B', 'C']);
+    expect(titles(ancestors(s.ws, s.a.id))).toEqual(['B', 'C']);
+    expect(() => [...s.ws.entities.tasks].sort(byDateThenOrder(s.ws))).not.toThrow();
+  });
+
+  it('show in their list, the one the loop closes on at the top level', () => {
+    const s = looped();
+    const shown = titles(listTasks(s.ws, s.inbox));
+    expect(shown).toContain('Plain');
+    // One of the three stands at the top with the other two under it, each shown once.
+    const tops = shown.filter((title) => title !== 'Plain');
+    expect(tops).toHaveLength(1);
+    const top = [s.a, s.b, s.c].find((task) => task.title === tops[0])!;
+    expect(new Set(titles(subtaskTree(s.ws, top.id).map((node) => node.task))).size).toBe(2);
   });
 });

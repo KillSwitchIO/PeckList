@@ -158,11 +158,15 @@ export function compileFilter(
 export function byDateThenOrder(workspace: WorkspaceFile): (a: Task, b: Task) => number {
   const byId = new Map(workspace.entities.tasks.map((task) => [task.id, task]));
   const paths = new Map<Id, string[]>();
+  const walking = new Set<Id>();
   const path = (task: Task): string[] => {
     const known = paths.get(task.id);
     if (known) return known;
     const parent = task.parentId ? byId.get(task.parentId) : undefined;
-    const result = [...(parent && parent !== task ? path(parent) : []), task.order];
+    // A loop of parents ends where it closes: that task sorts as a top-level one.
+    walking.add(task.id);
+    const result = [...(parent && !walking.has(parent.id) ? path(parent) : []), task.order];
+    walking.delete(task.id);
     paths.set(task.id, result);
     return result;
   };

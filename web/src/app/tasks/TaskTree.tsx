@@ -1,7 +1,7 @@
 import type { GroupTarget } from '../../core/groupDrop.ts';
 import { Box, Button } from '@mui/material';
 import { startTransition, useEffect, useState } from 'react';
-import { subtaskTree } from '../../core/queries.ts';
+import { isTopLevel, subtaskTree } from '../../core/queries.ts';
 import { t } from '../i18n/i18n.ts';
 import type { Task, WorkspaceFile } from '../../core/types.ts';
 import { getEntity } from '../../core/collections.ts';
@@ -29,6 +29,8 @@ function nestsUnderAncestor(
   inView: Set<string>,
   ownPlace: (task: Task) => boolean,
 ): boolean {
+  // The top of a loop of parents stands on its own, with the rest of the loop under it.
+  if (isTopLevel(workspace, task)) return false;
   let parentId = task.parentId;
   const seen = new Set<string>();
   while (parentId && !seen.has(parentId)) {

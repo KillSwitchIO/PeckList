@@ -56,6 +56,7 @@ import { useTaskSelection } from './selection.ts';
 import { RepeatProperty } from '../repeat/RepeatProperty.tsx';
 import { isPurged } from '../../core/trash.ts';
 import { TrashedDetail } from './TrashedDetail.tsx';
+import { isEnter } from '../hooks/keys.ts';
 
 /**
  * A text field that edits locally and commits on blur or Enter, and also when it goes away
@@ -152,7 +153,7 @@ function CommitField({
       onChange={(event) => setDraft(event.target.value.replace(/\s*[\r\n]+\s*/g, ' '))}
       onBlur={commit}
       onKeyDown={(event) => {
-        if (event.key === 'Enter') {
+        if (isEnter(event)) {
           event.preventDefault();
           commit();
         }

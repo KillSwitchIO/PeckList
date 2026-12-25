@@ -40,7 +40,7 @@ export function startState(task: Task, today: string): 'overdue' | 'today' | 'la
 function openTopLevel(workspace: WorkspaceFile): Task[] {
   const listed = inLiveList(workspace);
   return workspace.entities.tasks.filter(
-    (task) => isLive(task) && task.status === 'open' && task.parentId === null && listed(task),
+    (task) => isLive(task) && task.status === 'open' && isTopLevel(workspace, task) && listed(task),
   );
 }
 
@@ -106,23 +106,68 @@ export function listTasks(workspace: WorkspaceFile, listId: Id): Task[] {
 
 /** Live subtasks of a task in order (any status). */
 /** Live tasks by parent, each in order: built once per tasks array (workspaces are immutable). */
-const childrenCache = new WeakMap<readonly Task[], { length: number; byParent: Map<Id, Task[]> }>();
+const childrenCache = new WeakMap<
+  readonly Task[],
+  { length: number; byParent: Map<Id, Task[]>; loopTops: ReadonlySet<Id> }
+>();
 
-function childrenByParent(tasks: readonly Task[]): Map<Id, Task[]> {
+/**
+ * Of tasks that are each other's parent (two devices each moved one under the other, and both
+ * moves were kept), the one of each loop that stands at the top level, with the rest under it:
+ * the lowest id, so every device shows the same. No task of a loop has a parent outside it, so
+ * without this none of them would show anywhere. Moving one out of the loop is what mends it.
+ */
+function loopTopsOf(tasks: readonly Task[]): Set<Id> {
+  const tops = new Set<Id>();
+  const parents = new Map<Id, Id>();
+  for (const task of tasks) {
+    if (task.parentId !== null && isLive(task)) parents.set(task.id, task.parentId);
+  }
+  // 0: on the walk now; 1: done.
+  const state = new Map<Id, 0 | 1>();
+  for (const start of parents.keys()) {
+    if (state.has(start)) continue;
+    const walk: Id[] = [];
+    let at: Id | undefined = start;
+    while (at !== undefined && !state.has(at)) {
+      state.set(at, 0);
+      walk.push(at);
+      at = parents.get(at);
+    }
+    if (at !== undefined && state.get(at) === 0) {
+      const loop = walk.slice(walk.indexOf(at));
+      tops.add(loop.reduce((least, id) => (id < least ? id : least)));
+    }
+    for (const id of walk) state.set(id, 1);
+  }
+  return tops;
+}
+
+function tree(tasks: readonly Task[]) {
   let cached = childrenCache.get(tasks);
   if (!cached || cached.length !== tasks.length) {
+    const loopTops = loopTopsOf(tasks);
     const byParent = new Map<Id, Task[]>();
     for (const task of tasks) {
-      if (!isLive(task) || task.parentId === null) continue;
+      if (!isLive(task) || task.parentId === null || loopTops.has(task.id)) continue;
       const siblings = byParent.get(task.parentId);
       if (siblings) siblings.push(task);
       else byParent.set(task.parentId, [task]);
     }
     for (const siblings of byParent.values()) siblings.sort(compareByOrder);
-    cached = { length: tasks.length, byParent };
+    cached = { length: tasks.length, byParent, loopTops };
     childrenCache.set(tasks, cached);
   }
-  return cached.byParent;
+  return cached;
+}
+
+function childrenByParent(tasks: readonly Task[]): Map<Id, Task[]> {
+  return tree(tasks).byParent;
+}
+
+/** Whether a task shows at the top level of its list: it has no parent, or is the top of a loop of parents. */
+export function isTopLevel(workspace: WorkspaceFile, task: Task): boolean {
+  return task.parentId === null || tree(workspace.entities.tasks).loopTops.has(task.id);
 }
 
 export function subtasksOf(workspace: WorkspaceFile, parentId: Id): Task[] {

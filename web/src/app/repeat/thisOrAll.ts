@@ -55,10 +55,18 @@ export function asksThisOrAll(task: Task): boolean {
   );
 }
 
+/** A calendar date as the app writes them (2026-11-09), and one that exists. */
+function isDate(text: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const at = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === text;
+}
+
 /** The date of the occurrence shown: the one opened (`on`, a date to come), or the task's own. */
 export function shownOccurrence(task: Task, on: string | null): string | null {
   const anchor = task.schedule?.start ?? task.due?.at;
   if (!anchor) return null;
   const current = datePart(anchor);
-  return on && on > current ? on : current;
+  // The address is anyone's to write: only a real date counts.
+  return on && isDate(on) && on > current ? on : current;
 }

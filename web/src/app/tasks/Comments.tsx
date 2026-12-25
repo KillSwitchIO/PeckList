@@ -38,6 +38,7 @@ import { MoreIcon } from '../icons/icons.tsx';
 import { nativeShell } from '../native/shell.ts';
 import { SmartText } from '../smartLinks/SmartText.tsx';
 import { useApply, useStoreState, useWorkspace } from '../store/hooks.ts';
+import { isEnter } from '../hooks/keys.ts';
 
 function Tokens({ tokens }: { tokens: Inline[] }): ReactNode {
   return tokens.map((token, index) => {
@@ -222,13 +223,13 @@ function Composer({
         );
         return;
       }
-      if (event.key === 'Enter' || event.key === 'Tab') {
+      if (isEnter(event) || event.key === 'Tab') {
         event.preventDefault();
         choose(matches[Math.min(pick, matches.length - 1)]!);
         return;
       }
     }
-    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+    if (isEnter(event) && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
       submit();
     } else if (event.key === 'Escape' && onCancel) {

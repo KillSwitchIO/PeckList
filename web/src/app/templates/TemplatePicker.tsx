@@ -9,6 +9,7 @@ import { useToday } from '../hooks/useToday.ts';
 import { useWorkspace } from '../store/hooks.ts';
 import { PropertySheet } from '../tasks/PropertyRow.tsx';
 import { templateSummary } from './templateSummary.ts';
+import { isEnter } from '../hooks/keys.ts';
 
 /**
  * Pick a template (PL-140): a search field and the templates of one kind, most used first, then
@@ -62,7 +63,7 @@ export function TemplatePicker({
               inputProps={{ 'aria-label': t('templates.search') }}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter' && shown[0]) {
+                if (isEnter(event) && shown[0]) {
                   event.preventDefault();
                   onPick(shown[0]);
                 }
