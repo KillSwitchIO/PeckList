@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
@@ -84,8 +85,28 @@ public sealed class CrashReporting(
         foreach (var (name, value) in await secrets.ListAsync(QueueKind, cancellation))
         {
             if (value.Length == 0) continue;
-            var report = JsonSerializer.Deserialize<CrashReport>(value, Json);
-            if (report is not null) await sender.SendAsync(Url, report, cancellation);
+            try
+            {
+                var report = JsonSerializer.Deserialize<CrashReport>(value, Json);
+                if (report is not null) await sender.SendAsync(Url, report, cancellation);
+            }
+            catch (HttpRequestException error) when (error.StatusCode is >= HttpStatusCode.BadRequest and < HttpStatusCode.InternalServerError
+                and not HttpStatusCode.RequestTimeout and not HttpStatusCode.TooManyRequests)
+            {
+                // Turned down for good: dropped, or it stays first in line and nothing behind it
+                // goes, nor the usage report this look sends next.
+                logger.LogDebug("Crash report dropped: the collector answered {Status}", (int)error.StatusCode.Value);
+            }
+            catch (JsonException)
+            {
+                // Not a report this version reads: dropped as well.
+            }
+            catch (Exception error) when (error is HttpRequestException || (error is TaskCanceledException && !cancellation.IsCancellationRequested))
+            {
+                // Away just now: this one and the rest wait for the next look.
+                logger.LogDebug("Crash reports still waiting: {Reason}", error.Message);
+                return;
+            }
             await secrets.DeleteAsync(QueueKind, name, cancellation);
         }
     }
@@ -203,7 +224,9 @@ public static class CrashReportEndpoints
                 return Results.BadRequest(new AuthError("invalid"));
             }
             return Results.NoContent();
-        }).Doc("An app's crash report, when crash reports are on (404 crash_reports_off when not)").Refuses(StatusCodes.Status400BadRequest, StatusCodes.Status404NotFound);
+        }).Doc("An app's crash report, when crash reports are on (404 crash_reports_off when not)")
+            .RequireRateLimiting(Auth.AuthSetup.AccountRateLimit)
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(ClientTelemetry.MaxReportBytes)).Refuses(StatusCodes.Status400BadRequest, StatusCodes.Status404NotFound);
         return api;
     }
 

@@ -12,6 +12,8 @@ services:
     container_name: pecklist
     restart: unless-stopped
     # user: '1000:1000'
+    # Reachable from other machines on port 8080, in plain http. Behind a reverse proxy on this
+    # host, publish it to the host alone instead ('127.0.0.1:8080:8080') and set TRUSTED_PROXIES.
     ports:
       - '8080:8080'
     volumes:

@@ -67,6 +67,23 @@ public sealed class ClientTelemetryTests(ServerFixture fixture) : IClassFixture<
         timings = new Dictionary<string, int[]> { ["sync"] = [120, 200, 250], ["zebra"] = [1] },
     };
 
+    // A device's id is whatever the app sends: a loop of made-up ones grew the day's tally, which
+    // is written whole on every report, without end (2026-12-24 review).
+    [Fact]
+    public void The_days_tally_keeps_only_so_many_devices()
+    {
+        var tally = new ClientTally();
+        for (var index = 0; index < ClientUsage.MaxDevices + 500; index++)
+        {
+            tally.Add("sam", new ClientReport(Device: $"device-{index:D8}", Features: new Dictionary<string, int> { ["view.today"] = 1 }));
+        }
+        Assert.Equal(ClientUsage.MaxDevices, tally.Devices.Count);
+        // What they did still counts, and a device already there still updates.
+        Assert.Equal(ClientUsage.MaxDevices + 500, tally.Features["view.today"]);
+        tally.Add("sam", new ClientReport(Device: "device-00000001", Features: new Dictionary<string, int> { ["view.today"] = 1 }));
+        Assert.Equal(ClientUsage.MaxDevices, tally.Devices.Count);
+    }
+
     [Fact]
     public async Task A_devices_counts_reach_the_next_report_bucketed_and_on_the_lists_only()
     {

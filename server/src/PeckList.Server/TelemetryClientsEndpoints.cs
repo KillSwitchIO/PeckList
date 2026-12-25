@@ -28,6 +28,12 @@ public sealed record TelemetryChoiceRequest(bool? ShareUsage, string? CrashRepor
 public sealed class ClientTelemetry(ISecretStore secrets)
 {
     public const string ChoiceKind = "telemetry-person";
+
+    /// <summary>
+    /// The most an app's usage or crash report may be: a few counts, or a stack cut to 8 KB. The
+    /// server's general limit (28 MB) let anyone signed in have it read that much for either.
+    /// </summary>
+    public const int MaxReportBytes = 64 * 1024;
     private const string TallyName = "clients";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly SemaphoreSlim gate = new(1, 1);
@@ -142,7 +148,9 @@ public static class TelemetryClientsEndpoints
             if (ClientUsage.Clean(report) is not { } clean) return Results.BadRequest(new AuthError("invalid"));
             await clients.AddAsync(user.UserId(), clean, cancellation);
             return Results.NoContent();
-        }).Doc("An app's anonymous usage counts, when telemetry is on and you share usage").Refuses(StatusCodes.Status400BadRequest);
+        }).Doc("An app's anonymous usage counts, when telemetry is on and you share usage")
+            .RequireRateLimiting(Auth.AuthSetup.AccountRateLimit)
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(ClientTelemetry.MaxReportBytes)).Refuses(StatusCodes.Status400BadRequest);
         return api;
     }
 }

@@ -56,6 +56,15 @@ public sealed partial class CalDavClient(HttpClient http, CalDavCredentials cred
     /// <summary>How many events one calendar-multiget asks for.</summary>
     public const int MultigetBatch = 50;
 
+    /// <summary>
+    /// The most events one look at a calendar keeps track of. Each answer has its own limit, but a
+    /// server could go on answering: a hundred rounds of them added up without end.
+    /// </summary>
+    public int MaxChanges { get; init; } = 100_000;
+
+    /// <summary>The most event text (characters) one fetch keeps, over all its batches.</summary>
+    public long MaxFetchedChars { get; init; } = 64L * 1024 * 1024;
+
     private const int MaxRedirects = 5;
 
     /// <summary>
@@ -193,6 +202,7 @@ public sealed partial class CalDavClient(HttpClient http, CalDavCredentials cred
                     changed[href] = new DavEtag(href, ETag(etag));
                 }
             }
+            if (changed.Count + removed.Count > MaxChanges) throw TooMuch();
             token = status.SyncToken ?? throw new CalDavException(CalDavFailure.NotCalDav, "the sync answer has no sync token");
             if (!more) return new DavChanges(changed.Values.ToList(), removed.ToList(), token);
         }
@@ -204,14 +214,25 @@ public sealed partial class CalDavClient(HttpClient http, CalDavCredentials cred
     {
         var collection = Collection(calendar);
         var objects = new List<DavObject>();
-        foreach (var batch in hrefs.Where(h => SameOrigin(h, collection)).Distinct().Chunk(MultigetBatch))
+        var wanted = hrefs.Where(h => SameOrigin(h, collection)).Distinct().ToList();
+        if (wanted.Count > MaxChanges) throw TooMuch();
+        var chars = 0L;
+        foreach (var batch in wanted.Chunk(MultigetBatch))
         {
             var paths = batch.Select(h => h.GetComponents(UriComponents.Path | UriComponents.KeepDelimiter, UriFormat.UriEscaped)).ToList();
             var answer = await SendAsync(ReportMethod, collection, () => Xml(Multiget(paths)), 1, crossHost: false, cancellationToken);
-            objects.AddRange(Objects(answer, collection));
+            foreach (var each in Objects(answer, collection))
+            {
+                chars += each.Data.Length;
+                // A server may answer a batch with more than was asked for, so both are counted.
+                if (chars > MaxFetchedChars || objects.Count >= MaxChanges) throw TooMuch();
+                objects.Add(each);
+            }
         }
         return objects;
     }
+
+    private static CalDavException TooMuch() => new(CalDavFailure.Rejected, "the calendar is larger than this server reads");
 
     /// <summary>The events that fall in a time range, with their data (for "show events").</summary>
     public async Task<IReadOnlyList<DavObject>> RangeAsync(Uri calendar, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken)

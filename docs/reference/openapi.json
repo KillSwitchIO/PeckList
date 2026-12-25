@@ -1911,6 +1911,9 @@
               }
             }
           },
+          "429": {
+            "description": "Too many requests: wait as Retry-After says"
+          },
           "401": {
             "description": "Not signed in, or the API key is not a working one"
           },
@@ -2021,6 +2024,9 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too many requests: wait as Retry-After says"
           },
           "401": {
             "description": "Not signed in, or the API key is not a working one"

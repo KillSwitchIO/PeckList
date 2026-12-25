@@ -54,6 +54,12 @@ public static class CalendarOccurrences
     /// <summary>The most occurrences one link shows in one request (Security N4); the earliest are kept.</summary>
     public const int MaxShownPerLink = 2000;
 
+    /// <summary>
+    /// The most days one calendar's rules are tried on while looking for next occurrences (a
+    /// hundred yearly events since 1980 take under two million).
+    /// </summary>
+    public const int MaxDaysPerLink = 5_000_000;
+
     /// <summary>The occurrences of a link's items from <paramref name="from"/> to <paramref name="to"/>, both included, by start.</summary>
     public static IReadOnlyList<ShownEvent> Expand(string linkId, IEnumerable<CalendarItem> items, DateOnly from, DateOnly to) =>
         Expand(linkId, items, from, to, out _);
@@ -65,7 +71,7 @@ public static class CalendarOccurrences
     /// </summary>
     public static IReadOnlyList<ShownEvent> Expand(string linkId, IEnumerable<CalendarItem> items, DateOnly from, DateOnly to, out bool truncated)
     {
-        var budget = new int[] { MaxStepsPerLink };
+        var budget = new int[] { MaxStepsPerLink, MaxDaysPerLink };
         var stored = items.Select(item => (Event: CalendarJson.ReadEvent(item.EventJson), Hidden: HiddenMarks.Read(item.HiddenJson))).ToList();
         var overrides = stored.Where(each => each.Event.SeriesId is not null && each.Event.OriginalStart is not null)
             .ToLookup(each => each.Event.SeriesId!, StringComparer.Ordinal);
@@ -104,7 +110,7 @@ public static class CalendarOccurrences
             shown.Add(new ShownEvent(linkId, remote.Id, Day(remote.OriginalStart ?? remote.Data.Start), remote.Data, true));
         }
         var ordered = shown.OrderBy(each => each.Data.Start.Value, StringComparer.Ordinal).ThenBy(each => each.EventId, StringComparer.Ordinal).ToList();
-        truncated = budget[0] <= 0 || ordered.Count > MaxShownPerLink;
+        truncated = budget[0] <= 0 || budget[1] <= 0 || ordered.Count > MaxShownPerLink;
         return ordered.Count > MaxShownPerLink ? ordered[..MaxShownPerLink] : ordered;
     }
 
@@ -126,8 +132,25 @@ public static class CalendarOccurrences
             if (rule.Count is { } limit && count > limit) yield break;
             if (until is { } end && date > end) yield break;
             yield return date;
-            if (rule.NextOccurrence(first, date) is not { } next) yield break;
+            if (Next(rule, first, date, budget) is not { } next) yield break;
             date = next;
+        }
+    }
+
+    /// <summary>
+    /// The series' next day, within the days this calendar may still look at (the rule is the
+    /// calendar's own: a huge INTERVAL made each look millions of days long). Null also when the
+    /// look runs past the last date there is.
+    /// </summary>
+    private static DateOnly? Next(Recurrence rule, DateOnly first, DateOnly after, int[] budget)
+    {
+        try
+        {
+            return rule.NextOccurrence(first, after, ref budget[1]);
+        }
+        catch (Exception error) when (error is ArgumentOutOfRangeException or OverflowException)
+        {
+            return null;
         }
     }
 

@@ -111,6 +111,48 @@ public sealed class PushTests(ServerFixture fixture) : IClassFixture<ServerFixtu
         Assert.Empty(await store.ForUserAsync(benId, Token));
     }
 
+    // A subscription's address is whatever the browser (or anyone signed in) sends, and the server
+    // posts to it: pointed at the server's own network it reached other services there, and the
+    // answer's status told the sender what it found (2026-12-24 review). Push services are public.
+    [Fact]
+    public async Task A_subscription_cannot_point_the_server_at_its_own_network()
+    {
+        using var server = Server();
+        var (ben, benId) = await SignIn(server, "ben-inside");
+        foreach (var inside in new[] { "https://127.0.0.1:8443/x", "https://localhost/x", "https://10.0.0.5/x", "https://[::1]/x", "https://169.254.169.254/latest", "https://nas.local/x", "https://router/x" })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, (await ben.PostAsJsonAsync("/api/push/subscriptions",
+                new { endpoint = inside, keys = new { p256dh = "p", auth = "a" } }, Token)).StatusCode);
+        }
+        Assert.Empty(await server.Services.GetRequiredService<IPushStore>().ForUserAsync(benId, Token));
+
+        // Nor hold subscriptions without end: each is a request at every reminder.
+        for (var index = 0; index < PushEndpoints.MaxPerPerson; index++)
+        {
+            (await ben.PostAsJsonAsync("/api/push/subscriptions",
+                new { endpoint = $"https://push.example/ben-{index}", keys = new { p256dh = "p", auth = "a" } }, Token)).EnsureSuccessStatusCode();
+        }
+        Assert.Equal(HttpStatusCode.BadRequest, (await ben.PostAsJsonAsync("/api/push/subscriptions",
+            new { endpoint = "https://push.example/ben-more", keys = new { p256dh = "p", auth = "a" } }, Token)).StatusCode);
+        (await ben.PostAsJsonAsync("/api/push/subscriptions",
+            new { endpoint = "https://push.example/ben-0", keys = new { p256dh = "p2", auth = "a" } }, Token)).EnsureSuccessStatusCode();
+        Assert.Equal(PushEndpoints.MaxPerPerson, (await server.Services.GetRequiredService<IPushStore>().ForUserAsync(benId, Token)).Count);
+
+        // And a name that only resolves to an inside address is refused when connecting.
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        var accepted = 0;
+        _ = Task.Run(async () =>
+        {
+            using var socket = await listener.AcceptSocketAsync(Token);
+            Interlocked.Increment(ref accepted);
+        }, Token);
+        var client = server.Services.GetRequiredService<IHttpClientFactory>().CreateClient("push");
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.PostAsync($"http://localhost:{port}/push", null, Token));
+        Assert.Equal(0, accepted);
+    }
+
     [Fact]
     public async Task A_reminder_that_fails_does_not_hold_up_the_rest()
     {

@@ -66,6 +66,9 @@ public static partial class ClientUsage
     public static readonly IReadOnlySet<string> Timings = new HashSet<string>(StringComparer.Ordinal) { "coldStart", "sync", "search" };
 
     public const int MaxErrors = 20;
+
+    /// <summary>The most devices a day's tally keeps.</summary>
+    public const int MaxDevices = 5000;
     public const int MaxCount = 100_000;
     public const int MaxSamples = 200;
 
@@ -161,7 +164,9 @@ public sealed class ClientTally
     public void Add(string person, ClientReport report)
     {
         People.Add(person);
-        Devices[report.Device!] = [.. ClientUsage.Kinds(report)];
+        // The id is whatever the app sends: past the most a server's people plausibly have, new
+        // ones are not kept, or one account could grow the tally (and the report) without end.
+        if (Devices.ContainsKey(report.Device!) || Devices.Count < ClientUsage.MaxDevices) Devices[report.Device!] = [.. ClientUsage.Kinds(report)];
         foreach (var (name, count) in report.Features ?? new Dictionary<string, int>()) Features[name] = Features.GetValueOrDefault(name) + count;
         foreach (var (print, count) in report.Errors ?? new Dictionary<string, int>())
         {

@@ -274,6 +274,37 @@ public sealed class CalDavClientTests
         Assert.Contains("<d:sync-token>t2</d:sync-token>", server.Bodies[1], StringComparison.Ordinal);
     }
 
+    // Each answer has a size limit, but the answers had none together: a server that kept saying
+    // "there is more", or answered every batch with all it had, filled the memory of the one
+    // process everyone's calendars sync in (2026-12-24 review).
+    [Fact]
+    public async Task Gives_up_on_a_calendar_that_never_stops_listing_or_sends_more_than_is_kept()
+    {
+        var round = 0;
+        var listing = new FakeServer().On("REPORT", "https://dav.example.com/cal/", _ =>
+        {
+            round++;
+            return Multistatus(string.Concat(Enumerable.Range(0, 40).Select(index =>
+                    $"<d:response><d:href>/cal/{round}-{index}.ics</d:href><d:propstat><d:prop><d:getetag>\"1\"</d:getetag></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>")) +
+                $"<d:response><d:href>/cal/</d:href><d:status>HTTP/1.1 507 Insufficient Storage</d:status></d:response><d:sync-token>t{round}</d:sync-token>");
+        });
+        var small = new CalDavClient(new HttpClient(listing), new CalDavCredentials("ben", "app-password")) { MaxChanges = 100 };
+        var refused = await Assert.ThrowsAsync<CalDavException>(() => small.ChangesAsync(new Uri("https://dav.example.com/cal/"), null, Token));
+        Assert.Equal(CalDavFailure.Rejected, refused.Failure);
+        Assert.Equal(3, round);
+
+        var data = new string('x', 600);
+        var sending = new FakeServer().On("REPORT", "https://dav.example.com/cal/", _ => Multistatus(string.Concat(Enumerable.Range(0, 50).Select(index =>
+            $"<d:response><d:href>/cal/{index}.ics</d:href><d:propstat><d:prop><d:getetag>\"1\"</d:getetag><c:calendar-data>{data}</c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"))));
+        var hrefs = Enumerable.Range(0, 200).Select(index => new Uri($"https://dav.example.com/cal/{index}.ics")).ToList();
+        var tight = new CalDavClient(new HttpClient(sending), new CalDavCredentials("ben", "app-password")) { MaxFetchedChars = 50_000 };
+        refused = await Assert.ThrowsAsync<CalDavException>(() => tight.GetAsync(new Uri("https://dav.example.com/cal/"), hrefs, Token));
+        Assert.Equal(CalDavFailure.Rejected, refused.Failure);
+        // Within the limits nothing changes.
+        var roomy = new CalDavClient(new HttpClient(sending), new CalDavCredentials("ben", "app-password"));
+        Assert.Equal(200, (await roomy.GetAsync(new Uri("https://dav.example.com/cal/"), hrefs, Token)).Count);
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized, CalDavFailure.Unauthorized)]
     [InlineData(HttpStatusCode.Forbidden, CalDavFailure.Forbidden)]

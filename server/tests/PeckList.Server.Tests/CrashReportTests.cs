@@ -23,9 +23,13 @@ public sealed class CrashReportTests(ServerFixture fixture) : IClassFixture<Serv
         public List<(Uri Url, CrashReport Report)> Sent { get; } = [];
         public bool Down { get; set; }
 
+        /// <summary>Reports of this kind are turned down for good, as the collector does one it cannot read.</summary>
+        public string? Refuses { get; set; }
+
         public Task SendAsync(Uri url, CrashReport report, CancellationToken cancellation)
         {
             if (Down) throw new HttpRequestException("connection refused");
+            if (report.Kind == Refuses) throw new HttpRequestException("400", null, HttpStatusCode.BadRequest);
             Sent.Add((url, report));
             return Task.CompletedTask;
         }
@@ -61,6 +65,24 @@ public sealed class CrashReportTests(ServerFixture fixture) : IClassFixture<Serv
         stack = "TypeError: cannot read title of undefined (sam@example.com)\n    at render (https://tasks.zebra-example.test/assets/index-abc.js?v=2:10:5)",
         device = new[] { "browser:firefox", "os:linux", "my-secret:thing" },
     };
+
+    // The general limit (28 MB) let anyone signed in have the server read that much for a report
+    // that is cut to a few KB anyway (2026-12-24 review).
+    [Fact]
+    public void An_apps_reports_are_read_only_up_to_a_small_size()
+    {
+        var (server, _) = Start();
+        using var owned = server;
+        _ = server.CreateClient();
+        var endpoints = server.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>().Endpoints
+            .OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>()
+            .Where(endpoint => endpoint.RoutePattern.RawText is "/api/crash-reports" or "/api/telemetry"
+                && endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.HttpMethodMetadata>()?.HttpMethods.Contains("POST") == true)
+            .ToList();
+        Assert.Equal(2, endpoints.Count);
+        Assert.All(endpoints, endpoint => Assert.Equal(64 * 1024,
+            endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata>()?.MaxRequestBodySize));
+    }
 
     [Fact]
     public async Task An_apps_report_goes_through_the_server_with_no_address_email_or_unknown_device_kind()
@@ -120,6 +142,49 @@ public sealed class CrashReportTests(ServerFixture fixture) : IClassFixture<Serv
         Assert.Single(collector.Sent);
         await service.RunOnceAsync(Token);
         Assert.Single(collector.Sent);
+    }
+
+    // One report the collector turns down used to stay first in line for good: nothing behind it
+    // went, and neither did the usage report, which the same hourly look sends (2026-12-24 review).
+    [Fact]
+    public async Task A_report_the_collector_turns_down_is_dropped_and_the_rest_still_go()
+    {
+        var (server, collector) = Start();
+        using var owned = server;
+        var crashes = server.Services.GetRequiredService<CrashReporting>();
+        collector.Down = true;
+        foreach (var kind in new[] { "TypeError", "RangeError", "SyntaxError" })
+        {
+            await crashes.SendOrQueueAsync(crashes.FromApp(new AppCrash("web", "0.8.0", kind, "a1b2c3d4", "at x", [])), Token);
+        }
+        collector.Down = false;
+        collector.Refuses = "TypeError";
+        await crashes.RetryAsync(Token);
+        Assert.Equal(2, collector.Sent.Count);
+        collector.Refuses = null;
+        await crashes.RetryAsync(Token);
+        Assert.Equal(2, collector.Sent.Count);
+        // And the collector being away mid-way is no error: what is left waits.
+        collector.Down = true;
+        await crashes.SendOrQueueAsync(crashes.FromApp(new AppCrash("web", "0.8.0", "TypeError", "a1b2c3d4", "at x", [])), Token);
+        await crashes.RetryAsync(Token);
+        collector.Down = false;
+        await crashes.RetryAsync(Token);
+        Assert.Equal(3, collector.Sent.Count);
+    }
+
+    // The whole text went through four pattern passes before it was cut to 8 KB.
+    [Fact]
+    public void A_huge_stack_is_cut_before_it_is_cleaned()
+    {
+        var huge = string.Concat(Enumerable.Repeat("at render (https://tasks.example.test/assets/index.js?v=2:10:5) sam@example.com\n", 200_000));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var clean = CrashReports.Clean(new CrashReport { Source = "web", Version = "0.8.0", Channel = "release", Kind = "TypeError", Fingerprint = "a1b2c3d4", Stack = huge, Logs = [huge], Device = [] });
+        Assert.True(watch.Elapsed < TimeSpan.FromMilliseconds(500), $"took {watch.Elapsed}");
+        Assert.True(clean.Stack.Length <= CrashReport.MaxStack);
+        Assert.DoesNotContain("example.test", clean.Stack);
+        Assert.DoesNotContain("sam@", clean.Stack);
+        Assert.DoesNotContain("sam@", clean.Logs.Single());
     }
 
     [Fact]

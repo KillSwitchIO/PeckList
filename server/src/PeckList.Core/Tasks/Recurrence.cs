@@ -168,12 +168,13 @@ public sealed partial record Recurrence(
     public DateOnly? NextOccurrence(DateOnly start, DateOnly after, ref int budget)
     {
         var limit = (long)LookAheadDays * Interval;
+        var until = UntilDate;
         var date = after.AddDays(1);
         for (var step = 0; step < limit; step++, date = date.AddDays(1))
         {
             if (budget <= 0) return null;
             budget--;
-            if (UntilDate is { } until && date > until) return null;
+            if (until is { } last && date > last) return null;
             if (date >= start && Matches(start, date)) return date;
         }
         return null;

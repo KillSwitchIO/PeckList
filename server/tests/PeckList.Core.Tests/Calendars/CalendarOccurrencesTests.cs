@@ -24,6 +24,29 @@ public sealed class CalendarOccurrencesTests
         Assert.All(shown, each => Assert.True(each.Recurring));
     }
 
+    // A calendar's own rule decides how far the look for the next day goes: thousands of events
+    // that repeat every hundred million days took minutes for one request, and without an end the
+    // look ran off the last date there is and the request failed, every time (2026-12-24 review).
+    [Fact]
+    public void Rules_that_never_come_round_again_cost_little_and_show_their_first_day()
+    {
+        var items = Enumerable.Range(0, 3000).Select(index => Item(new RemoteEvent($"far{index}", "\"1\"",
+            new EventData("Far", "", CalendarTime.Local("2026-11-02T07:00", "Europe/London"), CalendarTime.Local("2026-11-02T08:00", "Europe/London"),
+                index % 2 == 0 ? "FREQ=DAILY;INTERVAL=100000000;UNTIL=99981231" : "FREQ=DAILY;INTERVAL=100000000", null), At))).ToList();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var shown = CalendarOccurrences.Expand("link1", items, new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30), out var truncated);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"took {watch.Elapsed}");
+        Assert.True(truncated);
+        Assert.NotEmpty(shown);
+        Assert.All(shown, each => Assert.Equal("2026-11-02", each.Occurrence));
+        // An everyday calendar is nowhere near the limit: a hundred birthdays since 1980.
+        var birthdays = Enumerable.Range(0, 100).Select(index => Item(new RemoteEvent($"b{index}", "\"1\"",
+            new EventData("Birthday", "", CalendarTime.Local("1980-11-02T07:00", "Europe/London"), CalendarTime.Local("1980-11-02T08:00", "Europe/London"),
+                "FREQ=YEARLY", null), At))).ToList();
+        Assert.Equal(100, CalendarOccurrences.Expand("link1", birthdays, new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30), out truncated).Count);
+        Assert.False(truncated);
+    }
+
     [Fact]
     public void One_calendar_shows_at_most_its_share_and_says_it_was_cut_short()
     {

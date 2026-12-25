@@ -74,16 +74,28 @@ public static class CalZones
 
     // The onsets of one observance that could be the latest before a time in `year`: its first
     // onset, its RDATEs, and its yearly rule's onsets in that year and the one before.
+    /// <summary>The most RDATE values (and lines) of one observance that are looked at.</summary>
+    internal const int MaxZoneDates = 500;
+
+    private const int MaxZoneDateChars = 16 * 1024;
+
     private static IEnumerable<DateTime> Onsets(CalComponent observance, DateTime first, int year)
     {
         yield return first;
-        foreach (var rdate in observance.All("RDATE"))
+        // A real zone lists a handful of these. This runs once for every time read in the zone, so
+        // what a calendar can make it do is limited: megabytes of RDATE against thousands of
+        // EXDATEs kept one core busy for hours, and everyone's calendars waiting behind it.
+        var seen = 0;
+        foreach (var rdate in observance.All("RDATE").Take(MaxZoneDates))
         {
+            if (rdate.Value.Length > MaxZoneDateChars) continue;
             foreach (var part in rdate.Value.Split(','))
             {
+                if (++seen > MaxZoneDates) break;
                 if (part.Contains('/', StringComparison.Ordinal)) continue; // a PERIOD, never used here
                 yield return CalValues.ParseDateTime(part).Value;
             }
+            if (seen > MaxZoneDates) break;
         }
         if (observance.Property("RRULE")?.Value is not { } rule) yield break;
         var parts = rule.Split(';').Select(p => p.Split('=', 2)).Where(p => p.Length == 2)
