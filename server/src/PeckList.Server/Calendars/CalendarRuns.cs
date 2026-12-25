@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Threading.Channels;
 using PeckList.CalDav;
 using PeckList.CalDav.Dav;
@@ -97,6 +98,9 @@ public sealed class CalendarRuns(
     ILogger<CalendarRuns> logger)
     : BackgroundService
 {
+    /// <summary>How much of one pass over the due links one person's calendars may take (see <see cref="RunDueAsync(IReadOnlySet{string}, IReadOnlySet{string}, CancellationToken)"/>).</summary>
+    public TimeSpan PersonBudget { get; init; } = TimeSpan.FromMinutes(5);
+
     /// <summary>How long after a nudge the run starts, so a burst of edits makes one run.</summary>
     public static readonly TimeSpan Settle = TimeSpan.FromSeconds(10);
 
@@ -308,7 +312,13 @@ public sealed class CalendarRuns(
     {
         var now = time.GetUtcNow();
         var every = TimeSpan.FromMinutes(live.Current.CalendarSyncMinutes);
-        foreach (var link in await calendars.ActiveLinksAsync(cancellation))
+        // One lane for everyone, so one person's calendars get only so much of a pass: with many
+        // links at a slow server (each may take the run's whole deadline) they held it for the
+        // rest of the day, and nobody else's calendars moved (2026-12-24 review). What is left
+        // waits for the next pass, where the links longest without a sync go first.
+        var spent = new Dictionary<string, TimeSpan>();
+        var links = (await calendars.ActiveLinksAsync(cancellation)).OrderBy(link => link.SyncedAt ?? DateTimeOffset.MinValue).ToList();
+        foreach (var link in links)
         {
             // Someone waiting on "Syncing..." goes ahead of the rest of a long pass, one asked run
             // between due links, so the lane is shared.
@@ -318,7 +328,12 @@ public sealed class CalendarRuns(
                 || (link.Mode == CalendarModes.Sync && nudged.Contains(link.AccountId))
                 || link.SyncedAt is not { } synced
                 || now - synced >= every;
-            if (due) await RunNowAsync(link.Id, cancellation);
+            if (!due) continue;
+            var used = spent.GetValueOrDefault(link.AccountId);
+            if (used >= PersonBudget) continue;
+            var started = Stopwatch.GetTimestamp();
+            await RunNowAsync(link.Id, cancellation);
+            spent[link.AccountId] = used + Stopwatch.GetElapsedTime(started);
         }
     }
 

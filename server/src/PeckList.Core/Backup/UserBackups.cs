@@ -3,6 +3,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using PeckList.Core.Accounts;
+using PeckList.Core.Sharing;
 using PeckList.Core.Storage;
 using PeckList.Core.Sync;
 
@@ -220,18 +221,33 @@ public sealed class UserBackups(
         }
         // What they own now and the backup lacks goes, as a deletion every device hears of.
         var removed = 0;
+        var removals = new HashSet<string>(StringComparer.Ordinal);
         await foreach (var entity in entities.AllAsync(cancellation))
         {
             if (entity.OwnerId != userId || restoredIds.Contains(entity.Id) || entity.Doc["deletedAt"] is not null) continue;
             writes.Add(new IncomingEntity(entity.Collection, ServerEntities.Tombstone(entity.Id, clock)));
+            removals.Add(entity.Id);
             removed++;
         }
-        if (writes.Count > 0) await sync.WriteAsServerAsync(userId, writes, cancellation);
+        // A backup is a file, and a file can be made by hand: what would put this person somewhere
+        // that is not theirs (a place on someone else's list, a task or comment in it, a group) is
+        // left out, looked at under the same gate as the write (2026-12-24 review).
+        var refused = 0;
+        if (writes.Count > 0)
+        {
+            await sync.WriteAsServerAsync(userId, index =>
+            {
+                var kept = Theirs(userId, writes, removals, index);
+                refused = writes.Count - kept.Count;
+                return kept;
+            }, cancellation);
+        }
+        dropped += refused;
         // No file becomes theirs to download here (1.0): an admin may restore people, and a backup
         // made by hand could otherwise claim anyone's file, even one uploaded later. On this server
         // their holds outlive a removal, so a re-restore keeps them; elsewhere a file opens again
         // once it is attached from a device that has it.
-        return new UserRestoreResult(name, created, restoredIds.Count, removed, dropped);
+        return new UserRestoreResult(name, created, restoredIds.Count - refused, removed, dropped);
     }
 
     private static List<(string, JsonObject)> Entities(JsonObject root, string? owner) =>
@@ -242,6 +258,66 @@ public sealed class UserBackups(
             .Where(pair => pair.Item1.Length > 0 && pair.Item2 is not null)
             .Select(pair => (pair.Item1, pair.Item2!))
             .ToList();
+
+    /// <summary>
+    /// <paramref name="writes"/> without what reaches into someone else's things: a list or group
+    /// stays whose it is, and a membership, task, section, comment or attachment goes only where
+    /// this person may put one (their own lists and groups, in the backup or here; lists they edit
+    /// here). Deletions and everything personal pass.
+    /// </summary>
+    private static List<IncomingEntity> Theirs(string userId, List<IncomingEntity> writes, HashSet<string> removals, SharingIndex index)
+    {
+        static string? Field(JsonObject doc, string name) => doc[name] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+        var coming = new Dictionary<string, IncomingEntity>(StringComparer.Ordinal);
+        foreach (var write in writes) coming[write.Id] = write;
+        var verdicts = new Dictionary<string, bool>(StringComparer.Ordinal);
+
+        // Whose a list or group is does not change by a restore: theirs, or as it already stands here.
+        bool KeepsOwner(IncomingEntity entity)
+        {
+            var owner = Field(entity.Doc, "ownerId");
+            if (entity.Collection == "lists") owner ??= userId;
+            return owner == userId || (index.DocOf(entity.Id) is { } now && Field(now, "ownerId") == owner);
+        }
+        bool OwnList(string? id) => id is not null
+            && (coming.TryGetValue(id, out var list) ? list.Collection == "lists" && Allowed(list) : index.ListRole(userId, id) == "owner");
+        bool EditsList(string? id) => OwnList(id) || (id is not null && !coming.ContainsKey(id) && index.ListRole(userId, id) == "editor");
+        bool OwnGroup(string? id) => id is not null
+            && (coming.TryGetValue(id, out var group)
+                ? group.Collection == "groups" && Allowed(group) && Field(group.Doc, "ownerId") == userId
+                : index.DocOf(id) is { } now && Field(now, "ownerId") == userId);
+        bool EditsTask(string? id) => id is not null
+            && (coming.TryGetValue(id, out var task) ? task.Collection == "tasks" && Allowed(task) : index.MayEdit(userId, id));
+        bool Unchanged(IncomingEntity entity, params string[] fields) =>
+            index.DocOf(entity.Id) is { } now && fields.All(field => JsonNode.DeepEquals(now[field], entity.Doc[field]));
+
+        bool Decide(IncomingEntity entity)
+        {
+            var doc = entity.Doc;
+            // Taking away what is theirs and the backup lacks reaches nowhere.
+            if (removals.Contains(entity.Id)) return true;
+            return entity.Collection switch
+            {
+                "lists" or "groups" => KeepsOwner(entity),
+                "listMembers" => OwnList(Field(doc, "listId")),
+                "tasks" or "sections" => Field(doc, "listId") is not { } listId || EditsList(listId) || Unchanged(entity, "listId"),
+                "comments" or "attachments" => EditsTask(Field(doc, "taskId")) || Unchanged(entity, "taskId"),
+                // In someone else's group only as they already are in it here.
+                "groupMembers" => OwnGroup(Field(doc, "groupId")) || Unchanged(entity, "groupId", "userId", "state"),
+                "users" => entity.Id == userId,
+                "friendships" => Field(doc, "userA") == userId || Field(doc, "userB") == userId,
+                _ => true,
+            };
+        }
+        bool Allowed(IncomingEntity entity)
+        {
+            if (verdicts.TryGetValue(entity.Id, out var known)) return known;
+            // Said no while it is being decided, so a task that names itself (or a loop) ends.
+            verdicts[entity.Id] = false;
+            return verdicts[entity.Id] = Decide(entity);
+        }
+        return writes.Where(Allowed).ToList();
+    }
 
     /// <summary>Entities that only make sense with people this server has.</summary>
     private static bool Keep(string collection, JsonObject doc, HashSet<string> people)

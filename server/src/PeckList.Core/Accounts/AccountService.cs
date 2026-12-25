@@ -54,6 +54,18 @@ public enum PasswordChange
 /// <summary>Logins, lockout, password changes and the first admin (spec: Accounts &amp; Admin).</summary>
 public sealed class AccountService(IAccountStore store, IPasswordHasher hasher, TimeProvider time)
 {
+    /// <summary>
+    /// Told of every account as it is made, before anyone can look it up: the server writes its
+    /// profile then (2026-12-24 review: written at the first request, its id could be taken first).
+    /// </summary>
+    public Func<Account, CancellationToken, Task>? Created { get; set; }
+
+    private async Task CreateAsync(Account account, CancellationToken cancellation)
+    {
+        await store.CreateAsync(account, cancellation);
+        if (Created is { } told) await told(account, cancellation);
+    }
+
     public const string AdminUsername = "admin";
     public const int MinPasswordLength = 12;
 
@@ -239,7 +251,7 @@ public sealed class AccountService(IAccountStore store, IPasswordHasher hasher, 
         var password = configuredPassword ?? Ids.NewPassword();
         if (admin is null)
         {
-            await store.CreateAsync(NewAccount(AdminUsername, Role.SuperAdmin) with
+            await CreateAsync(NewAccount(AdminUsername, Role.SuperAdmin) with
             {
                 PasswordHash = hasher.Hash(password),
                 MustChangePassword = configuredPassword is null,
@@ -265,7 +277,7 @@ public sealed class AccountService(IAccountStore store, IPasswordHasher hasher, 
     public async Task<Account> EnsureOwnerAsync(CancellationToken cancellation = default)
     {
         var admin = await store.FindByUsernameAsync(AdminUsername, cancellation);
-        if (admin is null) await store.CreateAsync(NewAccount(AdminUsername, Role.SuperAdmin), cancellation);
+        if (admin is null) await CreateAsync(NewAccount(AdminUsername, Role.SuperAdmin), cancellation);
         await EnsureSuperAdminAsync(cancellation);
         return (await store.FindByUsernameAsync(AdminUsername, cancellation))!;
     }
@@ -439,7 +451,7 @@ public sealed class AccountService(IAccountStore store, IPasswordHasher hasher, 
             PasswordHash = hasher.Hash(password),
             MustChangePassword = mustChangePassword,
         };
-        await store.CreateAsync(account, cancellation);
+        await CreateAsync(account, cancellation);
         return account with { Username = account.Username.ToLowerInvariant() };
     }
 
@@ -453,7 +465,7 @@ public sealed class AccountService(IAccountStore store, IPasswordHasher hasher, 
         if (account is null)
         {
             // Not held to the limit for new passwords: it is the server's own setting, and nobody picks or changes it.
-            await store.CreateAsync(NewAccount(username.Trim(), Role.User) with { PasswordHash = hasher.Hash(password), MustChangePassword = false }, cancellation);
+            await CreateAsync(NewAccount(username.Trim(), Role.User) with { PasswordHash = hasher.Hash(password), MustChangePassword = false }, cancellation);
             return true;
         }
         var samePassword = account.PasswordHash is not null && hasher.Verify(account.PasswordHash, password, out _);
@@ -485,7 +497,7 @@ public sealed class AccountService(IAccountStore store, IPasswordHasher hasher, 
     public async Task<Account> CreateWithoutPasswordAsync(string username, CancellationToken cancellation = default)
     {
         var account = NewAccount(username.Trim().ToLowerInvariant(), Role.User);
-        await store.CreateAsync(account, cancellation);
+        await CreateAsync(account, cancellation);
         return account;
     }
 

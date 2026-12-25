@@ -14,7 +14,11 @@ import { emptyPlan, type ImportPlan } from './model.ts';
 import { projectName } from './todoist.ts';
 import { exportName, walkTasks } from './walk.ts';
 
-const FROM_OUTLOOK: Record<string, Priority> = { high: 3, normal: 0, low: 1 };
+const FROM_OUTLOOK = new Map<string, Priority>([
+  ['high', 3],
+  ['normal', 0],
+  ['low', 1],
+]);
 const TO_OUTLOOK: Record<Priority, string> = { 3: 'High', 2: 'High', 1: 'Low', 0: 'Normal' };
 const SLASHED = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/;
 const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -89,7 +93,7 @@ export function parseOutlook(
       notes: row.Notes?.trim() ?? '',
       status: done ? 'done' : 'open',
       completedAt: done && completed ? new Date(`${completed}T12:00:00Z`).toISOString() : null,
-      priority: FROM_OUTLOOK[row.Priority?.trim().toLowerCase() ?? ''] ?? 0,
+      priority: FROM_OUTLOOK.get(row.Priority?.trim().toLowerCase() ?? '') ?? 0,
       schedule: first
         ? { start: first, end: null, allDay: true, timeZone: options.timeZone }
         : null,

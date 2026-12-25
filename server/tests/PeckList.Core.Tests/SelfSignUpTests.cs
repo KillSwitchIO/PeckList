@@ -49,6 +49,35 @@ public sealed class SelfSignUpTests
         new(new AccountService(accounts, new FakeHasher(), clock), invites,
             new LiveSettings(new ServerSettings { Registration = registration, LocalLoginDisabled = localLoginDisabled, AuthMode = mode }));
 
+    /// <summary>
+    /// 2026-12-25 review: an invite revoked while someone was signing up with it was written back
+    /// with one more use, and worked again; and a use was written with the request's token, so a
+    /// dropped connection after the account was made left the invite unused.
+    /// </summary>
+    [Fact]
+    public async Task An_invite_revoked_or_let_go_of_during_a_sign_up_stays_revoked_and_counts_the_use()
+    {
+        var (token, invite) = await invites.CreateAsync("admin", maxUses: 5, cancellation: Token);
+        Task<SignupInvite?>? revoking = null;
+        await invites.UseAsync(token, async () =>
+        {
+            revoking = invites.RevokeAsync(invite.Id, Token);
+            await Task.Delay(50, Token);
+            return "ana";
+        }, made => made, Token);
+        await revoking!;
+        Assert.Null(await invites.FindAsync(token, Token));
+
+        var (once, _) = await invites.CreateAsync("admin", maxUses: 1, cancellation: Token);
+        using var dropped = new CancellationTokenSource();
+        await invites.UseAsync(once, async () =>
+        {
+            await dropped.CancelAsync();
+            return "bo";
+        }, made => made, dropped.Token);
+        Assert.Null(await invites.FindAsync(once, Token));
+    }
+
     [Fact]
     public async Task Registration_decides_who_may_sign_up_without_an_invite()
     {

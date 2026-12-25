@@ -19,7 +19,13 @@ import {
 } from './model.ts';
 import { exportName, walkTasks } from './walk.ts';
 
-const FROM_TODOIST: Record<string, Priority> = { '1': 3, '2': 2, '3': 1, '4': 0, '': 3 };
+const FROM_TODOIST = new Map<string, Priority>([
+  ['1', 3],
+  ['2', 2],
+  ['3', 1],
+  ['4', 0],
+  ['', 3],
+]);
 const TO_TODOIST: Record<Priority, string> = { 3: '1', 2: '2', 1: '3', 0: '4' };
 const LABEL = /(^|\s)@([^\s@]+)/g;
 
@@ -108,7 +114,7 @@ export function parseTodoist(
         title,
         notes: withoutAttachments(plan, row.DESCRIPTION?.trim() ?? ''),
         status: 'open',
-        priority: FROM_TODOIST[row.PRIORITY?.trim() ?? ''] ?? 0,
+        priority: FROM_TODOIST.get(row.PRIORITY?.trim() ?? '') ?? 0,
         schedule,
         due: deadline?.schedule
           ? {

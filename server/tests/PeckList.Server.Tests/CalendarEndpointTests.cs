@@ -396,6 +396,47 @@ public sealed partial class CalendarEndpointTests(ServerFixture fixture) : IClas
         Assert.NotNull(link.NextAttempt);
     }
 
+    /// <summary>
+    /// 2026-12-24 review: there is one lane for everyone's calendars, and nothing kept one person's
+    /// links from holding it for a whole pass. A person's links get a share of a pass; the rest wait
+    /// for the next one, where the link longest without a sync goes first.
+    /// </summary>
+    [Fact]
+    public async Task One_persons_calendars_take_only_their_share_of_a_pass()
+    {
+        await using var server = Server();
+        var (ben, _) = await SignIn(server, "ben");
+        var (sam, _) = await SignIn(server, "sam");
+        var first = LinkOf(await ConnectAsync(ben));
+        var second = LinkOf(await ConnectAsync(ben));
+        var sams = LinkOf(await ConnectAsync(sam));
+        await UseAsync(ben, first, new { mode = "show" });
+        await UseAsync(ben, second, new { mode = "show" });
+        await UseAsync(sam, sams, new { mode = "show" });
+        var services = server.Services;
+        var store = services.GetRequiredService<ICalendarStore>();
+        var runs = new CalendarRuns(services.GetRequiredService<CalendarSync>(), store,
+            services.GetRequiredService<Core.Configuration.LiveSettings>(), services.GetRequiredService<CalendarNudges>(), services.GetRequiredService<CalendarChannels>(), TimeProvider.System,
+            new LogLines()) { PersonBudget = TimeSpan.FromTicks(1) };
+        async Task<DateTimeOffset?> SyncedAsync(string link) => (await store.LinkAsync(link, Token))!.SyncedAt;
+        var all = new HashSet<string> { first, second, sams };
+        var before = (First: await SyncedAsync(first), Second: await SyncedAsync(second), Sams: await SyncedAsync(sams));
+
+        await Task.Delay(20, Token);
+        await runs.RunDueAsync(new HashSet<string>(), all, Token);
+
+        Assert.NotEqual(before.First, await SyncedAsync(first));
+        Assert.Equal(before.Second, await SyncedAsync(second));
+        Assert.NotEqual(before.Sams, await SyncedAsync(sams));
+
+        // The next pass starts with the one that waited.
+        var after = await SyncedAsync(first);
+        await Task.Delay(20, Token);
+        await runs.RunDueAsync(new HashSet<string>(), all, Token);
+        Assert.NotEqual(before.Second, await SyncedAsync(second));
+        Assert.Equal(after, await SyncedAsync(first));
+    }
+
     [Fact]
     public async Task A_calendar_problem_is_logged_with_the_services_answer_and_the_call()
     {

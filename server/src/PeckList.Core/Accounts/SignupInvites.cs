@@ -101,8 +101,9 @@ public sealed class SignupInvites(ISecretStore secrets, TimeProvider time)
             if (invite?.Usable(time.GetUtcNow()) != true) return null;
             var made = await create();
             var used = invite with { Uses = invite.Uses + 1, UsedBy = [.. invite.UsedBy, accountId(made)] };
-            if (used.Usable(time.GetUtcNow())) await secrets.PutAsync(Kind, Tokens.Hash(token), JsonSerializer.Serialize(used, Json), cancellation);
-            else await secrets.DeleteAsync(Kind, Tokens.Hash(token), cancellation);
+            // The account is made: the use is counted even if the request has since been let go of.
+            if (used.Usable(time.GetUtcNow())) await secrets.PutAsync(Kind, Tokens.Hash(token), JsonSerializer.Serialize(used, Json), CancellationToken.None);
+            else await secrets.DeleteAsync(Kind, Tokens.Hash(token), CancellationToken.None);
             return made;
         }
         finally
@@ -114,13 +115,22 @@ public sealed class SignupInvites(ISecretStore secrets, TimeProvider time)
     /// <summary>Stop an invite working; the invite, or null when there was none with that id.</summary>
     public async Task<SignupInvite?> RevokeAsync(string id, CancellationToken cancellation = default)
     {
-        foreach (var (name, invite) in await AllAsync(cancellation))
+        // After a sign-up that is using it, which would otherwise write it back.
+        await gate.WaitAsync(cancellation);
+        try
         {
-            if (invite.Id != id) continue;
-            await secrets.DeleteAsync(Kind, name, cancellation);
-            return invite;
+            foreach (var (name, invite) in await AllAsync(cancellation))
+            {
+                if (invite.Id != id) continue;
+                await secrets.DeleteAsync(Kind, name, cancellation);
+                return invite;
+            }
+            return null;
         }
-        return null;
+        finally
+        {
+            gate.Release();
+        }
     }
 
     private async Task<SignupInvite?> ByTokenAsync(string token, CancellationToken cancellation)

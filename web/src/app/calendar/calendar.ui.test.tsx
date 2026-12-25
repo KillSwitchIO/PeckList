@@ -319,6 +319,31 @@ describe('calendar', () => {
     expect(call?.schedule).toMatchObject({ start: `${today}T14:00`, allDay: false });
   });
 
+  it('forgets a press on an empty time that the browser took over as a scroll', async () => {
+    // 2026-12-24 review: the press waited for a pointerup that never comes after a pointercancel,
+    // so a later tap at the same height, by any finger, added a task at the old place.
+    localStorage.setItem(
+      'pecklist.calendar',
+      JSON.stringify({ mode: 'days', days: 1, hourHeight: 48 }),
+    );
+    const { today } = await calendarWith();
+    const column = (await screen.findAllByRole('group')).find(
+      (each) => each.getAttribute('data-cal-slots') === today,
+    )!;
+    const at = { clientX: 10, clientY: 14 * 48 + 5 };
+    fireEvent.pointerDown(column, { ...at, button: 0, pointerId: 31 });
+    fireEvent.pointerCancel(window, { ...at, pointerId: 31 });
+    fireEvent.pointerUp(window, { ...at, pointerId: 32 });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    // Another finger lifting does not end this one's press either.
+    fireEvent.pointerDown(column, { ...at, button: 0, pointerId: 33 });
+    fireEvent.pointerUp(window, { ...at, pointerId: 34 });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.pointerUp(window, { ...at, pointerId: 33 });
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
   it('moves a task by dragging it to another day, without opening it', async () => {
     const { today, task, dentist } = await calendarWith();
     const month = await screen.findByRole('grid', { name: 'Month' });

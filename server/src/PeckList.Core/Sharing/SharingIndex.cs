@@ -1160,6 +1160,13 @@ public sealed class SharingIndex
             case "groupMembers":
             {
                 var groupId = Field(doc, "groupId");
+                // A membership is one person in one group, and stays that: moved, a server group's
+                // row left it for a group of the writer's own. One that ended (they left, were taken
+                // out, declined, or the invite was withdrawn) stays ended, whoever writes: brought
+                // back, the person taken out was a member again, or the one who left was. The owner
+                // invites again, with a new row (2026-12-25 review).
+                if (before is not null && (Changed("groupId") || Changed("userId"))) return false;
+                if (before is not null && before.Doc["deletedAt"] is not null && doc["deletedAt"] is null) return false;
                 var groupOwner = groupId is not null && beforeIndex.byId.TryGetValue(groupId, out var group) ? group.Get("ownerId") : null;
                 // A brand-new group's members arrive with it: its owner is in this index already.
                 groupOwner ??= groupId is not null && byId.TryGetValue(groupId, out var newGroup) ? newGroup.Get("ownerId") : null;
@@ -1177,9 +1184,10 @@ public sealed class SharingIndex
                         && (Field(doc, "state") != "active" || Field(before.Doc, "state") == "active");
                 }
                 // The invited accept (invited -> active) or leave; nothing else.
+                // When they joined decides who takes the group over, so it is said once, on joining.
                 return before is not null
                     && Field(before.Doc, "userId") == userId
-                    && !Changed("groupId") && !Changed("userId")
+                    && (Field(before.Doc, "state") != "active" || !Changed("joinedAt"))
                     && (Field(doc, "state") is "active" || doc["deletedAt"] is not null);
             }
             case "friendships":

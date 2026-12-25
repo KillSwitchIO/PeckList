@@ -154,6 +154,45 @@ public sealed class FriendsTests(ServerFixture fixture) : IClassFixture<ServerFi
         Assert.Equal(HttpStatusCode.NotFound, (await sam.PostAsync($"/api/friends/link/{code}", null, Token)).StatusCode);
     }
 
+    /// <summary>
+    /// 2026-12-24 review. A profile was written at its person's first request, and an account's id is
+    /// anyone's to look up before that: someone else pushing any entity under that id took it, and
+    /// the new person never got a profile. It is written when the account is made.
+    /// </summary>
+    [Fact]
+    public async Task A_new_accounts_profile_cannot_be_taken_before_its_first_sign_in()
+    {
+        var (ben, benId) = await SignIn("ben7");
+        var accounts = factory.Services.GetRequiredService<AccountService>();
+        const string password = "a long enough password";
+        var sam = await accounts.CreateUserAsync("sam7", password, mustChangePassword: false, cancellation: Token);
+        var found = (await ben.GetFromJsonAsync<ProfilePreview>("/api/users/lookup?q=sam7", Token))!;
+        Assert.Equal(sam.Id, found.UserId);
+
+        const string stamp = "2026-11-24T10:00:00.000Z-0000-dev1";
+        var squat = new JsonObject
+        {
+            ["id"] = sam.Id, ["name"] = "mine now", ["color"] = "#3366FF", ["order"] = "a0",
+            ["createdAt"] = "2026-11-24T10:00:00.000Z", ["createdBy"] = benId, ["deletedAt"] = null, ["origin"] = "dev1",
+        };
+        var clocks = new JsonObject();
+        foreach (var (field, _) in squat) if (field != "id") clocks[field] = stamp;
+        squat["_hlc"] = clocks;
+        var answer = await ben.PostAsJsonAsync("/api/sync", new
+        {
+            schemaVersion = WorkspaceSchema.CurrentVersion,
+            changes = new[] { new { collection = "tags", entity = squat } },
+        }, Token);
+        answer.EnsureSuccessStatusCode();
+        Assert.Contains(sam.Id, (await answer.Content.ReadFromJsonAsync<JsonObject>(Token))!["rejected"]!.AsArray().Select(id => (string)id!));
+
+        var client = factory.CreateClient();
+        (await client.PostAsJsonAsync("/auth/login", new { username = "sam7", password }, Token)).EnsureSuccessStatusCode();
+        var profile = (await PullAll(client))[sam.Id];
+        Assert.Equal("sam7", (string?)profile["handle"]);
+        Assert.Equal("sam7", (string?)profile["displayName"]);
+    }
+
     [Fact]
     public async Task Looks_people_up_by_exact_name_only()
     {
