@@ -601,6 +601,77 @@ public sealed class SharingTests(ServerFixture fixture) : IClassFixture<ServerFi
         Assert.Equal("Mow", (string?)ben.Seen["T1"]["title"]);
     }
 
+    /// <summary>
+    /// Naming yourself on a task you make is no way into a list (audit 2026-12-24): a viewer, or
+    /// someone who only knows the list's id, adds nothing to it. Being assigned by someone who may
+    /// edit still lets a person add subtasks under that task.
+    /// </summary>
+    [Fact]
+    public async Task A_viewer_cannot_add_a_task_by_assigning_it_to_themselves()
+    {
+        var ben = await SignIn("ben-sa");
+        var jo = await SignIn("jo-sa");
+        var eve = await SignIn("eve-sa");
+        await Befriend(ben, jo);
+        await ben.SyncAsync(List("SAL1", "shared"), Member("SAM1", "SAL1", jo.UserId, "viewer"), Task("SAT1", "SAL1", "Mow"));
+        await jo.SyncAsync();
+
+        var attempt = await jo.SyncAsync(Task("SAT2", "SAL1", "Jo's own", jo.UserId));
+        Assert.Equal(["SAT2"], attempt.Rejected);
+        // Not on the list at all: the id alone is not enough either.
+        var outsider = await eve.SyncAsync(Task("SAT3", "SAL1", "Eve's own", eve.UserId));
+        Assert.Equal(["SAT3"], outsider.Rejected);
+        await ben.SyncAsync();
+        Assert.DoesNotContain("SAT2", ben.Seen.Keys);
+        Assert.DoesNotContain("SAT3", ben.Seen.Keys);
+
+        // Ben assigns Mow to Jo: now Jo adds a subtask under it, and one under that in the same push.
+        await ben.SyncAsync(Task("SAT1", "SAL1", "Mow", jo.UserId));
+        await jo.SyncAsync();
+        var sub = Task("SAT4", "SAL1", "Edge the lawn", jo.UserId);
+        sub.Item2["parentId"] = "SAT1";
+        var deeper = Task("SAT5", "SAL1", "Sweep up");
+        deeper.Item2["parentId"] = "SAT4";
+        var allowed = await jo.SyncAsync(sub, deeper);
+        Assert.Empty(allowed.Rejected);
+        // Under a task that is not Jo's, or in another list than its parent, it is refused again.
+        await ben.SyncAsync(Task("SAT6", "SAL1", "Not Jo's"));
+        var stray = Task("SAT7", "SAL1", "Under someone else's", jo.UserId);
+        stray.Item2["parentId"] = "SAT6";
+        Assert.Equal(["SAT7"], (await jo.SyncAsync(stray)).Rejected);
+        await ben.SyncAsync();
+        Assert.Contains("SAT4", ben.Seen.Keys);
+        Assert.Contains("SAT5", ben.Seen.Keys);
+        Assert.DoesNotContain("SAT7", ben.Seen.Keys);
+    }
+
+    /// <summary>
+    /// A membership stays on its list (audit 2026-12-24): nobody takes a person off a list by
+    /// pointing their membership at another list, not even at one of their own.
+    /// </summary>
+    [Fact]
+    public async Task A_membership_cannot_be_moved_to_another_list()
+    {
+        var ben = await SignIn("ben-mv");
+        var jo = await SignIn("jo-mv");
+        var sam = await SignIn("sam-mv");
+        await Befriend(ben, jo, sam);
+        await Befriend(jo, sam);
+        await ben.SyncAsync(List("MVL1", "shared"), Member("MVM1", "MVL1", jo.UserId, "viewer"), Member("MVM2", "MVL1", sam.UserId, "editor"),
+            Task("MVT1", "MVL1", "Mow"));
+        await jo.SyncAsync(List("MVL2", "private"));
+        await sam.SyncAsync();
+
+        var attempt = await jo.SyncAsync(Member("MVM2", "MVL2", sam.UserId, "editor"));
+        Assert.Equal(["MVM2"], attempt.Rejected);
+        // Sam is still on Ben's list, and edits there.
+        Assert.Empty((await sam.SyncAsync(Task("MVT1", "MVL1", "Mow the lawn"))).Rejected);
+        await ben.SyncAsync();
+        Assert.Equal("MVL1", (string?)ben.Seen["MVM2"]["listId"]);
+        // The list's owner cannot move it either: a row is one person on one list.
+        Assert.Equal(["MVM2"], (await ben.SyncAsync(List("MVL3", "shared"), Member("MVM2", "MVL3", sam.UserId, "editor"))).Rejected);
+    }
+
     [Fact]
     public async Task An_assignee_sees_just_that_task()
     {

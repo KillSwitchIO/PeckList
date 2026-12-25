@@ -1020,6 +1020,24 @@ public sealed class SharingIndex
     }
 
     /// <summary>
+    /// Whether a new task (<paramref name="doc"/>, already in this index) sits under a task that was
+    /// assigned to <paramref name="userId"/> before this push, in the same list: up through its
+    /// parents, which may be new in this push too, to the first one <paramref name="beforeIndex"/> knows.
+    /// </summary>
+    private bool UnderAssignedTask(string userId, JsonObject doc, string? listId, SharingIndex beforeIndex)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var parentId = doc["parentId"] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+        while (parentId is not null && seen.Add(parentId))
+        {
+            if (!byId.TryGetValue(parentId, out var parent) || parent.Collection != "tasks" || parent.Get("listId") != listId) return false;
+            if (beforeIndex.byId.TryGetValue(parentId, out var known)) return known.Get("listId") == listId && beforeIndex.Assigned(known).Contains(userId);
+            parentId = parent.Get("parentId");
+        }
+        return false;
+    }
+
+    /// <summary>
     /// Whether <paramref name="userId"/> may write <paramref name="after"/> over <paramref name="before"/>
     /// (null: a new entity). <paramref name="after"/> must already be applied to this index (try changes
     /// on a <see cref="Clone"/>); <paramref name="before"/> is checked against the index as it was.
@@ -1060,7 +1078,15 @@ public sealed class SharingIndex
                 {
                     return before is null || before.OwnerId == userId;
                 }
-                if (before is null) return CanEditIn(this, newList, after.Id) || (newList is not null && beforeIndex.ListRole(userId, newList) is "owner" or "editor");
+                if (before is null)
+                {
+                    // A new one needs owner or editor on its list (a list made in this same push has
+                    // its owner in this index only), or to sit under a task this user was already
+                    // assigned. Its own assignees do not count: anyone can name themselves on a task
+                    // they make, and that was a way into any list whose id they knew (audit 2026-12-24).
+                    if (newList is not null && (ListRole(userId, newList) is "owner" or "editor" || beforeIndex.ListRole(userId, newList) is "owner" or "editor")) return true;
+                    return after.Collection == "tasks" && UnderAssignedTask(userId, doc, newList, beforeIndex);
+                }
                 var oldList = Field(before.Doc, "listId");
                 if (!CanEditIn(beforeIndex, oldList, before.Id)) return false;
                 if (oldList == newList) return true;
@@ -1108,6 +1134,9 @@ public sealed class SharingIndex
             {
                 var listId = Field(doc, "listId");
                 if (listId is null) return false;
+                // A membership is one person on one list, and stays on it: pointed at another list,
+                // even one of the writer's own, it took that person off this one (audit 2026-12-24).
+                if (before is not null && Changed("listId")) return false;
                 // A list made in this same push has its owner in this index only.
                 var role = beforeIndex.Contains(listId) ? beforeIndex.ListRole(userId, listId) : ListRole(userId, listId);
                 if (role == "owner")

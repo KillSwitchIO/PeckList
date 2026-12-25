@@ -2,8 +2,8 @@ namespace PeckList.Server;
 
 /// <summary>
 /// A job that runs every so often while the server is up: a first wait (so a start is not slowed),
-/// then the work, then the gap, and again. A failed run is logged and the next one still comes;
-/// stopping the server ends a wait at once.
+/// then the work, then the gap, and again. A failed run is logged and the next one still comes,
+/// a run that timed out included; stopping the server ends a wait at once.
 /// </summary>
 public abstract class PeriodicService(
     string job, TimeSpan firstAfter, TimeSpan every, TimeProvider time, ILogger logger, LogLevel failureLevel = LogLevel.Error)
@@ -25,13 +25,24 @@ public abstract class PeriodicService(
             {
                 await RunAsync(stopping);
             }
-            catch (Exception error) when (error is not OperationCanceledException)
+            // Only the server stopping ends the job. A cancellation nobody here asked for is a failed
+            // run like any other: HttpClient's timeout is one by type, and let out of here it stopped
+            // the whole server (an unhandled exception in a background service does).
+            catch (Exception error) when (!Stopped(error, stopping))
             {
                 Logger.Log(failureLevel, error, "{Job} failed; trying again in {Gap}", job, Describe(every));
             }
             await Task.Delay(every, Time, stopping).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
     }
+
+    /// <summary>
+    /// Whether <paramref name="error"/> is the server stopping, and not a failure: a cancellation
+    /// while <paramref name="stopping"/> is set. Any other cancellation (a request's own timeout)
+    /// is a failure to log and get past.
+    /// </summary>
+    public static bool Stopped(Exception error, CancellationToken stopping) =>
+        error is OperationCanceledException && stopping.IsCancellationRequested;
 
     private static string Describe(TimeSpan gap) => gap switch
     {
