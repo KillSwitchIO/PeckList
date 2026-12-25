@@ -215,7 +215,9 @@ public class ShellPlugin extends Plugin {
 
     private void moveTo(PluginCall call, String origin, boolean plain, boolean installedCa) {
         // Another server: a certificate picked for the last one is not offered to it.
-        if (!origin.equals(ServerChoice.get(getContext()))) ClientCert.forget(getContext());
+        // One picked for this one while it was checked stays: it used to go too, and the person was
+        // asked a second time.
+        if (!origin.equals(ServerChoice.get(getContext()))) ClientCert.forgetAllBut(getContext(), origin);
         if (plain) ServerChoice.agreePlain(getContext(), origin);
         if (installedCa) ServerChoice.agreeInstalledCa(getContext(), origin);
         ServerChoice.set(getContext(), origin);

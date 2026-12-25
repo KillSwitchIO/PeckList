@@ -41,6 +41,8 @@ final class NativeLink {
     static Uri start(Context context, String server, String provider) throws IOException {
         HttpURLConnection connection = (HttpURLConnection) new URL(server + "/auth/app/link-start").openConnection();
         ClientCert.apply(context, connection);
+        connection.setInstanceFollowRedirects(false);
+        InstalledCa.guard(context, server, connection);
         try {
             connection.setConnectTimeout(TIMEOUT_MS);
             connection.setReadTimeout(TIMEOUT_MS);

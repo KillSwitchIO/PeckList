@@ -166,6 +166,8 @@ public class ReminderReceiver extends BroadcastReceiver {
         try {
             HttpURLConnection connection = (HttpURLConnection) new URL(server + "/api/reminders/act").openConnection();
             ClientCert.apply(context, connection);
+            connection.setInstanceFollowRedirects(false);
+            InstalledCa.guard(context, server, connection);
             try {
                 connection.setConnectTimeout(TIMEOUT_MS);
                 connection.setReadTimeout(TIMEOUT_MS);
