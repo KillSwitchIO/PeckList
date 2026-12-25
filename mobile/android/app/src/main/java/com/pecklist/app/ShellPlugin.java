@@ -217,7 +217,11 @@ public class ShellPlugin extends Plugin {
         // Another server: a certificate picked for the last one is not offered to it.
         // One picked for this one while it was checked stays: it used to go too, and the person was
         // asked a second time.
-        if (!origin.equals(ServerChoice.get(getContext()))) ClientCert.forgetAllBut(getContext(), origin);
+        boolean another = !origin.equals(ServerChoice.get(getContext()));
+        if (another) ClientCert.forgetAllBut(getContext(), origin);
+        // Nor do the last one's reminders go off here: they rang for tasks this server never had,
+        // and their buttons would have been sent to it (2026-12-24 review).
+        if (another) Reminders.forgetAll(getContext());
         if (plain) ServerChoice.agreePlain(getContext(), origin);
         if (installedCa) ServerChoice.agreeInstalledCa(getContext(), origin);
         ServerChoice.set(getContext(), origin);
@@ -247,6 +251,7 @@ public class ShellPlugin extends Plugin {
         Shortcuts.clear(getContext());
         Widgets.clear(getContext());
         ClientCert.forget(getContext());
+        Reminders.forgetAll(getContext());
         call.resolve();
         restart();
     }

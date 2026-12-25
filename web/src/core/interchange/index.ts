@@ -12,6 +12,7 @@ import { exportTickTick, parseTickTick } from './ticktick.ts';
 import { exportTodoist, parseTodoist } from './todoist.ts';
 import { parseCsv } from './csv.ts';
 import { isZip, readZip } from './zip.ts';
+import { isTimeZone, localTimeZone } from '../dates.ts';
 
 export type ImportSource = Exclude<InterchangeSource, 'things'>;
 export type ExportTarget = Exclude<InterchangeSource, 'googleTasks'>;
@@ -194,6 +195,25 @@ export type ExportResult =
   | { kind: 'files'; files: { name: string; text: string }[]; type: string }
   | { kind: 'things'; things: ThingsExport };
 
+/**
+ * The workspace with every time in a zone this device can work in. A task can name one it does not
+ * know (made on a newer phone, written through the API): its time is then read as this device's
+ * own, as the lists show it, rather than one such task stopping the whole export.
+ */
+function readableZones(workspace: WorkspaceFile): WorkspaceFile {
+  const readable = <T extends { timeZone: string }>(dated: T | null): T | null =>
+    dated && !isTimeZone(dated.timeZone) ? { ...dated, timeZone: localTimeZone() } : dated;
+  let changed = false;
+  const tasks = workspace.entities.tasks.map((task) => {
+    const schedule = readable(task.schedule);
+    const due = readable(task.due);
+    if (schedule === task.schedule && due === task.due) return task;
+    changed = true;
+    return { ...task, schedule, due };
+  });
+  return changed ? { ...workspace, entities: { ...workspace.entities, tasks } } : workspace;
+}
+
 /** The lists (all, or those named) as files for another app (or Things' batches). */
 export function exportFor(
   target: ExportTarget,
@@ -202,6 +222,7 @@ export function exportFor(
   now = new Date(),
 ): ExportResult {
   const stamp = now.toISOString().slice(0, 10);
+  workspace = readableZones(workspace);
   switch (target) {
     case 'ticktick':
       return {

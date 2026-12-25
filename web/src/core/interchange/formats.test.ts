@@ -5,7 +5,8 @@ import { members } from '../ops.ts';
 import { createWorkspace } from '../workspace.ts';
 import { createList, inboxList } from '../lists.ts';
 import { createTag } from '../tags.ts';
-import { createTask } from '../tasks.ts';
+import { createTask, updateTask } from '../tasks.ts';
+import { EXPORT_TARGETS, exportFor } from './index.ts';
 import { applyImport, planSummary, replaceable } from './apply.ts';
 import { parseCsv, toCsv } from './csv.ts';
 import { dateReader, ruleWords, scheduleWords } from './dateText.ts';
@@ -617,5 +618,26 @@ describe('landing as the other app meant it', () => {
     expect(task('Call the cabin').status).toBe('open');
     expect(task('Untitled').status).toBe('open');
     expect(task('Realtor questions').notes).toContain('- [ ] Siding');
+  });
+});
+
+// A task from a newer phone, or written through the API, can name a zone this browser does not
+// know. Every export with times in it threw on that one task, so nothing could be taken out
+// (2026-12-24 review).
+describe('a time zone this device does not know', () => {
+  it('does not stop an export: the time is written as this device reads it', () => {
+    const ctx = testContext();
+    let ws = createWorkspace(ctx);
+    const made = createTask(ctx, ws, { title: 'Call the lander', listId: inboxList(ws).id });
+    ws = updateTask(ctx, made.workspace, made.task.id, {
+      schedule: { start: '2026-11-02T09:30', end: null, allDay: false, timeZone: 'Mars/Phobos' },
+    });
+    for (const target of EXPORT_TARGETS) {
+      expect(() => exportFor(target, ws, null), target).not.toThrow();
+    }
+    const ical = exportFor('ical', ws, null);
+    expect(ical.kind === 'files' && ical.files[0]!.text).toContain('Call the lander');
+    // What is kept is not changed by exporting it.
+    expect(ws.entities.tasks[0]!.schedule!.timeZone).toBe('Mars/Phobos');
   });
 });
