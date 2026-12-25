@@ -15,7 +15,7 @@ import { WidgetFeed } from './native/widgetFeed.ts';
 import { installBackHandler } from './native/back.ts';
 import { forgetServiceWorker, isBundledApp, nativeShell } from './native/shell.ts';
 import { AppProviders } from './providers.tsx';
-import { UpdatePrompt } from './pwa/UpdatePrompt.tsx';
+import { UpdateFrame, UpdatePrompt } from './pwa/UpdatePrompt.tsx';
 import { AppRoutes } from './routes.tsx';
 import { FetchAhead } from './FetchAhead.tsx';
 import { CrashBoundary, NativeCrashOffer } from './telemetry/CrashBoundary.tsx';
@@ -31,7 +31,7 @@ export function App() {
   const [{ store, sync, viewAs }] = useState(browserApp);
   return (
     <ViewAsContext.Provider value={viewAs}>
-      <AppProviders store={store} sync={sync}>
+      <AppProviders store={store} sync={sync} {...(bundled ? {} : { frame: UpdateFrame })}>
         <BrowserRouter>
           <CrashBoundary>
             <AppRoutes />

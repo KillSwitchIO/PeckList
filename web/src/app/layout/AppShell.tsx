@@ -38,6 +38,7 @@ import { useApply, useStoreState } from '../store/hooks.ts';
 
 import { HeaderSlotContext } from './headerSlot.ts';
 import { LoadBoundary, PageLoadFailed } from './LoadBoundary.tsx';
+import { PageCrashBoundary } from '../telemetry/CrashBoundary.tsx';
 import { SidebarEditProvider } from './sidebarEdit.tsx';
 import { useSidebarEdit } from './sidebarEditContext.ts';
 import { HeartIcon, PlusIcon } from '../icons/icons.tsx';
@@ -479,11 +480,13 @@ function AppFrame() {
               <TwoLineRowsContext.Provider value={isPhone || narrowMain}>
                 {/* A page loading on first visit (R-FB-94): the shell stays, the page fills in.
                     One that could not be fetched says so here, and the rest of the app still works. */}
-                <LoadBoundary resetKey={pathname} fallback={<PageLoadFailed />}>
-                  <Suspense fallback={null}>
-                    <Outlet />
-                  </Suspense>
-                </LoadBoundary>
+                <PageCrashBoundary resetKey={pathname}>
+                  <LoadBoundary resetKey={pathname} fallback={<PageLoadFailed />}>
+                    <Suspense fallback={null}>
+                      <Outlet />
+                    </Suspense>
+                  </LoadBoundary>
+                </PageCrashBoundary>
               </TwoLineRowsContext.Provider>
             </HeaderSlotContext.Provider>
           </Box>
