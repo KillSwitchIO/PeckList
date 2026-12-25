@@ -54,6 +54,8 @@ final class Reminders {
     static final long QUIET_AFTER_MS = 30 * 60 * 1000;
     /** The key suffix of that quiet copy; it shares the tag, so it replaces the loud one on screen. */
     static final String QUIET = "#quiet";
+    /** A reminder that came due while the phone was off is still shown when it is no older than this. */
+    static final long MISSED_WITHIN_MS = 24 * 60 * 60 * 1000;
     /** How long Snooze puts a reminder off (the web app's SNOOZE_MINUTES). */
     static final int SNOOZE_MINUTES = 10;
 
@@ -219,10 +221,37 @@ final class Reminders {
         save(context, next);
     }
 
-    /** After a restart or an update, which clear alarms: the check-in before the next one too. */
+    /**
+     * The reminders that came due with no alarm to show them (the phone was off, and a restart
+     * clears alarms): one for each notification, its latest, and none older than MISSED_WITHIN_MS.
+     * A quiet copy is not one: it only takes the sound off a reminder that was shown.
+     */
+    static List<Reminder> missed(Collection<Reminder> all, long now) {
+        Map<Integer, Reminder> latest = new LinkedHashMap<>();
+        for (Reminder each : all) {
+            if (each.at > now || each.at <= now - MISSED_WITHIN_MS || each.key.endsWith(QUIET)) continue;
+            Reminder shown = latest.get(each.shown());
+            if (shown == null || shown.at < each.at) latest.put(each.shown(), each);
+        }
+        return new ArrayList<>(latest.values());
+    }
+
+    /**
+     * After a restart or an update, which clear alarms: the check-in before the next one too.
+     * What came due meanwhile is shown now: it used to stay in the list, never shown (2026-12-24
+     * review).
+     */
     static synchronized void restore(Context context) {
         long now = System.currentTimeMillis();
         Map<String, Reminder> all = load(context);
+        List<Reminder> late = missed(all.values(), now);
+        if (all.values().removeIf((each) -> each.at <= now)) save(context, all);
+        for (Reminder each : late) {
+            show(context, each);
+            Usage.delivered(context, each.at);
+        }
+        // Showing a constant one adds its quiet copy: read again.
+        all = load(context);
         for (Reminder each : all.values()) if (each.at > now) setAlarm(context, each);
         // Nothing is saved here, which sets it otherwise; after a restart the reminders kept are the
         // likeliest to have gone stale (Dev 2's review).
@@ -237,6 +266,12 @@ final class Reminders {
         save(context, all);
         show(context, due);
         Usage.delivered(context, due.at);
+    }
+
+    /** Forget every reminder and its alarm: the app is leaving the server they came from. */
+    static synchronized void forgetAll(Context context) {
+        for (Reminder each : load(context).values()) cancelAlarm(context, each);
+        save(context, new LinkedHashMap<>());
     }
 
     /** Forget a task's reminders still to come (it was completed from a notification). */

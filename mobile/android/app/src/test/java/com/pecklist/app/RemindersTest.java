@@ -12,6 +12,28 @@ import org.junit.Test;
 
 public class RemindersTest {
 
+    /**
+     * 2026-12-24 review: a reminder due while the phone was off was never shown. After a restart
+     * the ones that came due are shown: the latest for each task's notification, none older than
+     * a day, and not the quiet copies.
+     */
+    @Test
+    public void whatCameDueWhileThePhoneWasOffIsShownAfterTheRestart() {
+        long now = 1793037600000L;
+        long hour = 60 * 60 * 1000;
+        Reminders.Reminder due = new Reminders.Reminder("T1@" + (now - hour), "Call", "b", now - hour, "/today", false, false);
+        Reminders.Reminder first = new Reminders.Reminder("T2@" + (now - 3 * hour), "Mow", "b", now - 3 * hour, "/today", true, false);
+        Reminders.Reminder again = new Reminders.Reminder("T2@" + (now - 3 * hour) + "#2", "Mow", "b", now - 2 * hour, "/today", true, false);
+        Reminders.Reminder quiet = new Reminders.Reminder("T3@1" + Reminders.QUIET, "Old", "b", now - hour, "/today", true, false);
+        Reminders.Reminder stale = new Reminders.Reminder("T4@1", "Last week", "b", now - 7 * 24 * hour, "/today", false, false);
+        Reminders.Reminder later = new Reminders.Reminder("T5@" + (now + hour), "Later", "b", now + hour, "/today", false, false);
+
+        List<Reminders.Reminder> missed = Reminders.missed(Arrays.asList(due, first, again, quiet, stale, later), now);
+        assertEquals(Arrays.asList(due.key, again.key),
+            missed.stream().map((each) -> each.key).collect(java.util.stream.Collectors.toList()));
+        assertTrue(Reminders.missed(Collections.singletonList(later), now).isEmpty());
+    }
+
     /** The same ids as the web app's idOf() (web/src/adapters/capacitor-notifier.ts), or a reminder set by both would show twice. */
     @Test
     public void idsMatchTheWebApp() {
