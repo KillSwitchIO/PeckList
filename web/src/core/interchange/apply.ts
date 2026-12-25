@@ -9,7 +9,7 @@ import { COLOR_FAMILIES } from '../palette.ts';
 import { MAX_REMINDERS } from '../reminders.ts';
 import { isLive, putEntity } from '../collections.ts';
 import { createList, deleteList, inboxList } from '../lists.ts';
-import { myRole } from '../sharing.ts';
+import { canEditList, myRole } from '../sharing.ts';
 import type { OpContext } from '../ops.ts';
 import { parseRule } from '../recurrence.ts';
 import { createTag, deleteTag, findTagByName, normalizeTagName } from '../tags.ts';
@@ -143,7 +143,15 @@ function existingTargets(
 ): Map<string, Id> {
   const replacing = options.mode === 'replace';
   const targets = new Map<string, Id>();
-  const existing = workspace.entities.lists.filter((list) => !list.deletedAt && !list.isInbox);
+  // Only a list in use that I may add to: not an archived one (the tasks would land out of
+  // sight), and not one someone only shows me.
+  const existing = workspace.entities.lists.filter(
+    (list) =>
+      !list.deletedAt &&
+      !list.isInbox &&
+      !list.archived &&
+      canEditList(workspace, workspace.owner, list.id),
+  );
   for (const each of plan.lists) {
     if (each.inbox) {
       targets.set(each.key, inboxList(workspace).id);

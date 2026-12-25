@@ -15,13 +15,27 @@ namespace PeckList.Server;
 /// </summary>
 public sealed class SharingStartup(
     SharingState sharing, Groups groups, Invites invites, ServerGroupProjection serverGroups, Friends friends, IEntityStore store, IAccountStore accounts,
-    Core.Attachments.FileHolders holders, IHostApplicationLifetime lifetime, ILogger<SharingStartup> logger)
+    Core.Attachments.FileHolders holders, IHostApplicationLifetime lifetime, ILogger<SharingStartup> logger, AccountService accountService)
     : IHostedService
 {
     private Task? loading;
 
     public Task StartAsync(CancellationToken cancellation)
     {
+        // A new account's profile is written as it is made, once the index can take it. If that
+        // fails the account still stands: its first request writes the profile, as it used to.
+        accountService.Created = async (account, _) =>
+        {
+            try
+            {
+                await sharing.Loaded.WaitAsync(lifetime.ApplicationStopping);
+                await friends.EnsureProfileAsync(account, lifetime.ApplicationStopping);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                logger.LogWarning(error, "Could not write the profile of the new account {Username} yet", account.Username);
+            }
+        };
         loading = Task.Run(() => LoadAsync(lifetime.ApplicationStopping), CancellationToken.None);
         return Task.CompletedTask;
     }
@@ -51,6 +65,15 @@ public sealed class SharingStartup(
             if (invited > 0) logger.LogInformation("Settled invite assignments on {Count} tasks", invited);
             var projected = await serverGroups.ProjectAsync(stopping);
             if (projected > 0) logger.LogInformation("Brought {Count} server group entries in the app up to date", projected);
+            // Accounts made before this version, or while the index was loading, that have not signed in yet.
+            var profiles = 0;
+            foreach (var account in await accounts.ListAsync(stopping))
+            {
+                if (sharing.Index.Contains(account.Id)) continue;
+                await friends.EnsureProfileAsync(account, stopping);
+                profiles++;
+            }
+            if (profiles > 0) logger.LogInformation("Wrote the profiles of {Count} accounts that had not signed in yet", profiles);
             var handles = await friends.RefreshHandlesAsync(stopping);
             if (handles > 0) logger.LogInformation("Brought {Count} handles in line with this server's address", handles);
         }

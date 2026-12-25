@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.RateLimiting;
+using System.Threading.RateLimiting;
 using Npgsql;
 using PeckList.Collector;
 using PeckList.Core.Telemetry;
@@ -36,13 +36,25 @@ builder.Services.AddHostedService<Totals>();
 builder.Services.AddRateLimiter(limits =>
 {
     limits.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    // Every server sends once a day; this only stops a flood.
-    limits.AddFixedWindowLimiter("ping", window =>
-    {
-        window.PermitLimit = 600;
-        window.Window = TimeSpan.FromMinutes(1);
-        window.QueueLimit = 0;
-    });
+    // Every server sends once a day, and a crash report now and then; these only stop a flood. Each
+    // address has its own limit, asked first, so one sender cannot use up the shared one and have
+    // every other server's report refused (2026-12-24 review). The shared one stays, for a flood
+    // from many addresses. The address is the one Cloudflare names in front of the collector;
+    // without it, the connection's.
+    static bool IsReport(HttpContext context) => context.Request.Path.StartsWithSegments("/api/public");
+    static string Sender(HttpContext context) =>
+        context.Request.Headers["CF-Connecting-IP"].FirstOrDefault() is { Length: > 0 and <= 64 } named
+            ? named
+            : context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+    static FixedWindowRateLimiterOptions Window(int permits) =>
+        new() { PermitLimit = permits, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 };
+    limits.GlobalLimiter = PartitionedRateLimiter.CreateChained(
+        PartitionedRateLimiter.Create<HttpContext, string>(context => IsReport(context)
+            ? RateLimitPartition.GetFixedWindowLimiter(Sender(context), _ => Window(30))
+            : RateLimitPartition.GetNoLimiter("")),
+        PartitionedRateLimiter.Create<HttpContext, string>(context => IsReport(context)
+            ? RateLimitPartition.GetFixedWindowLimiter("all", _ => Window(600))
+            : RateLimitPartition.GetNoLimiter("")));
 });
 const long MaxBody = 64 * 1024;
 builder.WebHost.ConfigureKestrel(kestrel => kestrel.Limits.MaxRequestBodySize = MaxBody);
@@ -74,14 +86,14 @@ app.MapPost("/api/public/v1/ping", async (TelemetryPing ping, HttpRequest reques
     if (TelemetryBuckets.Problem(ping) is { } problem) return Results.BadRequest(new { problem });
     await store.SaveAsync(ping, time.GetUtcNow(), cancellation, Countries.Of(request));
     return Results.Accepted();
-}).RequireRateLimiting("ping");
+});
 
 app.MapPost("/api/public/v1/crash", async (CrashReport report, PingStore store, TimeProvider time, CancellationToken cancellation) =>
 {
     if (CrashReports.Problem(report) is { } problem) return Results.BadRequest(new { problem });
     await store.SaveCrashAsync(CrashReports.Clean(report), time.GetUtcNow(), cancellation);
     return Results.Accepted();
-}).RequireRateLimiting("ping");
+});
 
 // The totals are the project's own (Ben, 2026-11-02): inside only, never through the public proxy.
 app.MapGet("/api/private/v1/stats", async (StatsCache stats, CancellationToken cancellation) =>

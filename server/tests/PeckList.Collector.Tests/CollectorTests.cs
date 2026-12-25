@@ -97,6 +97,31 @@ public sealed class CollectorTests(PostgresServer server) : IClassFixture<Postgr
         Assert.DoesNotContain("example.com", stored);
     }
 
+    /// <summary>
+    /// 2026-12-24 review: one limit was shared by everyone, so one address sending ten a second had
+    /// every real server's daily report refused. Each address has its own, under the shared one.
+    /// </summary>
+    [Fact]
+    public async Task One_address_flooding_is_slowed_and_the_others_still_get_through()
+    {
+        var (factory, _) = await StartAsync();
+        await using var owned = factory;
+        using var client = factory.CreateClient();
+        async Task<HttpStatusCode> SendAsync(string address)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/public/v1/ping") { Content = JsonContent.Create(Ping()) };
+            request.Headers.Add("CF-Connecting-IP", address);
+            return (await client.SendAsync(request, Cancel)).StatusCode;
+        }
+
+        var answers = new List<HttpStatusCode>();
+        for (var sent = 0; sent < 40; sent++) answers.Add(await SendAsync("198.51.100.7"));
+
+        Assert.Equal(HttpStatusCode.Accepted, answers[0]);
+        Assert.Equal(HttpStatusCode.TooManyRequests, answers[^1]);
+        Assert.Equal(HttpStatusCode.Accepted, await SendAsync("203.0.113.9"));
+    }
+
     [Fact]
     public async Task A_crash_report_is_kept_scrubbed_and_a_malformed_one_refused()
     {

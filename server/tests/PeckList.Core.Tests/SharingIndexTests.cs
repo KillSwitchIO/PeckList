@@ -356,6 +356,54 @@ public sealed class SharingIndexTests
         Assert.True(May(Ben, group, With(group, doc => doc["ownerId"] = Sam)));
     }
 
+    /// <summary>
+    /// 2026-12-25 review. Leaving and being taken out are deletions, and nothing refused writing the
+    /// deletion away again: someone taken out (or whose invite was withdrawn) put themselves back as
+    /// a member, and an owner brought back someone who had left. A membership that ended stays
+    /// ended; the owner invites again, with a new row.
+    /// </summary>
+    [Fact]
+    public void A_group_membership_that_ended_stays_ended()
+    {
+        Group("G1", Ben);
+        GroupMember("GB", Ben, "G1", Ben, "active");
+        const string gone = "2026-10-21T12:00:00.000Z";
+        var removed = GroupMember("GS", Ben, "G1", Sam, "active");
+        removed = With(removed, doc => doc["deletedAt"] = gone);
+        index.Apply(removed);
+        var withdrawn = GroupMember("GK", Ben, "G1", Kim, "invited");
+        withdrawn = With(withdrawn, doc => doc["deletedAt"] = gone);
+        index.Apply(withdrawn);
+
+        Assert.False(May(Sam, removed, With(removed, doc => doc["deletedAt"] = null)));
+        Assert.False(May(Kim, withdrawn, With(withdrawn, doc => { doc["deletedAt"] = null; doc["state"] = "active"; })));
+        Assert.False(May(Ben, removed, With(removed, doc => doc["deletedAt"] = null)));
+    }
+
+    /// <summary>
+    /// 2026-12-25 review: a member could write any field of their own row but the group and the
+    /// person. The time they joined decides who takes a group over, so it is set by joining only;
+    /// and a row stays in its group, which was a way out of a server group for anyone with a
+    /// group of their own.
+    /// </summary>
+    [Fact]
+    public void A_member_cannot_move_their_membership_or_say_they_joined_earlier()
+    {
+        Group("G1", Ben);
+        GroupMember("GB", Ben, "G1", Ben, "active");
+        var sam = GroupMember("GS", Ben, "G1", Sam, "active");
+        index.Apply(With(sam, doc => doc["joinedAt"] = "2026-10-21T10:00:00.000Z"));
+        sam = With(sam, doc => doc["joinedAt"] = "2026-10-21T10:00:00.000Z");
+        Assert.False(May(Sam, sam, With(sam, doc => doc["joinedAt"] = "1970-01-01T00:00:00.000Z")));
+        var invited = GroupMember("GK", Ben, "G1", Kim, "invited");
+        Assert.True(May(Kim, invited, With(invited, doc => { doc["state"] = "active"; doc["joinedAt"] = "2026-10-21T11:00:00.000Z"; })));
+
+        Group("GX", ServerGroupProjection.Owner);
+        var placed = GroupMember("GXS", ServerGroupProjection.Owner, "GX", Sam, "active");
+        Group("G2", Sam);
+        Assert.False(May(Sam, placed, With(placed, doc => doc["groupId"] = "G2")));
+    }
+
     [Fact]
     public void Reminders_go_only_to_people_who_see_the_task()
     {

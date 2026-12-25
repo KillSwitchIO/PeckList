@@ -10,7 +10,7 @@
 // they come in as a checklist in the task's notes (and go back out as one).
 
 import { ALL_DAY_REMINDER_TIME } from '../reminders.ts';
-import { addDays, datePart, instantOf, localDateTimeOf, timePart } from '../dates.ts';
+import { addDays, datePart, instantOf, isTimeZone, localDateTimeOf, timePart } from '../dates.ts';
 import { members } from '../ops.ts';
 import type { Priority, Reminder, Schedule, Task, WorkspaceFile } from '../types.ts';
 import { parseCsv, recordsOf, toCsv } from './csv.ts';
@@ -24,7 +24,12 @@ import {
 } from './model.ts';
 import { exportName, walkTasks } from './walk.ts';
 
-const FROM_TICKTICK: Record<string, Priority> = { '0': 0, '1': 1, '3': 2, '5': 3 };
+const FROM_TICKTICK = new Map<string, Priority>([
+  ['0', 0],
+  ['1', 1],
+  ['3', 2],
+  ['5', 3],
+]);
 const TO_TICKTICK: Record<Priority, string> = { 0: '0', 1: '1', 2: '3', 3: '5' };
 const DONE_ITEM = '▪';
 
@@ -120,7 +125,8 @@ export function parseTickTick(text: string, options: TickTickOptions): ImportPla
     const column = row['Column Name']?.trim();
     if (column && column !== 'Not Sectioned') columns.add(JSON.stringify([listName, column]));
     if (row.projectKind === 'NOTE' || row.Kind === 'NOTE') note(plan, 'notesAsTasks');
-    const zone = row.Timezone?.trim() || options.timeZone;
+    const named = row.Timezone?.trim();
+    const zone = named && isTimeZone(named) ? named : options.timeZone;
     const allDay = row['Is All Day']?.trim().toLowerCase() === 'true';
     const local = (value: string | undefined): string | null => {
       if (!value?.trim()) return null;
@@ -191,7 +197,7 @@ export function parseTickTick(text: string, options: TickTickOptions): ImportPla
           ? new Date(Date.parse(instant(completed))).toISOString()
           : null,
       createdAt: instantOrNull(row['Created Time']),
-      priority: FROM_TICKTICK[row.Priority?.trim() ?? '0'] ?? 0,
+      priority: FROM_TICKTICK.get(row.Priority?.trim() ?? '0') ?? 0,
       schedule,
       reminders,
       recurrence: repeat ? repeat.replace(/^RRULE:/i, '') : null,

@@ -350,6 +350,43 @@ public sealed class BackupCenterTests(ServerFixture fixture) : IClassFixture<Ser
             ["name"] = "Camping", ["kind"] = "list", ["order"] = "V", ["body"] = body, ["uses"] = 0, ["deletedAt"] = deletedAt,
         }));
 
+    /// <summary>
+    /// 2026-12-24 review: a person's backup was written back as it stood, so a file made by hand
+    /// could give its person a place on anyone's list (an admin restores people, and is not meant
+    /// to reach a super admin's data that way). What points at someone else's list is left out.
+    /// </summary>
+    [Fact]
+    public async Task A_person_backup_made_by_hand_gives_no_place_on_someone_elses_list()
+    {
+        using var server = Server();
+        var boss = await LogIn(server, "admin", AdminPassword);
+        await Sync(boss,
+            ("lists", Entity("BL", new JsonObject { ["name"] = "Payroll", ["visibility"] = "private" })),
+            Task("BT", "BL", "Raise for nobody"));
+        var (sam, samId) = await NewUser(server, "sam");
+        await Sync(sam, ("lists", Entity("L1", new JsonObject { ["name"] = "Chores", ["visibility"] = "shared" })), Task("T1", "L1", "Mow"));
+        await server.Services.GetRequiredService<AccountService>().CreateUserAsync("ada", Password, Role.Admin, mustChangePassword: false, Token);
+        var ada = await LogIn(server, "ada", Password);
+        var backup = JsonNode.Parse(await ada.GetByteArrayAsync($"/api/admin/users/{samId}/export", Token))!.AsObject();
+        void Add(string collection, JsonObject entity) =>
+            backup["entities"]!.AsArray().Add(new JsonObject { ["ownerId"] = samId, ["collection"] = collection, ["entity"] = entity });
+        Add("listMembers", Entity("MX", new JsonObject { ["listId"] = "BL", ["principal"] = $"user:{samId}", ["role"] = "owner" }));
+        Add("tasks", Task("TX", "BL", "Planted").Item2);
+        Add("comments", Entity("CX", new JsonObject { ["taskId"] = "BT", ["body"] = "Planted" }));
+
+        var result = await Restore(ada, System.Text.Encoding.UTF8.GetBytes(backup.ToJsonString()));
+
+        Assert.Equal(3, result.Dropped);
+        var held = await Sync(sam);
+        Assert.Equal("Mow", (string?)held["T1"]["title"]);
+        Assert.DoesNotContain("BT", held.Keys);
+        Assert.DoesNotContain("BL", held.Keys);
+        var bosses = await Sync(boss);
+        Assert.DoesNotContain("TX", bosses.Keys);
+        Assert.DoesNotContain("CX", bosses.Keys);
+        Assert.DoesNotContain("MX", bosses.Keys);
+    }
+
     private static async Task<UserRestoreResult> Restore(HttpClient admin, byte[] file, string? username = null)
     {
         using var form = new MultipartFormDataContent { { new ByteArrayContent(file), "file", "backup.json" } };

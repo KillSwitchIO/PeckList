@@ -239,6 +239,9 @@ public sealed class AccountDeletionTests(ServerFixture fixture) : IClassFixture<
         Assert.Null(seen["T1"]["deletedAt"]);
         Assert.Null(seen["T3"]["deletedAt"]);
         Assert.Equal(kimId, (string?)seen["G1"]["ownerId"]);
+        // The group itself stays: it was Sam's entity, and went with Sam's things although it had
+        // just been handed to Kim (2026-12-25 review).
+        Assert.Null(seen["G1"]["deletedAt"]);
         Assert.Null(seen["GK"]["deletedAt"]);
         Assert.False(seen.ContainsKey("T2"));
         var store = server.Services.GetRequiredService<Core.Storage.IEntityStore>();
@@ -247,6 +250,37 @@ public sealed class AccountDeletionTests(ServerFixture fixture) : IClassFixture<
         var leeSees = await Push(lee);
         Assert.Null(leeSees["T3"]["deletedAt"]);
         Assert.Null(leeSees["M1"]["deletedAt"]);
+    }
+
+    /// <summary>
+    /// 2026-12-25 review: a group stays its maker's entity when it is handed to someone else, and a
+    /// removed account's entities all went: the new owner's group was deleted with its maker.
+    /// </summary>
+    [Fact]
+    public async Task A_group_handed_to_someone_else_outlives_the_account_that_made_it()
+    {
+        using var server = fixture.Factory(("ADMIN_PASSWORD", AdminPassword), ("ACCOUNT_DELETE_GRACE_DAYS", "0"));
+        var admin = await LogIn(server, "admin", AdminPassword);
+        var (sam, samId) = await NewUser(server, "sam");
+        var (kim, kimId) = await NewUser(server, "kim");
+        (await admin.PostAsJsonAsync("/api/admin/friendships", new { userA = samId, userB = kimId }, Token)).EnsureSuccessStatusCode();
+        JsonObject Family(string owner) => new() { ["id"] = "G1", ["name"] = "Family", ["color"] = "#A7C7E7", ["ownerId"] = owner, ["archived"] = false, ["createdBy"] = samId };
+        await Push(sam,
+            Change("groups", Family(samId)),
+            Change("groupMembers", new JsonObject { ["id"] = "GS", ["groupId"] = "G1", ["userId"] = samId, ["joinedAt"] = "2026-10-01T00:00:00.000Z", ["state"] = "active", ["createdBy"] = samId }),
+            Change("groupMembers", new JsonObject { ["id"] = "GK", ["groupId"] = "G1", ["userId"] = kimId, ["joinedAt"] = "2026-10-02T00:00:00.000Z", ["state"] = "invited", ["createdBy"] = samId }));
+        await Push(kim,
+            Change("groupMembers", new JsonObject { ["id"] = "GK", ["groupId"] = "G1", ["userId"] = kimId, ["joinedAt"] = "2026-10-02T00:00:00.000Z", ["state"] = "active", ["createdBy"] = samId }));
+        await Push(sam, Change("groups", Family(kimId)));
+
+        (await admin.DeleteAsync($"/api/admin/users/{samId}", Token)).EnsureSuccessStatusCode();
+        await server.Services.GetRequiredService<AccountRemoval>().RemoveDueAsync(Token);
+        Assert.Null(await server.Services.GetRequiredService<IAccountStore>().FindByIdAsync(samId, Token));
+
+        var seen = await Push(kim);
+        Assert.Equal(kimId, (string?)seen["G1"]["ownerId"]);
+        Assert.Null(seen["G1"]["deletedAt"]);
+        Assert.Null(seen["GK"]["deletedAt"]);
     }
 
     [Fact]

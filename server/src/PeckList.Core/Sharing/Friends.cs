@@ -76,6 +76,19 @@ public sealed class Friends(AccountService accounts, IAccountStore store, SyncSe
     /// <summary>The account's profile, written once; <paramref name="displayName"/> (from an identity provider) instead of the username.</summary>
     public async Task EnsureProfileAsync(Account account, string? displayName, CancellationToken cancellation = default)
     {
+        if (sharing.Index.LiveDocOf(account.Id, "users") is { } made)
+        {
+            // Written when the account was made, under its username: the name its provider gives
+            // goes over that, unless the person (a device, not the server) has since chosen one.
+            var named = string.IsNullOrWhiteSpace(displayName) ? null : displayName.Trim();
+            var byServer = made["_hlc"]?["displayName"] is JsonValue at && at.TryGetValue<string>(out var text)
+                && text.EndsWith("-server", StringComparison.Ordinal);
+            if (named is null || !byServer || (string?)made["displayName"] == named) return;
+            await sync.WriteAsServerAsync(account.Id,
+                [new IncomingEntity("users", ServerEntities.Changed(made, clock.Next(), new JsonObject { ["displayName"] = named }))], cancellation);
+            return;
+        }
+        // An id held by anything else cannot be written over, and is left as it is.
         if (sharing.Index.Contains(account.Id)) return;
         var stamp = clock.Next();
         var fields = new JsonObject

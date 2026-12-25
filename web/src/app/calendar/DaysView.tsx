@@ -231,8 +231,19 @@ export function DaysView({
     }
     const column = event.currentTarget;
     const origin = { x: event.clientX, y: event.clientY };
-    const up = (next: PointerEvent) => {
+    const id = event.pointerId;
+    // The press ends with its own pointer, lifted or taken over by the browser (a scroll sends
+    // pointercancel and no pointerup): left waiting, a later tap at this height added a task here.
+    const done = () => {
       window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
+    };
+    const cancel = (next: PointerEvent) => {
+      if (next.pointerId === id) done();
+    };
+    const up = (next: PointerEvent) => {
+      if (next.pointerId !== id) return;
+      done();
       if (Math.hypot(next.clientX - origin.x, next.clientY - origin.y) > 8) return;
       const minutes = Math.max(
         0,
@@ -241,6 +252,7 @@ export function DaysView({
       onSlot(day, minutes, column);
     };
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
   };
 
   /** Drag a task's top or bottom edge: a new start or end, in quarter hours, at least 15 minutes. */

@@ -15,6 +15,7 @@ import { exportIcal, parseIcal } from './ical.ts';
 import type { ImportPlan } from './model.ts';
 import { exportOutlook, parseOutlook } from './outlook.ts';
 import { exportThings, THINGS_BATCH, thingsUrl } from './things.ts';
+import { parseTickTick } from './ticktick.ts';
 import { exportTodoist, parseTodoist, projectName } from './todoist.ts';
 import { isZip, readZip, streamOf, writeZip, ZIP_LIMITS } from './zip.ts';
 
@@ -537,6 +538,65 @@ describe('merging or replacing', () => {
       .map((each) => each.title)
       .sort(),
     tags: ws.entities.tags.filter((each) => !each.deletedAt).length,
+  });
+
+  it('merging never goes into a same-named list that is archived or only shown to me', () => {
+    // 2026-12-25 review: the name alone picked the list, so a file put its tasks in a list
+    // someone shares with me to look at, or out of sight in an archived one.
+    const { ctx, ws } = current();
+    const garden = ws.entities.lists.find((each) => each.name === 'Garden')!;
+    const inList = (out: ReturnType<typeof applyImport>, id: string) =>
+      out.workspace.entities.tasks.filter((each) => each.listId === id).map((each) => each.title);
+    const archived = {
+      ...ws,
+      entities: {
+        ...ws.entities,
+        lists: ws.entities.lists.map((each) =>
+          each.id === garden.id ? { ...each, archived: true } : each,
+        ),
+      },
+    };
+    const theirs = {
+      ...ws,
+      entities: {
+        ...ws.entities,
+        lists: ws.entities.lists.map((each) =>
+          each.id === garden.id
+            ? { ...each, ownerId: '01JBSOMEONEELSE00000000000', visibility: 'shared' as const }
+            : each,
+        ),
+      },
+    };
+    for (const held of [archived, theirs]) {
+      const out = applyImport(ctx, held, plan(), { mode: 'merge', intoSameNamed: true });
+      expect(inList(out, garden.id)).toEqual(['Old one']);
+      expect(live(out.workspace).lists).toEqual(['Garden', 'Garden']);
+    }
+  });
+
+  it('reads a priority or time zone that is no such thing as none, not as a broken file', () => {
+    const todoist = parseTodoist(
+      [
+        {
+          name: 'Garden.csv',
+          text: 'TYPE,CONTENT,PRIORITY\ntask,Water,constructor\ntask,Weed,__proto__\n',
+        },
+      ],
+      { readDate: reader() },
+    );
+    expect(todoist.tasks.map((each) => each.priority)).toEqual([0, 0]);
+    const outlook = parseOutlook(
+      { name: 'Tasks.csv', text: 'Subject,Priority\nWater,toString\n' },
+      { timeZone: 'UTC' },
+    );
+    const ticktick = parseTickTick(
+      'Folder Name,List Name,Title,Priority,Timezone,Start Date,Is All Day\n,Garden,Water,valueOf,Not/AZone,2026-11-24T10:00:00+0000,false\n',
+      { timeZone: 'UTC' },
+    );
+    expect(ticktick.tasks.map((each) => [each.priority, each.schedule?.start])).toEqual([
+      [0, '2026-11-24T10:00'],
+    ]);
+    expect(outlook.tasks.map((each) => each.priority)).toEqual([0]);
   });
 
   it('merging keeps what is here, and can go into the list of the same name', () => {

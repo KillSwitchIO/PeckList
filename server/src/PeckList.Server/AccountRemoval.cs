@@ -107,6 +107,8 @@ public sealed class AccountRemoval(
             "comments" or "attachments" => ListOfTask(entity.Doc["taskId"]) is { } list && keptLists.Contains(list),
             "listMembers" => (string?)entity.Doc["listId"] is { } list && keptLists.Contains(list) && (string?)entity.Doc["principal"] != $"user:{account.Id}",
             "groupMembers" => (string?)entity.Doc["groupId"] is { } group && keptGroups.Contains(group) && (string?)entity.Doc["userId"] != account.Id,
+            // A group they made and handed to someone else is still their entity, and not theirs to take along.
+            "groups" => keptGroups.Contains(entity.Id),
             _ => false,
         };
         // The person's place on lists and in groups others own: the row belongs to whoever added
