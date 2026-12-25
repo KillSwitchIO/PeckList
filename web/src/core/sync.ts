@@ -104,6 +104,27 @@ export function acknowledge(acks: Acks, changes: readonly SyncChange[]): Acks {
 }
 
 /**
+ * The ids among `changes` (versions the server sent) whose copy here holds something the server
+ * does not have: newer than `acks`, what was pushed and taken. The server's version must not
+ * count as acknowledging those. Its clock can be the later one (another device changed the
+ * entity after the edit here), and then the edit here would never be sent.
+ */
+export function unsentAmong(
+  workspace: WorkspaceFile,
+  changes: readonly SyncChange[],
+  acks: Acks,
+): string[] {
+  const unsent: string[] = [];
+  for (const { collection, entity } of changes) {
+    const here = workspace.entities[collection].find((each) => each.id === entity.id);
+    if (here && compareHlc(entityClock(here, collection), acks[entity.id]) > 0) {
+      unsent.push(entity.id);
+    }
+  }
+  return unsent;
+}
+
+/**
  * Merge entities from the server into the workspace with the usual rules, and drop the ids the
  * user lost access to (removed outright: they are no longer the user's to keep). Unchanged
  * collections stay shared; with nothing to do the same workspace comes back.

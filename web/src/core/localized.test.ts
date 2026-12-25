@@ -72,4 +72,18 @@ describe('time zones', () => {
     expect(shown.entities.tasks[0]!.schedule!.start).toBe('2026-10-23T11:30');
     expect(localizedWorkspace(travelled, 'Asia/Tokyo')).toBe(shown);
   });
+
+  // The schema takes any text as a zone, so one this browser does not know arrives by sync (a
+  // newer zone name, a typo through the API). Moving it to the viewer's clock threw, in every
+  // view: the app opened to a blank page. Such a time is read on the viewer's own clock.
+  it("reads a time in a zone the browser does not know on the viewer's clock", () => {
+    const odd = task({
+      schedule: { start: '2026-10-22T09:00', end: null, allDay: false, timeZone: 'X/Y' },
+      due: { at: '2026-10-23T09:00', allDay: false, timeZone: 'Not/AZone' },
+    });
+    const shown = localized(odd, 'Asia/Tokyo');
+    expect(shown.schedule?.start).toBe('2026-10-22T09:00');
+    expect(shown.due?.at).toBe('2026-10-23T09:00');
+    expect(shiftZone('2026-10-22T09:00', 'X/Y', 'Asia/Tokyo')).toBe('2026-10-22T09:00');
+  });
 });

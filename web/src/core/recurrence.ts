@@ -120,6 +120,15 @@ const daysInMonth = (year: number, month: number) =>
   new Date(Date.UTC(year, month, 0)).getUTCDate();
 const pad = (value: number) => String(value).padStart(2, '0');
 
+/** `date` plus `days`, or null past the year 9999 (where a date has no `YYYY-MM-DD`). */
+function addDaysWithin(date: string, days: number): string | null {
+  const [y, m, d] = parts(date);
+  const shifted = new Date(Date.UTC(y, m - 1, d + days));
+  return Number.isNaN(shifted.getTime()) || shifted.getUTCFullYear() > 9999
+    ? null
+    : shifted.toISOString().slice(0, 10);
+}
+
 /** Which of its weekday a date is in its month: 1 first ... and -1 last, -2 second to last. */
 function nthOfMonth(date: string): { first: number; last: number } {
   const [year, month, day] = parts(date);
@@ -182,36 +191,86 @@ function matches(rule: Recurrence, start: string, date: string): boolean {
 /** Years, in days, to look ahead: enough for Feb 29 every four years at any interval. */
 const LOOK_AHEAD_DAYS = 366 * 8;
 
+// A rule from elsewhere can have any interval (INTERVAL=3000000): its next date is past the last
+// date there is. That is a series that has ended (as the server reads it), not a date that cannot
+// be written, and the days up to it are not stepped through one by one.
+const LAST_DATE = '9999-12-01';
+const within = (year: number) => Number.isSafeInteger(year) && year <= 9999;
+
+/**
+ * `date` (on or after `start`) when it is in a day, week, month or year the interval lands on,
+ * else the first day of the next one that is; null when that is past the last date there is.
+ * So a rule every 3,000,000 days is one step, not three million.
+ */
+function inPeriod(rule: Recurrence, start: string, date: string): string | null {
+  const every = rule.interval;
+  if (every === 1) return date;
+  const [sy, sm] = parts(start);
+  const [y, m] = parts(date);
+  switch (rule.freq) {
+    case 'DAILY': {
+      const over = daysBetween(start, date) % every;
+      return over === 0 ? date : addDaysWithin(date, every - over);
+    }
+    case 'WEEKLY': {
+      const week = weekOf(date);
+      const over = (daysBetween(weekOf(start), week) / 7) % every;
+      return over === 0 ? date : addDaysWithin(week, (every - over) * 7);
+    }
+    case 'MONTHLY': {
+      const over = ((y - sy) * 12 + (m - sm)) % every;
+      if (over === 0) return date;
+      const months = m - 1 + (every - over);
+      const year = y + Math.floor(months / 12);
+      return within(year) ? `${String(year).padStart(4, '0')}-${pad((months % 12) + 1)}-01` : null;
+    }
+    case 'YEARLY': {
+      const over = (y - sy) % every;
+      if (over === 0) return date;
+      const year = y + (every - over);
+      return within(year) ? `${String(year).padStart(4, '0')}-01-01` : null;
+    }
+  }
+}
+
 /**
  * The date after `after` the series falls on, counted from `start` (the task's date): its next
  * date, or null when the series is over (UNTIL passed, or nothing within reach).
  */
 export function nextOccurrence(rule: Recurrence, start: string, after: string): string | null {
-  const limit = LOOK_AHEAD_DAYS * rule.interval;
-  let date = addDays(after, 1);
-  for (let step = 0; step < limit; step += 1, date = addDays(date, 1)) {
+  let date: string | null = addDays(after < start ? addDays(start, -1) : after, 1);
+  // Days looked at, all in a period the interval lands on (the others are stepped over whole):
+  // as far ahead, in such periods, as looking at every day of LOOK_AHEAD_DAYS * interval was.
+  for (let step = 0; step < LOOK_AHEAD_DAYS; step += 1) {
+    date = date && inPeriod(rule, start, date);
+    if (date === null || date > LAST_DATE) return null;
     if (rule.until && date > rule.until) return null;
-    if (date >= start && matches(rule, start, date)) return date;
+    if (matches(rule, start, date)) return date;
+    date = addDays(date, 1);
   }
   return null;
 }
 
 /** "Every interval units" counted from the day it was done (TickTick's from-completion). */
-export function nextFromCompletion(rule: Recurrence, done: string): string {
+export function nextFromCompletion(rule: Recurrence, done: string): string | null {
   const [y, m, d] = parts(done);
   switch (rule.freq) {
     case 'DAILY':
-      return addDays(done, rule.interval);
-    case 'WEEKLY':
-      return addDays(done, rule.interval * 7);
+    case 'WEEKLY': {
+      const days = rule.interval * (rule.freq === 'WEEKLY' ? 7 : 1);
+      // Further than any date reaches from any year (10,000 years of days).
+      return days < 3_660_000 ? addDaysWithin(done, days) : null;
+    }
     case 'MONTHLY': {
       const months = m - 1 + rule.interval;
       const year = y + Math.floor(months / 12);
       const month = (months % 12) + 1;
+      if (!within(year)) return null;
       return `${year}-${pad(month)}-${pad(Math.min(d, daysInMonth(year, month)))}`;
     }
     case 'YEARLY': {
       const year = y + rule.interval;
+      if (!within(year)) return null;
       return `${year}-${pad(m)}-${pad(Math.min(d, daysInMonth(year, m)))}`;
     }
   }

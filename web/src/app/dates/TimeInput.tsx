@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { parseTime } from '../../core/time.ts';
 import { formatTime } from '../format.ts';
 import { t } from '../i18n/i18n.ts';
+import { isEnter } from '../hooks/keys.ts';
 
 /**
  * Typed time entry that accepts 9, 0930, 9:30, 22:00 or 10pm. Missing minutes become 00.
@@ -62,7 +63,7 @@ export function TimeInput({
       }}
       onBlur={commit}
       onKeyDown={(event) => {
-        if (event.key === 'Enter') {
+        if (isEnter(event)) {
           event.preventDefault();
           commit();
         }

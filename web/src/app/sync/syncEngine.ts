@@ -16,6 +16,7 @@ import {
   pushBatch,
   type Acks,
   type SyncChange,
+  unsentAmong,
 } from '../../core/sync.ts';
 import type { Attachment, WorkspaceFile } from '../../core/types.ts';
 import { createMemoryBlobs } from '../../adapters/memory-blobs.ts';
@@ -595,13 +596,45 @@ export function createSyncEngine(deps: SyncEngineDependencies): SyncEngine {
         // Caught up this time: the last page in, and nothing left to send.
         let caughtUp = false;
         // Pages pulled but not taken in yet, and where the sync stands once they are.
-        let held = null as { changes: SyncChange[]; since: number; meta: SyncMeta } | null;
+        let held = null as {
+          changes: SyncChange[];
+          since: number;
+          meta: SyncMeta;
+          /** What the server had acknowledged before the first of these pages */
+          before: Acks;
+        } | null;
+        // Entities the server sent a version of while the copy here held an edit it does not
+        // have (made while the request was on its way, or left for a later push), with the
+        // acknowledgement each goes back to: the server's version does not stand for that edit.
+        // Without this an edit older than the server's version was never sent.
+        const unsent = new Map<string, string | undefined>();
+        const noteUnsent = (local: WorkspaceFile, changes: readonly SyncChange[], sent: Acks) => {
+          for (const id of unsentAmong(local, changes, sent)) {
+            if (!unsent.has(id)) unsent.set(id, sent[id]);
+          }
+        };
+        const settled = (taken: SyncMeta): SyncMeta => {
+          if (unsent.size === 0) return taken;
+          const acks = Object.fromEntries(
+            Object.entries(taken.acks).flatMap(([id, ack]) => {
+              if (!unsent.has(id)) return [[id, ack]];
+              const sent = unsent.get(id);
+              return sent === undefined ? [] : [[id, sent]];
+            }),
+          );
+          return { ...taken, acks };
+        };
         const takeInHeld = async () => {
           if (!held) return;
-          const { changes, meta: after } = held;
+          const { changes, meta: taken, before } = held;
           held = null;
-          absorb((local) => mergeRemote(local, changes, []));
+          absorb((local) => {
+            noteUnsent(local, changes, before);
+            return mergeRemote(local, changes, []);
+          });
+          const after = settled(taken);
           await saveTaken(after);
+          if (meta === taken) meta = after;
         };
         for (let round = 0; round < MAX_ROUNDS; round += 1) {
           await workspace.getState().flush();
@@ -631,12 +664,12 @@ export function createSyncEngine(deps: SyncEngineDependencies): SyncEngine {
             break;
           }
           const revoked = new Set(response.revoked);
+          // What this push made the server's: what an edit here is measured against.
+          const sent = acknowledge(meta.acks, batch);
           const acks = Object.fromEntries(
-            Object.entries(acknowledge(acknowledge(meta.acks, batch), response.changes)).filter(
-              ([id]) => !revoked.has(id),
-            ),
+            Object.entries(acknowledge(sent, response.changes)).filter(([id]) => !revoked.has(id)),
           );
-          const next: SyncMeta = {
+          let next: SyncMeta = {
             account: account.id,
             cursor: response.cursor,
             acks,
@@ -656,10 +689,16 @@ export function createSyncEngine(deps: SyncEngineDependencies): SyncEngine {
             !response.invalid?.length;
           if (onlyData && response.more && round > 0) {
             const since: number = held?.since ?? now();
-            held = { changes: [...(held?.changes ?? []), ...response.changes], since, meta: next };
+            held = {
+              changes: [...(held?.changes ?? []), ...response.changes],
+              since,
+              meta: next,
+              before: held?.before ?? meta.acks,
+            };
             meta = next;
             if (held.changes.length >= HOLD_ENTITIES || now() - since >= HOLD_MS) {
               await takeInHeld();
+              unsent.clear();
             }
             continue;
           }
@@ -674,6 +713,7 @@ export function createSyncEngine(deps: SyncEngineDependencies): SyncEngine {
                   lost.push(list.name);
                 }
               }
+              noteUnsent(local, response.changes, sent);
               return applyRejections(
                 mergeRemote(local, response.changes, response.revoked),
                 response.rejected ?? [],
@@ -692,9 +732,12 @@ export function createSyncEngine(deps: SyncEngineDependencies): SyncEngine {
           if (refused > 0 || lost.length > 0 || setAside > 0 || clock) {
             tell({ refused, lostLists: lost, setAside, clock });
           }
+          next = settled(next);
+          const sendAgain = unsent.size > 0;
+          unsent.clear();
           await saveTaken(next);
           meta = next;
-          if (!response.more && sentAll) {
+          if (!response.more && sentAll && !sendAgain) {
             caughtUp = true;
             break;
           }

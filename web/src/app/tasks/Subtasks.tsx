@@ -49,6 +49,7 @@ import { PriorityCheckbox } from './TaskRow.tsx';
 import { useTaskSelection } from './selection.ts';
 import { claimTouchesRef } from '../dnd/claimTouch.ts';
 import { ownEvent } from '../hooks/ownEvent.ts';
+import { isEnter } from '../hooks/keys.ts';
 
 const inputId = (id: string) => `subtask-input-${id}`;
 const ADD_INPUT = 'subtask-input-new';
@@ -378,12 +379,12 @@ export function SubtaskEditor({ task }: { task: Task }) {
   ) => {
     const node = nodes[index]!;
     const id = node.task.id;
-    if (event.key === 'Enter' && lineDraft.trim() === '') {
+    if (isEnter(event) && lineDraft.trim() === '') {
       // Enter on a blank line ends the run: drop it and go to "Add subtask".
       event.preventDefault();
       applyNow((ctx, ws) => deleteTask(ctx, ws, id));
       focusInput(ADD_INPUT);
-    } else if (event.key === 'Enter') {
+    } else if (isEnter(event)) {
       event.preventDefault();
       commit();
       let created = '';
@@ -455,7 +456,7 @@ export function SubtaskEditor({ task }: { task: Task }) {
             placeholder={t('task.addSubtask')}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter') {
+              if (isEnter(event)) {
                 event.preventDefault();
                 add();
               } else if (event.key === 'ArrowUp' && nodes.length > 0) {

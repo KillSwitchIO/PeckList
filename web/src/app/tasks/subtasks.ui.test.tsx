@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { putEntity } from '../../core/collections.ts';
 import { inboxList } from '../../core/lists.ts';
 import { localTimeZone, todayIn } from '../../core/dates.ts';
 import { createTag } from '../../core/tags.ts';
@@ -63,6 +64,24 @@ describe('subtasks in a list', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Show subtasks of Plan trip' }));
     await userEvent.click(screen.getByRole('button', { name: 'Hide subtasks of Book flights' }));
     expect(rowTitles()).toEqual(['Open Plan trip', 'Open Book flights', 'Open Pack']);
+  });
+
+  // Two devices that each move a task under the other leave both as each other's parent. The
+  // list recursed on that until it crashed; then neither showed. Both stay in reach, one on top.
+  it("shows tasks that are each other's parent, one under the other", async () => {
+    const result = await renderTree();
+    result.store.getState().apply((_ctx, ws) => {
+      const trip = ws.entities.tasks.find((task) => task.title === 'Plan trip')!;
+      const prices = ws.entities.tasks.find((task) => task.title === 'Compare prices')!;
+      return putEntity(ws, 'tasks', { ...trip, parentId: prices.id });
+    });
+    await waitFor(() => expect(rowTitles()).toHaveLength(4));
+    expect(new Set(rowTitles())).toEqual(
+      new Set(['Open Plan trip', 'Open Book flights', 'Open Compare prices', 'Open Pack']),
+    );
+    // Opening one of them works too (its subtasks and where it sits are worked out there).
+    await userEvent.click(screen.getByRole('button', { name: 'Open Book flights' }));
+    expect(await screen.findByRole('region', { name: 'Subtasks' })).toBeInTheDocument();
   });
 
   it('moves a completed subtask to Completed and counts it on the parent', async () => {

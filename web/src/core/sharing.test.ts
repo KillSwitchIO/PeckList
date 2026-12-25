@@ -31,7 +31,14 @@ import {
   sharedWithMe,
   unfriend,
 } from './sharing.ts';
-import { createTask, deleteTask, moveTask, restoreTask } from './tasks.ts';
+import {
+  createTask,
+  deleteTask,
+  moveTask,
+  rescheduleTo,
+  restoreTask,
+  updateTask,
+} from './tasks.ts';
 import type { Friendship, GroupMember, User, WorkspaceFile } from './types.ts';
 import { createWorkspace } from './workspace.ts';
 
@@ -100,6 +107,32 @@ describe('friends', () => {
 });
 
 describe('list sharing', () => {
+  // The app's own entry points each had to remember the check, and several did not (a drop onto a
+  // list in the sidebar, Postpone on Overdue, Restore in the Trash): the change showed, the server
+  // refused it, and it was undone with a notice. The operations check now (2026-12-24 review).
+  it('a viewer cannot move a task in, reschedule one or restore one, whoever asks', () => {
+    const { ben, workspace, list } = benWorld();
+    let shared = shareList(ben, workspace, list.id, `user:${JO}`, 'viewer');
+    const weed = createTask(ben, shared, { title: 'Weed', listId: list.id });
+    shared = updateTask(ben, weed.workspace, weed.task.id, {
+      schedule: { start: '2026-11-02', end: null, allDay: true, timeZone: 'UTC' },
+    });
+    const gone = createTask(ben, shared, { title: 'Gone', listId: list.id });
+    shared = deleteTask(ben, gone.workspace, gone.task.id);
+    const jo = as(JO);
+    const own = createList(jo, shared, { name: 'Mine', color: '#CFE3A3' });
+    const mine = createTask(jo, own.workspace, { title: 'Mine', listId: own.list.id });
+    const world = mine.workspace;
+
+    expect(moveTask(jo, world, mine.task.id, { listId: list.id })).toBe(world);
+    expect(rescheduleTo(jo, world, [weed.task.id], '2026-11-09')).toBe(world);
+    expect(restoreTask(jo, world, gone.task.id)).toBe(world);
+    // The owner still does all three.
+    expect(moveTask(ben, world, weed.task.id, { listId: inboxList(world).id })).not.toBe(world);
+    expect(rescheduleTo(ben, world, [weed.task.id], '2026-11-09')).not.toBe(world);
+    expect(restoreTask(ben, world, gone.task.id)).not.toBe(world);
+  });
+
   it('a list an admin handed over belongs to its new owner, not its creator', () => {
     const { ben, workspace, list } = benWorld();
     const shared = shareList(ben, workspace, list.id, `user:${SAM}`, 'editor');

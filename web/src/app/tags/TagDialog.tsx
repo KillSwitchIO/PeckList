@@ -13,7 +13,7 @@ import {
   Typography,
   useTheme,
 } from '@mui/material';
-import { submitOnShiftEnter } from '../hooks/keys.ts';
+import { isEnter, submitOnShiftEnter } from '../hooks/keys.ts';
 import { useState } from 'react';
 import { chipColors } from '../../core/palette.ts';
 import {
@@ -183,7 +183,7 @@ export function TagDialog({
                 } else if (event.key === 'ArrowUp') {
                   event.preventDefault();
                   setHighlight((index) => Math.max(index - 1, -1));
-                } else if ((event.key === 'Tab' || event.key === 'Enter') && highlight >= 0) {
+                } else if ((event.key === 'Tab' || isEnter(event)) && highlight >= 0) {
                   event.preventDefault();
                   accept(suggestions[highlight]!);
                 } else if (event.key === 'Escape') {

@@ -4,7 +4,7 @@ import { getEntity, isLive, putEntities, putEntity, requireEntity } from './coll
 import { addDays, datePart, daysBetween, localTimeZone, timePart, todayIn } from './dates.ts';
 import { followIntoTrash, followOutOfTrash } from './followTask.ts';
 import { advance, fixedDays, formatRule, parseRule } from './recurrence.ts';
-import { canMoveTask } from './sharing.ts';
+import { canEditList, canEditTask, canMoveTask } from './sharing.ts';
 import { compareByOrder, compareOrderKeys, keyBetween } from './ordering.ts';
 import {
   createEntity,
@@ -66,9 +66,13 @@ export function siblings(workspace: WorkspaceFile, listId: Id, parentId: Id | nu
 /** All live descendants of a task, depth first. */
 export function descendants(workspace: WorkspaceFile, id: Id, includeDeleted = false): Task[] {
   const result: Task[] = [];
+  // Tasks that are each other's parent (two devices each moved one under the other) are each
+  // met once: the walk does not go round.
+  const seen = new Set<Id>([id]);
   const visit = (parentId: Id) => {
     for (const task of workspace.entities.tasks) {
-      if (task.parentId === parentId && (includeDeleted || isLive(task))) {
+      if (task.parentId === parentId && !seen.has(task.id) && (includeDeleted || isLive(task))) {
+        seen.add(task.id);
         result.push(task);
         visit(task.id);
       }
@@ -86,7 +90,8 @@ function lastOrder(tasks: Task[]): string | null {
 export function ancestors(workspace: WorkspaceFile, id: Id): Task[] {
   const chain: Task[] = [];
   let current = getEntity(workspace, 'tasks', id);
-  const seen = new Set<Id>();
+  // The task itself too: in a loop of parents it is not its own ancestor.
+  const seen = new Set<Id>([id]);
   while (current?.parentId && !seen.has(current.parentId)) {
     seen.add(current.parentId);
     const parent = getEntity(workspace, 'tasks', current.parentId);
@@ -104,13 +109,19 @@ export function taskDepth(workspace: WorkspaceFile, id: Id): number {
 
 /** Levels of live subtasks under a task: 0 without subtasks. */
 export function subtreeHeight(workspace: WorkspaceFile, id: Id): number {
-  let height = 0;
-  for (const child of workspace.entities.tasks) {
-    if (child.parentId === id && isLive(child)) {
-      height = Math.max(height, 1 + subtreeHeight(workspace, child.id));
+  // `above`: the tasks on the way down to here, so a loop of parents ends where it closes.
+  const below = (parentId: Id, above: Set<Id>): number => {
+    let height = 0;
+    for (const child of workspace.entities.tasks) {
+      if (child.parentId === parentId && isLive(child) && !above.has(child.id)) {
+        above.add(child.id);
+        height = Math.max(height, 1 + below(child.id, above));
+        above.delete(child.id);
+      }
     }
-  }
-  return height;
+    return height;
+  };
+  return below(id, new Set([id]));
 }
 
 /** The sibling just above a task, which an indent would nest it under. */
@@ -453,6 +464,7 @@ export function restoreTask(ctx: OpContext, workspace: WorkspaceFile, id: Id): W
   const task = requireEntity(workspace, 'tasks', id);
   const wentAt = task.deletedAt;
   if (wentAt === null) return workspace;
+  if (!canEditTask(workspace, ctx.userId, task)) return workspace;
   const together = descendants(workspace, id, true).filter(
     (child) => child.deletedAt === task.deletedAt,
   );
@@ -471,6 +483,13 @@ export function restoreTask(ctx: OpContext, workspace: WorkspaceFile, id: Id): W
   if (task.parentId) {
     const parent = getEntity(next, 'tasks', task.parentId);
     if (!parent || !isLive(parent)) next = updateTask(ctx, next, id, { parentId: null });
+  }
+  // Its list went to the trash after it did (or is gone): back in that list it would be a live
+  // task that shows nowhere, so it comes back to the Mess Drawer, its subtasks with it.
+  const list = getEntity(next, 'lists', task.listId);
+  const inbox = next.entities.lists.find((each) => each.isInbox && isLive(each));
+  if ((!list || !isLive(list)) && inbox && inbox.id !== task.listId) {
+    next = moveTask(ctx, next, id, { listId: inbox.id, parentId: null });
   }
   return next;
 }
@@ -502,6 +521,8 @@ export function moveTask(
   const listId = parent?.listId ?? target.listId;
   // Out of a list I can't edit (assigned to me there): it stays put, as the server would keep it.
   if (listId !== task.listId && !canMoveTask(workspace, ctx.userId, task)) return workspace;
+  // Nor into a list I can only look at: the server would refuse it and it would be undone.
+  if (listId !== task.listId && !canEditList(workspace, ctx.userId, listId)) return workspace;
   const peers = siblings(workspace, listId, parentId).filter((peer) => peer.id !== id);
 
   let before: string | null;
@@ -519,6 +540,12 @@ export function moveTask(
   } else {
     before = lastOrder(peers);
     after = null;
+  }
+  // Two tasks can share a key (two devices adding to one list while offline): nothing fits
+  // between them, so the task goes just past both, or just before both, rather than failing.
+  if (before !== null && after !== null && before >= after) {
+    if (target.beforeId) before = null;
+    else after = peers.find((peer) => peer.order > before!)?.order ?? null;
   }
 
   // Nesting under a new parent adds the parent's tags, as if created there.
@@ -562,11 +589,13 @@ export function rescheduleTo(
   ids: Id[],
   date: string,
 ): WorkspaceFile {
-  const changed = ids.map((id) => {
+  const changed = ids.flatMap((id) => {
     const task = requireEntity(workspace, 'tasks', id);
-    return task.schedule ? updateEntity(ctx, task, movedTo(task.schedule, date)) : task;
+    // Only what I may change (Postpone on a list I can only look at): the rest stays as it is.
+    if (!task.schedule || !canEditTask(workspace, ctx.userId, task)) return [];
+    return [updateEntity(ctx, task, movedTo(task.schedule, date))];
   });
-  return putEntities(workspace, 'tasks', changed);
+  return changed.length === 0 ? workspace : putEntities(workspace, 'tasks', changed);
 }
 
 /** A schedule moved to start on `date`, its time of day and range length kept. */

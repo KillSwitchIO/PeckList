@@ -6,6 +6,19 @@ import { dateTimeFormat } from './intl.ts';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+// Zones the browser was asked about (asking costs a formatter each time).
+const knownZones = new Map<string, boolean>();
+
+function knows(zone: string): boolean {
+  let known = knownZones.get(zone);
+  if (known === undefined) {
+    known = isTimeZone(zone);
+    if (knownZones.size >= 1000) knownZones.clear();
+    knownZones.set(zone, known);
+  }
+  return known;
+}
+
 /** Today's date in `timeZone` (IANA name), e.g. `2026-10-20`. */
 export function todayIn(timeZone: string, now: number): string {
   const parts = dateTimeFormat('en-CA', {
@@ -205,6 +218,10 @@ export function shiftZone(
   to: string,
 ): LocalDateOrDateTime {
   const time = timePart(value);
-  if (time === null || from === to) return value;
+  // A task's zone is any text as far as the schema goes, so one this browser does not know (a
+  // zone newer than it, a typo through the API) arrives by sync, and a formatter made with it
+  // throws: here that was every view, on every device, with nothing on screen. Such a time is
+  // read as it stands, on the viewer's clock (as reminders and the server read it).
+  if (time === null || from === to || !knows(from) || !knows(to)) return value;
   return localDateTimeOf(instantOf(datePart(value), time, from), to);
 }

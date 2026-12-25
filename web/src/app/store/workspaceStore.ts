@@ -146,6 +146,10 @@ export function createWorkspaceStore(deps: StoreDependencies): WorkspaceStore {
   let ctx: OpContext | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let dirty = false;
+  // Saves that failed in a row: each waits longer before the next try.
+  let saveFailures = 0;
+  const SAVE_RETRY_MS = 2000;
+  const SAVE_RETRY_MAX_MS = 60_000;
   let nextUndoId = 1;
   // The owner of the copy in storage when this tab last read or wrote it: tells a join made here
   // (memory moved on) from one made in another tab (storage moved on).
@@ -297,6 +301,23 @@ export function createWorkspaceStore(deps: StoreDependencies): WorkspaceStore {
           }
         });
         deps.notify?.();
+        saveFailures = 0;
+      } catch (error) {
+        // Not saved (storage full, the database closed under it): it is still waiting to be,
+        // so a flush has it to save and says what went wrong, and it is tried again by itself,
+        // further apart each time. Dropped here, the change lived only in this tab's memory.
+        dirty = true;
+        saveFailures += 1;
+        if (!timer) {
+          timer = setTimeout(
+            () => {
+              timer = null;
+              persist().catch(() => undefined);
+            },
+            Math.min(SAVE_RETRY_MS * 2 ** (saveFailures - 1), SAVE_RETRY_MAX_MS),
+          );
+        }
+        throw error;
       } finally {
         set({ saving: false });
       }
@@ -311,7 +332,9 @@ export function createWorkspaceStore(deps: StoreDependencies): WorkspaceStore {
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
         timer = null;
-        void persist();
+        persist().catch((error: unknown) => {
+          console.error('PeckList: could not save; trying again', error);
+        });
       }, delay);
     };
 
@@ -479,7 +502,14 @@ export function createWorkspaceStore(deps: StoreDependencies): WorkspaceStore {
         if (merged.owner !== workspace.owner) {
           set({ workspace: merged, undoStack: [], lastUndoable: null });
         } else {
-          set({ workspace: merged });
+          // A change made while storage was read is newer than `workspace`: keep it, as a save does.
+          const latest = get().workspace;
+          set({
+            workspace:
+              latest && latest !== workspace && latest.owner === merged.owner
+                ? mergeWorkspaces(merged, latest)
+                : merged,
+          });
         }
       },
 

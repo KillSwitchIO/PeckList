@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { inboxList } from '../../core/lists.ts';
@@ -55,6 +55,19 @@ describe('keyboard shortcuts', () => {
     await userEvent.keyboard('gt');
     expect(field).toHaveValue('gt');
     expect(screen.getByRole('heading', { level: 1, name: 'Mess Drawer' })).toBeInTheDocument();
+  });
+
+  // A key held down repeats: D made dozens of copies and Space flipped done at the repeat rate.
+  it('a held key acts once', async () => {
+    await inboxWith('Mow');
+    await userEvent.keyboard('j');
+    await screen.findByRole('region', { name: 'Task details' });
+    const count = () => screen.getAllByRole('button', { name: /^Open Mow/ }).length;
+    const before = count();
+    fireEvent.keyDown(document.activeElement!, { key: 'd' });
+    for (let held = 0; held < 5; held++)
+      fireEvent.keyDown(document.activeElement!, { key: 'd', repeat: true });
+    await waitFor(() => expect(count()).toBe(before + 1));
   });
 
   it('J and K step through tasks; Space completes, E edits, Delete trashes', async () => {

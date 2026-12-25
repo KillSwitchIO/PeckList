@@ -7,6 +7,7 @@ import {
   nextFromCompletion,
   nextOccurrence,
   parseRule,
+  upcomingDates,
 } from './recurrence.ts';
 
 /** The next `n` dates of a rule from `start`. */
@@ -175,5 +176,30 @@ describe('the fixtures the server passes too (completing from a notification)', 
   it.each(shared.parse)('reads "$text"', ({ text, expected }) => {
     const rule = parseRule(text);
     expect(rule && formatRule(rule)).toBe(expected);
+  });
+});
+
+// A rule from elsewhere (the API, a script, another device) can count in millions: its next date
+// is past the last one a date can hold. That is a series that has ended, not an error to throw in
+// every view that shows the task.
+describe('a repeat so far apart it never comes', () => {
+  const rule = (text: string) => parseRule(text)!;
+
+  it('has no next date and no dates to show', () => {
+    const daily = rule('FREQ=DAILY;INTERVAL=3000000');
+    expect(nextOccurrence(daily, '2026-10-20', '2026-10-20')).toBeNull();
+    expect(advance(daily, '2026-10-20', '2026-10-20')).toBeNull();
+    expect(upcomingDates(daily, '2026-10-20', '2026-10-21', '2027-10-21')).toEqual([]);
+    for (const freq of ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY']) {
+      const done = rule(`FREQ=${freq};INTERVAL=3000000;X-PL-FROM=COMPLETION`);
+      expect(advance(done, '2026-10-20', '2026-10-20')).toBeNull();
+    }
+  });
+
+  it('gives up in good time on a rule that matches no day', () => {
+    const never = rule('FREQ=YEARLY;INTERVAL=1000;BYMONTH=2;BYMONTHDAY=31');
+    const began = performance.now();
+    expect(nextOccurrence(never, '2026-10-20', '2026-10-20')).toBeNull();
+    expect(performance.now() - began).toBeLessThan(2000);
   });
 });

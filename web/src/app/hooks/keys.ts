@@ -1,7 +1,16 @@
 import type { KeyboardEvent } from 'react';
 
-const isShiftEnter = (event: KeyboardEvent) =>
-  event.key === 'Enter' && event.shiftKey && !event.nativeEvent.isComposing;
+const isShiftEnter = (event: KeyboardEvent) => isEnter(event) && event.shiftKey;
+
+/**
+ * Return pressed to act, not to pick a word: while an input method is composing (Japanese,
+ * Chinese, Korean), Return confirms the word being written, and must not also add the task or
+ * send the half-written text. Safari reports that Return after the composition has ended, with
+ * key code 229, which is what the second check is for.
+ */
+export function isEnter(event: KeyboardEvent): boolean {
+  return event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229;
+}
 
 /** Shift+Return confirms a dialog's form (like its OK button). */
 export function submitOnShiftEnter(event: KeyboardEvent<HTMLFormElement>) {

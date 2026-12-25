@@ -10,6 +10,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useState, type ReactNode } from 'react';
+import { isEnter } from '../hooks/keys.ts';
 
 /** The most matches a picker lists. */
 export const MAX_RESULTS = 50;
@@ -66,7 +67,7 @@ export function PickerDialog<T>({
             inputProps={{ 'aria-label': searchLabel }}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter' && found[0]) {
+              if (isEnter(event) && found[0]) {
                 event.preventDefault();
                 onPick(found[0]);
               }
