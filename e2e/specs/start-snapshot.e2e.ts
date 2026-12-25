@@ -107,9 +107,11 @@ describe('the last-seen first screen (Plan C)', () => {
     const entry = /<script type="module" crossorigin src="([^"]+)"/.exec(html)?.[1];
     expect(entry).toBeTruthy();
     expect(html).toContain(`<script src="/boot-snapshot.js" data-build="${entry}"></script>`);
-    // Fetched with boot.js, ahead of the app's preloads.
-    expect(html.indexOf('href="/boot-snapshot.js"')).toBeLessThan(
-      html.indexOf('rel="modulepreload"'),
-    );
+    // Fetched with boot.js, ahead of the app's preloads (when the build has any) and its script.
+    const preload = html.indexOf('rel="modulepreload"');
+    const fetched = html.indexOf('href="/boot-snapshot.js"');
+    expect(fetched).toBeGreaterThan(-1);
+    if (preload >= 0) expect(fetched).toBeLessThan(preload);
+    expect(fetched).toBeLessThan(html.indexOf('type="module"'));
   });
 });
