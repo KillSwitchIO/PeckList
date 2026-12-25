@@ -3,8 +3,8 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
   <ItemGroup>
-    <PackageVersion Include="Dapper" Version="2.1.89" />
-    <PackageVersion Include="Fido2" Version="4.3.2" />
+    <PackageVersion Include="Dapper" Version="2.1.100" />
+    <PackageVersion Include="Fido2" Version="4.3.3" />
     <PackageVersion Include="Lib.Net.Http.WebPush" Version="3.3.1" />
     <PackageVersion Include="MailKit" Version="4.18.2" />
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.16" />
@@ -19,7 +19,7 @@
     <PackageVersion Include="Microsoft.Extensions.Hosting.Systemd" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.16" />
     <PackageVersion Include="ModelContextProtocol.AspNetCore" Version="2.4.0" />
-    <PackageVersion Include="Npgsql" Version="10.0.3" />
+    <PackageVersion Include="Npgsql" Version="10.0.4" />
     <!-- Fido2 asks for 9.0.0, which has a CBOR hash-flooding DoS (GHSA-vmv3-wvjp-wqpj, fixed in
          9.0.24). The server runs on the shared framework's copy; the test project gets the package,
          so it is named there at the fixed version. Drop it once Fido2 asks for a fixed one. -->
@@ -27,15 +27,15 @@
     <PackageVersion Include="System.Formats.Cbor" Version="9.0.24" />
     <PackageVersion Include="Swashbuckle.AspNetCore.SwaggerUI" Version="10.3.1" />
     <!-- Runs the app's quick add on the server (PL-137): pure .NET, no native parts. -->
-    <PackageVersion Include="Jint" Version="4.4.1" />
+    <PackageVersion Include="Jint" Version="4.18.2" />
     <!-- ICU MessageFormat for the server's text (PL-148): plurals by CLDR rules, MIT, no dependencies. -->
-    <PackageVersion Include="MessageFormat" Version="8.0.0" />
+    <PackageVersion Include="MessageFormat" Version="8.0.1" />
     <!-- Generic test containers (the CalDAV tests run Radicale, PL-134); MIT, the core of Testcontainers.PostgreSql. -->
-    <PackageVersion Include="Testcontainers" Version="4.16.0" />
-    <PackageVersion Include="Testcontainers.PostgreSql" Version="4.16.0" />
-    <PackageVersion Include="xunit.v3" Version="4.0.2" />
+    <PackageVersion Include="Testcontainers" Version="4.17.0" />
+    <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
+    <PackageVersion Include="xunit.v3" Version="4.0.4" />
     <!-- The calendar contract kit and fake (PL-134) are a library the test projects share: attributes and asserts without a runner. -->
-    <PackageVersion Include="xunit.v3.assert" Version="4.0.2" />
-    <PackageVersion Include="xunit.v3.extensibility.core" Version="4.0.2" />
+    <PackageVersion Include="xunit.v3.assert" Version="4.0.4" />
+    <PackageVersion Include="xunit.v3.extensibility.core" Version="4.0.4" />
   </ItemGroup>
 </Project>

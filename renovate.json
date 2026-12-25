@@ -36,6 +36,11 @@
       "labels": ["renovate", "major"]
     },
     {
+      "description": "ModelContextProtocol 2.5 takes Microsoft.Extensions 11 packages, which the .NET 10 server must not carry: it waits for the move to .NET 11",
+      "matchPackageNames": ["ModelContextProtocol**"],
+      "allowedVersions": "<2.5.0"
+    },
+    {
       "description": "MUI moves together",
       "matchPackageNames": ["@mui/**"],
       "groupName": "MUI"
