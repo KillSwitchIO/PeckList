@@ -351,6 +351,10 @@ final class BackgroundCheck {
 
         HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
         ClientCert.apply(context, connection);
+        // The session goes only to the server itself: not on to wherever an answer points, and not
+        // to a server that an installed authority the person never agreed to vouches for.
+        connection.setInstanceFollowRedirects(false);
+        java.util.concurrent.atomic.AtomicBoolean refused = InstalledCa.guard(context, server, connection);
         JSONObject answer;
         try {
             connection.setConnectTimeout(TIMEOUT_MS);
@@ -364,6 +368,13 @@ final class BackgroundCheck {
             try {
                 status = connection.getResponseCode();
             } catch (IOException error) {
+                if (refused.get()) {
+                    // Someone else's authority vouches for the server now: nothing was sent, and
+                    // the app asks at its next start (audit A2).
+                    Logger.warn("PeckList", "Background check: the server's certificate comes from an installed authority; stopped");
+                    prefs(context).edit().putBoolean(STOPPED, true).apply();
+                    return;
+                }
                 failed(context);
                 throw error;
             }

@@ -36,8 +36,9 @@ Make a certificate for each device from your CA, and bundle it with its key as a
 - **The Android app**: install the `.p12` under **Settings, Security, Encryption and credentials,
   Install a certificate, VPN and app user certificate** (the wording varies by phone). When you
   connect the app to the server, it asks you to pick the certificate, and remembers it: the app,
-  its background check and the buttons on its reminders all present it. Connecting to another
-  server forgets it. Removing the certificate from the phone makes the app ask again.
+  its background check and the buttons on its reminders all present it, to that server only: another
+  address that asks for a certificate (a sign-in page in front of the server, say) gets its own
+  question. Connecting to another server forgets it. Removing the certificate from the phone makes the app ask again.
 
 ## API keys and scripts
 

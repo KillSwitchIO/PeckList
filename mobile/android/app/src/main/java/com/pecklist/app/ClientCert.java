@@ -3,6 +3,7 @@ package com.pecklist.app;
 import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import android.security.KeyChain;
 import android.security.KeyChainException;
 import android.webkit.ClientCertRequest;
@@ -12,6 +13,7 @@ import java.net.Socket;
 import java.security.Principal;
 import java.security.PrivateKey;
 import java.security.cert.X509Certificate;
+import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -25,9 +27,13 @@ import javax.net.ssl.X509KeyManager;
 /**
  * Mutual TLS (R-FB-158): a server, or the proxy in front of it, that asks for a client
  * certificate gets the one the person picked from Android's own store (KeyChain: Settings,
- * Security, Encryption and credentials, Install a certificate). The pick is remembered, so the
- * WebView, the server check, the background check and the reminder buttons all present it without
- * asking again; leaving the server forgets it.
+ * Security, Encryption and credentials, Install a certificate). The pick is remembered for the
+ * host and port it was made for, so the WebView, the server check, the background check and the
+ * reminder buttons all present it there without asking again; leaving the server forgets it.
+ *
+ * <p>Only there: a certificate names its owner, and one remembered pick used to answer any host
+ * that asked (a page the server sent the WebView on to, an address a request was redirected to).
+ * Another host that asks gets the person's own choice, made for it.
  */
 final class ClientCert {
     private static final String PREFS = "pecklist.clientcert";
@@ -40,28 +46,64 @@ final class ClientCert {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    static String alias(Context context) {
-        return prefs(context).getString(ALIAS, null);
+    /** Where a pick is kept: the host in lower case and the port (443 when none is given). */
+    static String place(String host, int port) {
+        return ALIAS + "@" + (host == null ? "" : host.toLowerCase(Locale.ROOT)) + ":" + (port <= 0 ? 443 : port);
     }
 
-    static void remember(Context context, String alias) {
-        prefs(context).edit().putString(ALIAS, alias).apply();
+    private static String place(String origin) {
+        if (origin == null) return null;
+        Uri address = Uri.parse(origin);
+        return address.getHost() == null ? null : place(address.getHost(), address.getPort());
     }
 
-    /** Leaving the server: the certificate was for it. */
+    /**
+     * The certificate picked for host:port, or null. A pick from before they were kept by host was
+     * made for the server the app is on, and moves there the first time that server asks.
+     */
+    static String alias(Context context, String host, int port) {
+        SharedPreferences prefs = prefs(context);
+        String place = place(host, port);
+        String saved = prefs.getString(place, null);
+        if (saved != null) return saved;
+        String before = prefs.getString(ALIAS, null);
+        if (before == null || !place.equals(place(ServerChoice.get(context)))) return null;
+        prefs.edit().remove(ALIAS).putString(place, before).apply();
+        return before;
+    }
+
+    static void remember(Context context, String host, int port, String alias) {
+        prefs(context).edit().putString(place(host, port), alias).apply();
+    }
+
+    private static void forget(Context context, String host, int port) {
+        prefs(context).edit().remove(place(host, port)).apply();
+    }
+
+    /** Leaving the server: the certificates were for it and what stands in front of it. */
     static void forget(Context context) {
-        prefs(context).edit().remove(ALIAS).apply();
+        prefs(context).edit().clear().apply();
+    }
+
+    /** Moving to the server at {@code origin}: every pick goes but one just made for it. */
+    static void forgetAllBut(Context context, String origin) {
+        SharedPreferences prefs = prefs(context);
+        String keep = place(origin);
+        String kept = keep == null ? null : prefs.getString(keep, null);
+        SharedPreferences.Editor edit = prefs.edit().clear();
+        if (kept != null) edit.putString(keep, kept);
+        edit.apply();
     }
 
     /** The WebView was asked for a certificate: the remembered one, else the person picks. */
     static void answer(Activity activity, ClientCertRequest request) {
         Context context = activity.getApplicationContext();
-        String saved = alias(context);
+        String saved = alias(context, request.getHost(), request.getPort());
         if (saved != null) {
             KEYS.execute(() -> {
                 if (!proceed(context, request, saved)) {
                     // Gone from the store (removed, or the phone reset): ask again.
-                    forget(context);
+                    forget(context, request.getHost(), request.getPort());
                     activity.runOnUiThread(() -> choose(activity, request));
                 }
             });
@@ -77,7 +119,7 @@ final class ClientCert {
                 request.cancel();
                 return;
             }
-            remember(context, chosen);
+            remember(context, request.getHost(), request.getPort(), chosen);
             KEYS.execute(() -> {
                 if (!proceed(context, request, chosen)) request.cancel();
             });
@@ -107,7 +149,7 @@ final class ClientCert {
         activity.runOnUiThread(() -> KeyChain.choosePrivateKeyAlias(activity, chosen -> {
             picked[0] = chosen;
             done.countDown();
-        }, null, null, host, port, alias(activity)));
+        }, null, null, host, port, alias(activity, host, port)));
         try {
             if (!done.await(5, TimeUnit.MINUTES)) return false;
         } catch (InterruptedException error) {
@@ -115,19 +157,22 @@ final class ClientCert {
             return false;
         }
         if (picked[0] == null) return false;
-        remember(activity.getApplicationContext(), picked[0]);
+        remember(activity.getApplicationContext(), host, port, picked[0]);
         return true;
     }
 
     /** The app's own requests present the certificate too (nothing changes without one). */
     static void apply(Context context, HttpURLConnection connection) {
         if (!(connection instanceof HttpsURLConnection)) return;
-        SSLSocketFactory factory = socketFactory(context);
+        // The one picked for this address. A redirect to another host goes without (the factory
+        // stays on the connection, and its certificate with it), so redirects are followed by hand
+        // where they are followed at all.
+        java.net.URL url = connection.getURL();
+        SSLSocketFactory factory = socketFactory(context, alias(context, url.getHost(), url.getPort()));
         if (factory != null) ((HttpsURLConnection) connection).setSSLSocketFactory(factory);
     }
 
-    private static SSLSocketFactory socketFactory(Context context) {
-        String alias = alias(context);
+    private static SSLSocketFactory socketFactory(Context context, String alias) {
         if (alias == null) return null;
         try {
             PrivateKey key = KeyChain.getPrivateKey(context, alias);
