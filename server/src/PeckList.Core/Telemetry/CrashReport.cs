@@ -75,11 +75,14 @@ public static partial class CrashReports
     /// <summary>The report cut to size and scrubbed once more, whoever made it.</summary>
     public static CrashReport Clean(CrashReport report)
     {
-        var stack = Scrub(report.Stack ?? "");
+        // Cut first, to a few times what is kept (cleaning shortens it), so the patterns never run
+        // over megabytes of someone's text; then cleaned, then cut to size.
+        var stack = Scrub(SafeText.Cut(report.Stack ?? "", CrashReport.MaxStack * 4));
         return report with
         {
             Stack = SafeText.Cut(stack, CrashReport.MaxStack),
-            Logs = [.. (report.Logs ?? []).TakeLast(CrashReport.MaxLogLines).Select(line => SafeText.Cut(Scrub(line), CrashReport.MaxLogLine))],
+            Logs = [.. (report.Logs ?? []).TakeLast(CrashReport.MaxLogLines)
+                .Select(line => SafeText.Cut(Scrub(SafeText.Cut(line, CrashReport.MaxLogLine * 4)), CrashReport.MaxLogLine))],
             Device = [.. (report.Device ?? []).Where(ClientUsage.KnownKind)],
         };
     }

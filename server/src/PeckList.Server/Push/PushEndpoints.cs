@@ -39,6 +39,22 @@ public sealed record SnoozedReminder(string TaskId, long At, string? Occurrence 
 /// <summary>Web Push (spec: PL-061): the server's key, and this browser's subscription.</summary>
 public static class PushEndpoints
 {
+    /// <summary>The most push subscriptions one person may hold.</summary>
+    public const int MaxPerPerson = 30;
+
+    /// <summary>
+    /// Whether an address could be a browser's push service: a public one. An address inside the
+    /// server's own network, or a bare or local name, is refused here; a name that resolves inside
+    /// is refused when connecting (the "push" client).
+    /// </summary>
+    public static bool MayBePushService(Uri endpoint)
+    {
+        var host = endpoint.IdnHost.TrimEnd('.');
+        if (System.Net.IPAddress.TryParse(endpoint.Host.Trim('[', ']'), out var address)) return Auth.PhotoAddresses.IsPublic(address);
+        return host.Contains('.') && !host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+            && !new[] { ".localhost", ".local", ".internal", ".lan", ".home.arpa" }.Any(suffix => host.EndsWith(suffix, StringComparison.OrdinalIgnoreCase));
+    }
+
     public static RouteGroupBuilder MapPush(this RouteGroupBuilder api)
     {
         api.MapGet("/push/key", async (VapidKeys vapid, CancellationToken cancellation) =>
@@ -48,9 +64,17 @@ public static class PushEndpoints
         api.MapPost("/push/subscriptions", async (PushSubscribe request, ClaimsPrincipal user, IPushStore store, HttpRequest http, CancellationToken cancellation) =>
         {
             if (!Uri.TryCreate(request.Endpoint, UriKind.Absolute, out var endpoint) || endpoint.Scheme != Uri.UriSchemeHttps
+                || !MayBePushService(endpoint)
                 || string.IsNullOrWhiteSpace(request.Keys?.P256dh) || string.IsNullOrWhiteSpace(request.Keys?.Auth))
             {
                 return Results.BadRequest(new { error = "invalid_subscription" });
+            }
+            // A person's browsers and phones, with room to spare: each one is a request the server
+            // makes at every reminder, so they are not without end. One already theirs is replaced.
+            var mine = await store.ForUserAsync(user.UserId(), cancellation);
+            if (mine.Count >= MaxPerPerson && !mine.Any(each => each.Endpoint == request.Endpoint))
+            {
+                return Results.BadRequest(new { error = "too_many_subscriptions" });
             }
             // The browser's own languages (PL-148): a push in the person's automatic language follows this device.
             var languages = AcceptLanguage.Join(AcceptLanguage.Tags(http.Headers.AcceptLanguage));

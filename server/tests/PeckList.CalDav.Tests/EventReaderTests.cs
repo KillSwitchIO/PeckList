@@ -35,6 +35,24 @@ public sealed class EventReaderTests
         Assert.Null(Read("DTSTART;VALUE=DATE:20261127").Master!.Organizer);
     }
 
+    // Each left-out day in a zone the calendar describes itself went through all of that zone's
+    // RDATEs again: megabytes of each kept a core busy for hours (2026-12-24 review).
+    [Fact]
+    public void A_zone_with_endless_dates_and_an_event_leaving_out_thousands_of_days_read_quickly()
+    {
+        var dates = string.Join(",", Enumerable.Range(0, 200_000).Select(index => $"{1900 + index % 100}0101T020000"));
+        var days = string.Join(",", Enumerable.Range(0, 9000).Select(index => new DateTime(2026, 1, 1).AddDays(index).ToString("yyyyMMdd'T'090000", System.Globalization.CultureInfo.InvariantCulture)));
+        string[] zone = ["BEGIN:VTIMEZONE", "TZID:Made/Up", "BEGIN:STANDARD", "DTSTART:19700101T020000", "TZOFFSETFROM:+0100", "TZOFFSETTO:+0200", $"RDATE:{dates}", "END:STANDARD", "END:VTIMEZONE"];
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var calEvent = EventReader.Read(Calendar(zone, ["UID:a", "DTSTART;TZID=Made/Up:20260101T090000", "RRULE:FREQ=DAILY", $"EXDATE;TZID=Made/Up:{days}"])).Master!;
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"took {watch.Elapsed}");
+        Assert.Equal(9000, calEvent.ExDates.Count);
+        Assert.Equal(EventTime.At(new DateTime(2026, 1, 1, 7, 0, 0), EventTime.Utc), calEvent.Start);
+
+        var tooMany = string.Join(",", Enumerable.Repeat("20260101T090000", EventReader.MaxExDates + 1));
+        Assert.Throws<CalendarFormatException>(() => Read("UID:a", "DTSTART:20260101T090000", $"EXDATE:{tooMany}"));
+    }
+
     [Fact]
     public void Reads_a_date_without_VALUE_DATE_as_all_day_too()
     {

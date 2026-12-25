@@ -226,6 +226,23 @@ public sealed class SettingsPageTests(ServerFixture fixture) : IClassFixture<Ser
         Assert.Contains("SIGNUP_RATE_LIMIT", view.Problem);
     }
 
+    // Nothing said so before: no example sets the key, and without it the keys for sessions and
+    // for the page's secrets sit readable in the database and every backup (2026-12-24 review).
+    [Fact]
+    public void A_start_without_CONFIG_KEY_says_what_that_leaves_open_and_one_with_it_does_not()
+    {
+        static bool Warns(WebApplicationFactory<Program> server)
+        {
+            _ = server.CreateClient();
+            return server.Services.GetRequiredService<PeckList.Server.Logging.LogPipeline>().Recent()
+                .Any(record => record.Message.StartsWith("CONFIG_KEY is not set", StringComparison.Ordinal));
+        }
+        using var without = fixture.Factory([("DB_PATH", fixture.NewDbPath())]);
+        Assert.True(Warns(without));
+        using var with = fixture.Factory([("DB_PATH", fixture.NewDbPath()), ("CONFIG_KEY", ConfigCipher.NewKeyText())]);
+        Assert.False(Warns(with));
+    }
+
     [Fact]
     public async Task A_config_file_sits_between_the_environment_and_the_page()
     {

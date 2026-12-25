@@ -8,6 +8,9 @@ namespace PeckList.CalDav.ICalendar;
 public static class EventReader
 {
     /// <summary>The names of the properties that make up <see cref="CalEvent.Recurrence"/>.</summary>
+    /// <summary>The most left-out days one event may list (ten a day for three years).</summary>
+    public const int MaxExDates = 10_000;
+
     public static readonly IReadOnlySet<string> RecurrenceNames = new HashSet<string>(StringComparer.Ordinal) { "RRULE", "EXRULE", "RDATE", "EXDATE" };
 
     /// <summary>Parses a calendar object and reads its events.</summary>
@@ -68,7 +71,10 @@ public static class EventReader
             Recurrence = vevent.Properties.Where(p => RecurrenceNames.Contains(p.Name)).Select(CalText.ContentLine).ToList(),
             ExDates = vevent.All("EXDATE")
                 .SelectMany(p => p.Value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-                    .Select(value => Time(new CalProperty("EXDATE", value, p.Parameters), zones)))
+                    .Select(value => (Value: value, p.Parameters)))
+                // Lines are counted when the text is read, the values on a line are not: counted here.
+                .Select((each, index) => index < MaxExDates ? each : throw new CalendarFormatException("too many EXDATE values"))
+                .Select(each => Time(new CalProperty("EXDATE", each.Value, each.Parameters), zones))
                 .ToList(),
             PeckListTask = Text(vevent, "X-PECKLIST-TASK"),
             Organizer = Address(vevent.Property("ORGANIZER")?.Value),

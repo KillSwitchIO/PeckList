@@ -98,7 +98,14 @@ public static partial class ServerApp
         builder.Services.AddSingleton<PeckList.Core.History.ITaskHistorySink, TaskHistoryRecorder>();
         builder.Services.AddHostedService<HistoryRetention>();
         // A push service that does not answer is given up on, so it holds no queued job long.
-        builder.Services.AddHttpClient("push", client => client.Timeout = TimeSpan.FromSeconds(10));
+        // Public addresses only, and no redirects: a subscription's address comes from whoever is
+        // signed in, and must not make the server reach into its own network (as with pictures).
+        builder.Services.AddHttpClient("push", client => client.Timeout = TimeSpan.FromSeconds(10))
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false,
+                ConnectCallback = Auth.PhotoAddresses.Connect(() => []),
+            });
         // Provider pictures: public addresses (or the providers' own hosts) only, every redirect
         // checked again by ProviderPhoto (audit S2).
         builder.Services.AddHttpClient("photos").ConfigurePrimaryHttpMessageHandler(services => new SocketsHttpHandler
@@ -203,6 +210,15 @@ public static partial class ServerApp
                 "TRUSTED_PROXIES is not set: X-Forwarded-For and X-Forwarded-Proto are believed from {Networks}. " +
                 "Behind a reverse proxy, set TRUSTED_PROXIES to its address so nothing else is believed.",
                 string.Join(", ", ProxyTrust.Default(loaded.InContainer)));
+        }
+        if (loaded.Layers.Cipher is null && !settings.DemoMode)
+        {
+            // Said once at each start, as nothing else does: without it the keys that sign sessions
+            // and lock the settings page's secrets sit readable in the database and every backup.
+            app.Logger.LogWarning(
+                "CONFIG_KEY is not set: the keys for sessions and for the secrets saved on the settings page are stored " +
+                "unwrapped, so a copy of the database or a backup is enough to use them. " +
+                "Make one with `pecklist config key` and set CONFIG_KEY (or CONFIG_KEY_FILE).");
         }
         if (settings.OidcProviders.Count > 0 && settings.PublicUrl is null)
         {
