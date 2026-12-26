@@ -28,13 +28,13 @@ The production packages of the web app, which the server and the Android app als
 
 The .NET packages the server projects use.
 
-### MIT (30)
+### MIT (28)
 
-`Fido2`, `Fido2.Models`, `Lib.Net.Http.EncryptedContentEncoding`, `Lib.Net.Http.WebPush`, `MailKit`, `MessageFormat`, `Microsoft.AspNetCore.Authentication.OpenIdConnect`, `Microsoft.AspNetCore.OpenApi`, `Microsoft.Bcl.Cryptography`, `Microsoft.Bcl.Memory`, `Microsoft.Data.Sqlite`, `Microsoft.Data.Sqlite.Core`, `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.DependencyInjection.Abstractions`, `Microsoft.Extensions.Hosting.Systemd`, `Microsoft.Extensions.Hosting.WindowsServices`, `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.IdentityModel.Abstractions`, `Microsoft.IdentityModel.JsonWebTokens`, `Microsoft.IdentityModel.Logging`, `Microsoft.IdentityModel.Protocols`, `Microsoft.IdentityModel.Protocols.OpenIdConnect`, `Microsoft.IdentityModel.Tokens`, `Microsoft.NET.ILLink.Tasks`, `Microsoft.OpenApi`, `MimeKit.Core`, `NSec.Cryptography`, `Swashbuckle.AspNetCore.SwaggerUI`, `System.IdentityModel.Tokens.Jwt`, `System.ServiceProcess.ServiceController`
+`Fido2`, `Fido2.Models`, `Lib.Net.Http.EncryptedContentEncoding`, `Lib.Net.Http.WebPush`, `MailKit`, `MessageFormat`, `Microsoft.AspNetCore.Authentication.OpenIdConnect`, `Microsoft.AspNetCore.OpenApi`, `Microsoft.Bcl.Cryptography`, `Microsoft.Bcl.Memory`, `Microsoft.Data.Sqlite`, `Microsoft.Data.Sqlite.Core`, `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.Hosting.Systemd`, `Microsoft.Extensions.Hosting.WindowsServices`, `Microsoft.IdentityModel.Abstractions`, `Microsoft.IdentityModel.JsonWebTokens`, `Microsoft.IdentityModel.Logging`, `Microsoft.IdentityModel.Protocols`, `Microsoft.IdentityModel.Protocols.OpenIdConnect`, `Microsoft.IdentityModel.Tokens`, `Microsoft.NET.ILLink.Tasks`, `Microsoft.OpenApi`, `MimeKit.Core`, `NSec.Cryptography`, `Swashbuckle.AspNetCore.SwaggerUI`, `System.IdentityModel.Tokens.Jwt`, `System.ServiceProcess.ServiceController`
 
 ### Apache-2.0 (8)
 
-`Dapper`, `ModelContextProtocol`, `ModelContextProtocol.AspNetCore`, `ModelContextProtocol.Core`, `SQLitePCLRaw.bundle_e_sqlite3`, `SQLitePCLRaw.core`, `SQLitePCLRaw.lib.e_sqlite3`, `SQLitePCLRaw.provider.e_sqlite3`
+`Dapper`, `ModelContextProtocol`, `ModelContextProtocol.AspNetCore`, `ModelContextProtocol.Core`, `SQLitePCLRaw.bundle_e_sqlite3`, `SQLitePCLRaw.config.e_sqlite3`, `SQLitePCLRaw.core`, `SQLitePCLRaw.provider.e_sqlite3`
 
 ### BSD-2-Clause (1)
 
@@ -52,6 +52,10 @@ The .NET packages the server projects use.
 
 `Npgsql`
 
+### Public domain (1)
+
+`SQLite`
+
 ## Android app (Gradle)
 
 The Android libraries the app and Capacitor name, and with them the AndroidX and Kotlin libraries they depend on (Apache-2.0).
@@ -67,6 +71,5 @@ The Android libraries the app and Capacitor name, and with them the AndroidX and
 ## Platform
 
 - .NET runtime and ASP.NET Core: MIT
-- SQLite (inside SQLitePCLRaw.lib.e_sqlite3): Public domain
 - The container image is built on Microsoft's ASP.NET Core image (Ubuntu, chiseled), whose
   packages are under their own licenses.

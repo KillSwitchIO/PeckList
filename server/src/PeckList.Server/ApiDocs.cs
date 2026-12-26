@@ -105,6 +105,8 @@ public static class ApiDocs
     public static IServiceCollection AddApiDocs(this IServiceCollection services) =>
         services.AddOpenApi("v1", options =>
         {
+            // Stays 3.1, which the tools that read it know: .NET 11 writes 3.2 unless told.
+            options.OpenApiVersion = Microsoft.OpenApi.OpenApiSpecVersion.OpenApi3_1;
             // Components are named by the type's simple name: two types of one name would share a
             // schema, so the second refuses to build the document rather than describe it wrongly.
             var componentTypes = new System.Collections.Concurrent.ConcurrentDictionary<string, Type>();
@@ -143,7 +145,7 @@ public static class ApiDocs
                 operation.RequestBody = new OpenApiRequestBody
                 {
                     Required = !body.Optional,
-                    Content = new Dictionary<string, OpenApiMediaType> { [body.ContentType] = new() { Schema = schema } },
+                    Content = new Dictionary<string, IOpenApiMediaType> { [body.ContentType] = new OpenApiMediaType { Schema = schema } },
                 };
             });
             // The server reads numbers sent as strings too (the web JSON defaults), but it always
@@ -215,9 +217,9 @@ public static class ApiDocs
                 operation.Responses["403"] = new OpenApiResponse
                 {
                     Description = "Not allowed: password_change_required, a key without the scope (scope), or a missing permission",
-                    Content = new Dictionary<string, OpenApiMediaType>
+                    Content = new Dictionary<string, IOpenApiMediaType>
                     {
-                        [contentType] = new() { Schema = new OpenApiSchemaReference(schemaName, context.Document) },
+                        [contentType] = new OpenApiMediaType { Schema = new OpenApiSchemaReference(schemaName, context.Document) },
                     },
                 };
             });

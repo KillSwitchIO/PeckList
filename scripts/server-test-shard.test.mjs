@@ -76,7 +76,7 @@ test('shards 1 and 2 build the server tests and run only their own classes', () 
     const expected = mine.map((name) => `-class PeckList.Server.Tests.${name}`).join(' ');
     assert.equal(
       calls[1],
-      `PeckList.Server.Tests bin/Release/net10.0/PeckList.Server.Tests.dll -maxthreads 4 ${expected}`,
+      `PeckList.Server.Tests bin/Release/net11.0/PeckList.Server.Tests.dll -maxthreads 4 ${expected}`,
     );
   }
 });

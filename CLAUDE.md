@@ -15,7 +15,7 @@ pnpm build && pnpm e2e
 pnpm lint && pnpm typecheck
 ```
 
-Server (`server/`, .NET 10 SDK from `mise.toml`; in Git Bash put the mise dotnet dir on PATH and set `DOTNET_ROOT` to it):
+Server (`server/`, .NET 11 SDK from `mise.toml`; in Git Bash put the mise dotnet dir on PATH and set `DOTNET_ROOT` to it):
 
 ```bash
 cd server && dotnet test     # xUnit v3 on Microsoft.Testing.Platform (opted in via global.json)

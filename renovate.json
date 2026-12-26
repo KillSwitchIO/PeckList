@@ -36,16 +36,6 @@
       "labels": ["renovate", "major"]
     },
     {
-      "description": "ModelContextProtocol 2.5 takes Microsoft.Extensions 11 packages, which the .NET 10 server must not carry: it waits for the move to .NET 11",
-      "matchPackageNames": ["ModelContextProtocol**"],
-      "allowedVersions": "<2.5.0"
-    },
-    {
-      "description": "Npgsql 11 takes System.Diagnostics.DiagnosticSource 11, which the .NET 10 server must not carry: it waits for the move to .NET 11",
-      "matchPackageNames": ["Npgsql"],
-      "allowedVersions": "<11.0.0"
-    },
-    {
       "description": "MUI moves together",
       "matchPackageNames": ["@mui/**"],
       "groupName": "MUI"
@@ -94,7 +84,7 @@
       "groupName": "docs builder"
     },
     {
-      "description": "Base images float on their major tags (node:24, dotnet 10.0): no pins to exact tags or digests (a pin to node:24.22.2 would then never move), only majors are proposed, by hand",
+      "description": "Base images float on their major tags (node:24, dotnet 11.0): no pins to exact tags or digests (a pin to node:24.22.2 would then never move), only majors are proposed, by hand",
       "matchManagers": ["dockerfile", "gitlabci"],
       "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
       "enabled": false

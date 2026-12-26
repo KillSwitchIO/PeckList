@@ -3,7 +3,7 @@
 #   docker build -f src/PeckList.Collector/Dockerfile -t pecklist-collector server
 # Run with COLLECTOR_DB set to a PostgreSQL connection string; it listens on 8080.
 
-FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 ARG TARGETARCH
 WORKDIR /src
 COPY global.json Directory.Build.props Directory.Packages.props ./
@@ -15,7 +15,7 @@ COPY src/PeckList.Collector src/PeckList.Collector
 RUN dotnet publish src/PeckList.Collector/PeckList.Collector.csproj -c Release -a $TARGETARCH --self-contained false \
     -o /app --no-restore
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled
+FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled
 LABEL org.opencontainers.image.title="PeckList telemetry collector" \
       org.opencontainers.image.source="https://gitlab.com/killswitch10/pecklist"
 WORKDIR /app

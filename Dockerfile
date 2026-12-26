@@ -33,7 +33,7 @@ RUN PECKLIST_VERSION="$VERSION" PECKLIST_REVISION="$REVISION" PECKLIST_SOURCE_UR
 COPY scripts/demo-seed.mts scripts/
 RUN mkdir -p /src/demo && node scripts/demo-seed.mts /src/demo/seed.json --today 2026-01-01
 
-FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS server
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:11.0 AS server
 ARG TARGETARCH
 ARG VERSION
 ARG REVISION
@@ -58,7 +58,7 @@ RUN if [ "$VERSION" = "0.0.0-dev" ]; then STAMP=""; else STAMP="-p:Version=$VERS
     && mkdir -p /data /files && chown 1654:1654 /data /files \
     && ln -s pecklist /app/punchlist
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled
+FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled
 ARG VERSION
 ARG REVISION
 ARG CREATED

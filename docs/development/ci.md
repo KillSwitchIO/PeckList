@@ -231,7 +231,7 @@ that is not a major and changes nothing but dependency files. Majors (and the An
 which follows Capacitor's template) wait for a person, related packages
 come together (MUI, Tiptap, Capacitor, React, test and lint tools, .NET packages), at most six
 are open at a time, and the lockfile is refreshed on Mondays. Base images keep floating on their
-major tags (`node:24`, `dotnet/sdk:10.0`), so only a new major shows up for those.
+major tags (`node:24`, `dotnet/sdk:11.0`), so only a new major shows up for those.
 
 `audit-web` fails on a high or critical finding. When the fix is in a dependency's dependency that
 the direct one has not taken up yet, the root `package.json` pins the fixed version under
