@@ -2,7 +2,7 @@
 
 The Android app is PeckList in a native shell: the same app as in the browser, plus reminders
 that arrive on time with the app closed, buttons on the notifications, a background check-in with
-your server, and sign-in through your real browser. It needs Android 7.0 or later.
+your server, and sign-in through your real browser. It needs Android 8.0 or later.
 
 You do not have to use it: the [web app installs](apps-and-sync.md#install-the-app) on Android too.
 The native app is better at reminders.

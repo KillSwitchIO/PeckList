@@ -13,12 +13,12 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@capacitor/android": "8.7.2",
-    "@capacitor/core": "8.7.2",
-    "@capacitor/local-notifications": "8.3.2"
+    "@capacitor/android": "9.2.1",
+    "@capacitor/core": "9.2.1",
+    "@capacitor/local-notifications": "9.0.1"
   },
   "devDependencies": {
-    "@capacitor/cli": "8.7.2",
+    "@capacitor/cli": "9.2.1",
     "typescript": "6.0.3"
   }
 }
