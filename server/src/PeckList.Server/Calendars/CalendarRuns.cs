@@ -126,6 +126,19 @@ public sealed class CalendarRuns(
     /// <summary>Whether a run or a Clean up of the link is queued or going now: the app shows "Syncing..." and reads the link again.</summary>
     public bool IsSyncing(string linkId) => waiting.ContainsKey(linkId) || running == linkId || cleaning.ContainsKey(linkId);
 
+    /// <summary>
+    /// The links with a run waiting or going, as of now. Taken before a link is read for showing: read
+    /// after, a run that ended in between showed as not syncing and never synced, until the next look.
+    /// Taken first, it can only say syncing a moment too long, and the app looks again.
+    /// </summary>
+    public IReadOnlySet<string> SyncingNow()
+    {
+        var now = new HashSet<string>(waiting.Keys, StringComparer.Ordinal);
+        now.UnionWith(cleaning.Keys);
+        if (running is { } link) now.Add(link);
+        return now;
+    }
+
     /// <summary>Queues a Clean up of the link (spec: Safety nets), done in the background on the one run lane.</summary>
     public void QueueCleanup(string linkId)
     {

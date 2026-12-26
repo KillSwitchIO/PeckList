@@ -229,7 +229,7 @@ public static class CalendarManagerEndpoints
             removed.RemoveAll(key => put.Any(mark => mark.Kind == key.Kind && mark.SubjectId == key.SubjectId && mark.Mark == key.Mark));
             if (!await store.SaveMarksAsync(link.Id, put, removed, cancellation)) return Results.NotFound();
             if (queue) await runs.QueueAsync(link.Id, cancellation);
-            return Results.Ok(CalendarEndpoints.View((await store.LinkAsync(link.Id, cancellation))!, runs));
+            return Results.Ok(await CalendarEndpoints.ViewAsync(store, runs, link.Id, cancellation));
         }).Doc<CalendarLinkView>("Act on one row of the sync manager; the next run of its calendar does the writing").Refuses(400, 404, 409);
 
         calendars.MapPost("/{linkId}/pause", async (string linkId, ClaimsPrincipal user, ICalendarStore store, CalendarRuns runs, CalendarChannels channels,
@@ -240,7 +240,7 @@ public static class CalendarManagerEndpoints
             await store.PauseLinkAsync(link, CalendarPause.Person, null, time.GetUtcNow(), anyUse: true, cancellation);
             // Its pushes aren't wanted while paused; resuming opens a channel again after the run.
             await channels.StopAsync(link, cancellation);
-            return Results.Ok(CalendarEndpoints.View((await store.LinkAsync(linkId, cancellation))!, runs));
+            return Results.Ok(await CalendarEndpoints.ViewAsync(store, runs, linkId, cancellation));
         }).Doc<CalendarLinkView>("Pause a calendar's sync; it keeps its items, so resuming runs the normal merge").Refuses(404, 409);
 
         calendars.MapPost("/{linkId}/resume", async (string linkId, ClaimsPrincipal user, ICalendarStore store, CalendarRuns runs, CancellationToken cancellation) =>
@@ -249,7 +249,7 @@ public static class CalendarManagerEndpoints
             if (link.PausedAt is null) return Results.Ok(CalendarEndpoints.View(link, runs));
             await store.ResumeLinkAsync(linkId, allowDeletes: false, cancellation);
             await runs.QueueAsync(linkId, cancellation);
-            return Results.Ok(CalendarEndpoints.View((await store.LinkAsync(linkId, cancellation))!, runs));
+            return Results.Ok(await CalendarEndpoints.ViewAsync(store, runs, linkId, cancellation));
         }).Doc<CalendarLinkView>("Resume a paused calendar (the delete guard still counts)").Refuses(404);
 
         calendars.MapPost("/{linkId}/allow-deletes", async (string linkId, ClaimsPrincipal user, ICalendarStore store, CalendarRuns runs, CancellationToken cancellation) =>
@@ -258,7 +258,7 @@ public static class CalendarManagerEndpoints
             if (link.PauseReason != CalendarPause.DeleteGuard) return CalendarEndpoints.Refuse(409, "not_guarded", "the delete guard hasn't paused this calendar");
             await store.ResumeLinkAsync(linkId, allowDeletes: true, cancellation);
             await runs.QueueAsync(linkId, cancellation);
-            return Results.Ok(CalendarEndpoints.View((await store.LinkAsync(linkId, cancellation))!, runs));
+            return Results.Ok(await CalendarEndpoints.ViewAsync(store, runs, linkId, cancellation));
         }).Doc<CalendarLinkView>("Allow once: resume a calendar the delete guard paused, and let its next run delete").Refuses(404, 409);
 
         calendars.MapPost("/manager/actions/preview", async (CalendarMassAction request, ClaimsPrincipal user, CalendarMassActions mass, CancellationToken cancellation) =>
@@ -321,7 +321,7 @@ public static class CalendarManagerEndpoints
             await store.ClearItemsAsync(linkId, cancellation);
             await channels.StopAsync(link, cancellation);
             runs.QueueCleanup(linkId);
-            return Results.Accepted($"/api/calendars/{linkId}", CalendarEndpoints.View((await store.LinkAsync(linkId, cancellation))!, runs));
+            return Results.Accepted($"/api/calendars/{linkId}", await CalendarEndpoints.ViewAsync(store, runs, linkId, cancellation));
         }).RequireRateLimiting(CalendarEndpoints.SyncNowRateLimit)
             .Doc<CalendarLinkView>("Clean up: turn the calendar off and delete the events PeckList put on it, in the background", StatusCodes.Status202Accepted)
             .Refuses(400, 404, 429);
