@@ -56,6 +56,7 @@ describe('comments', () => {
     const people = await screen.findByRole('menu', { name: 'People and groups to mention' });
     await userEvent.click(within(people).getByRole('menuitem', { name: /Sam Lee/ }));
     expect(box).toHaveValue('Blue? ask @sam ');
+    // Typed at once, before the frame that places the caret after the name: it stays in order.
     await userEvent.type(box, '**today**{Control>}{Enter}{/Control}');
 
     const comments = within(details).getByRole('region', { name: 'Comments' });

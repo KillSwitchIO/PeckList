@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays, localTimeZone, shiftMonths, todayIn } from '../../core/dates.ts';
@@ -283,6 +283,13 @@ describe('calendar', () => {
       tap(30, 4);
       expect(screen.getByRole('dialog')).toBeInTheDocument();
     } finally {
+      // jsdom draws on a timer of its own, and one set under the faked clock never fires once the
+      // real one is back: the tests after this one would get no animation frame. So the page goes
+      // first, and what it left pending is run out.
+      cleanup();
+      act(() => {
+        vi.runOnlyPendingTimers();
+      });
       vi.useRealTimers();
     }
   });

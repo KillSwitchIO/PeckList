@@ -21,6 +21,11 @@ const WIDTH: Record<Viewport, number> = { phone: 390, tablet: 800, desktop: 1400
 /** jsdom has no layout: answer MUI's width queries for the chosen viewport. */
 export function mockViewport(viewport: Viewport, prefersDark = false) {
   const width = WIDTH[viewport];
+  // The window is that wide to the style sheets' own @media rules too (test/setup.ts; not in the
+  // browser tests, where the window is real).
+  (globalThis as { pecklistTestWindowWidth?: (width: number) => void }).pecklistTestWindowWidth?.(
+    width,
+  );
   vi.stubGlobal('matchMedia', (query: string) => {
     let matches = false;
     const min = /min-width:\s*([\d.]+)px/.exec(query);

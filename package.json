@@ -5,7 +5,7 @@
   "description": "Self-hostable, offline-first task and calendar app",
   "packageManager": "pnpm@12.31.0",
   "engines": {
-    "node": ">=24 <25"
+    "node": ">=26 <27"
   },
   "scripts": {
     "dev": "pnpm --filter @pecklist/web dev",

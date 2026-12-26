@@ -1,5 +1,6 @@
 import { useRef, useState, type PointerEvent } from 'react';
 import type { Id } from '../../core/types.ts';
+import { capturePointer } from './pointerCapture.ts';
 
 const HOLD_MS = 500;
 const DRAG_PX = 6;
@@ -88,7 +89,7 @@ export function useSortableRows({
         current.timer = null;
         current.dragging = true;
         swallowClick.current = true;
-        event.currentTarget.setPointerCapture?.(event.pointerId);
+        capturePointer(event.currentTarget, event.pointerId);
         start();
         setDragging(current.id);
       }

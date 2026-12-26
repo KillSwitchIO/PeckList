@@ -15,6 +15,7 @@ import { t } from '../i18n/i18n.ts';
 import { ProblemAlert } from '../layout/ProblemAlert.tsx';
 import { useApply } from '../store/hooks.ts';
 import { Avatar } from './Avatar.tsx';
+import { capturePointer } from '../layout/pointerCapture.ts';
 import {
   clampPlacement,
   cropSquare,
@@ -126,7 +127,7 @@ export function PhotoDialog({
   const press = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!picked) return;
     event.preventDefault();
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    capturePointer(event.currentTarget, event.pointerId);
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
   };
   const move = (event: React.PointerEvent<HTMLDivElement>) => {

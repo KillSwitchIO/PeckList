@@ -473,16 +473,16 @@ F-Droid builds each release tag from source and ships our own signed APK when it
 ours byte for byte apart from the signature (a reproducible build). Its recipe builds the foss
 flavor (`gradle: [foss]`) and sets nothing else but the revision, so what a release APK holds must
 come from the tagged files alone. The draft recipe for the fdroiddata repository is
-`fastlane/fdroid/com.pecklist.app.yml`: it installs a pinned Node 24 and picks the buildserver's
+`fastlane/fdroid/com.pecklist.app.yml`: it installs a pinned Node 26 and picks the buildserver's
 JDK 21, then runs `pnpm install`, the web build and `cap sync` in its `build:` step, before
 F-Droid's Gradle step.
 
 - **The version** from `version.properties`, as above. The release job stamps the same version.
 - **No build-specific data**: the release build leaves out the commit hash (`vcsInfo`) and
   Google's encrypted dependency block (`dependenciesInfo`), and nothing from Google Play Services.
-- **The same web app**: F-Droid builds `web/` with the same lockfile and Node 24, and sets
+- **The same web app**: F-Droid builds `web/` with the same lockfile and Node 26, and sets
   `PECKLIST_REVISION` to the tagged commit as CI does. The recipe pins a Node patch release while
-  the image's `node:24` floats; Vite's output has not depended on the patch so far, but if a
+  the image's `node:26` floats; Vite's output has not depended on the patch so far, but if a
   release ever fails F-Droid's check, set the recipe to the version the image used and look there
   first.
 - **Where to find ours**: a final release's APK is also uploaded under its plain version

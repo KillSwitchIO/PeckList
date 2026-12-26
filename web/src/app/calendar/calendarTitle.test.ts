@@ -116,8 +116,15 @@ describe.each([
       expect(calendarTitle('days', '2026-10-19', 7, TODAY, locale)).toBe(month);
       expect(calendarTitle('days', '2026-10-31', 3, TODAY, locale)).toBe(months);
       expect(calendarTitle('days', '2026-12-28', 7, TODAY, locale)).toBe(newYear);
-      expect(calendarTitle('days', '2027-01-18', 12, TODAY, locale)).toBe(otherYear);
-      expect(calendarTitle('days', '2027-01-18', 12, TODAY, locale, true)).toBe(shortYear);
+      // The space before a year's mark is the engine's own, and its locale data has changed it
+      // (narrow no-break, then no-break): any one space reads the same.
+      const spaced = (title: string) => title.replace(/[\u00a0\u202f]/g, ' ');
+      expect(spaced(calendarTitle('days', '2027-01-18', 12, TODAY, locale))).toBe(
+        spaced(otherYear),
+      );
+      expect(spaced(calendarTitle('days', '2027-01-18', 12, TODAY, locale, true))).toBe(
+        spaced(shortYear),
+      );
       expect(calendarTitle('days', '2026-12-28', 7, TODAY, locale, true)).toBe(phoneMonths);
       // Days across a new year, seen from the new one: no year at all.
       expect(calendarTitle('days', '2026-12-28', 7, '2027-01-02', locale)).toBe(phoneMonths);

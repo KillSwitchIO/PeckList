@@ -1,6 +1,7 @@
 import { Box } from '@mui/material';
 import { useRef, useState } from 'react';
 import { t } from '../i18n/i18n.ts';
+import { capturePointer } from './pointerCapture.ts';
 
 /**
  * A grip on the panel's left edge: drag to resize, double-click to reset.
@@ -25,7 +26,7 @@ export function ResizeHandle({
       aria-label={t('task.resizeDetails')}
       onPointerDown={(event) => {
         event.preventDefault();
-        event.currentTarget.setPointerCapture?.(event.pointerId);
+        capturePointer(event.currentTarget, event.pointerId);
         drag.current = { x: event.clientX, width: current() };
         setActive(true);
       }}

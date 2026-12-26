@@ -4,7 +4,7 @@ Guidance for Claude Code in this repo. The product spec, roadmap, decisions (ADR
 
 ## Commands
 
-Toolchain: Node 24 LTS + pnpm via `mise.toml`. In Git Bash on Windows, mise's node may lose to another node on PATH; prepend the mise install dirs if `node --version` is not 24.
+Toolchain: Node 26 LTS + pnpm via `mise.toml`. In Git Bash on Windows, mise's node may lose to another node on PATH; prepend the mise install dirs if `node --version` is not 26.
 
 ```bash
 pnpm install
