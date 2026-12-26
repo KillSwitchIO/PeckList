@@ -25,7 +25,7 @@
          so it is named there at the fixed version. Drop it once Fido2 asks for a fixed one. -->
     <PackageVersion Include="NSec.Cryptography" Version="26.4.0" />
     <PackageVersion Include="System.Formats.Cbor" Version="9.0.24" />
-    <PackageVersion Include="Swashbuckle.AspNetCore.SwaggerUI" Version="10.3.1" />
+    <PackageVersion Include="Swashbuckle.AspNetCore.SwaggerUI" Version="11.0.1" />
     <!-- Runs the app's quick add on the server (PL-137): pure .NET, no native parts. -->
     <PackageVersion Include="Jint" Version="4.18.2" />
     <!-- ICU MessageFormat for the server's text (PL-148): plurals by CLDR rules, MIT, no dependencies. -->
