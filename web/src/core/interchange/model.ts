@@ -88,9 +88,10 @@ export const clampPriority = (value: number): Priority =>
   Math.max(0, Math.min(3, Math.round(value))) as Priority;
 
 /** TickTick's attachment as its backup writes it: `![image](<24 hex digits>/receipt.jpg)`. */
-const TICKTICK_FILE = /!\[[^\]\n]*\]\([0-9a-f]{24}\/([^)\s]+)\)/gi;
+// Both bounded: unbounded, a cell of unfinished marks was read once from each of them.
+const TICKTICK_FILE = /!\[[^\]\n]{0,300}\]\([0-9a-f]{24}\/([^)\s]{1,1000})\)/gi;
 /** Todoist's, in a comment: `[[file {"file_name": "receipt.pdf", ...}]]`. */
-const TODOIST_FILE = /\[\[file\s+(\{[^\n]*?\})\]\]/g;
+const TODOIST_FILE = /\[\[file\s{1,10}(\{[^\n]{0,4000}?\})\]\]/g;
 
 /**
  * Text with the other app's attachments (which the export does not hold) as a line saying so,
