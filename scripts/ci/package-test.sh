@@ -39,7 +39,11 @@ image_for() {
     opensuse) base=opensuse/leap:16.0@sha256:a4115e2f5aea9712a7c73974fd94000a034fc3051ef29b5f7722fbf04070dd9d; setup='zypper --non-interactive -q install systemd curl && zypper clean -a' ;;
   esac
   tag="pecklist-package-test:$1"
-  printf 'FROM %s\nRUN %s\nSTOPSIGNAL SIGRTMIN+3\nCMD ["/sbin/init"]\n' "$base" "$setup" |
+  # systemd's binfmt units are masked: the registry of binary formats is the host kernel's, shared
+  # with every privileged container, and a systemd stopping in one clears all of it. That took the
+  # runner's arm64 emulation away after every run, and the arm64 test of the next release with it.
+  mask='for unit in systemd-binfmt.service proc-sys-fs-binfmt_misc.automount proc-sys-fs-binfmt_misc.mount; do ln -sf /dev/null /etc/systemd/system/$unit; done'
+  printf 'FROM %s\nRUN %s\nRUN %s\nSTOPSIGNAL SIGRTMIN+3\nCMD ["/sbin/init"]\n' "$base" "$setup" "$mask" |
     docker build -q -t "$tag" - > /dev/null
 }
 
