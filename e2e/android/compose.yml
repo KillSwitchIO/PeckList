@@ -41,7 +41,7 @@ services:
       OIDC_MOCK_AUTO_CREATE: 'true'
     labels: { pecklist.owner: '${PECKLIST_OWNER:-e2e}' }
   provider:
-    image: ghcr.io/navikt/mock-oauth2-server:6.1.5
+    image: ghcr.io/navikt/mock-oauth2-server:8.1.0
     network_mode: service:emulator
     depends_on: [emulator]
     environment:
