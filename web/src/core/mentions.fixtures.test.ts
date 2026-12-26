@@ -36,7 +36,11 @@ describe('the mention picker, against the same cases', () => {
       for (let caret = 1; caret <= body.length; caret++) {
         const typing = mentionAt(body, caret);
         // A whole name: the caret at its end, and the name not ending in a mark.
-        const whole = typing && /[\p{L}\p{N}]$/u.test(typing.query);
+        // The last whole character, not `$` after the class: Node 26's engine misses an astral
+        // letter there (it looks one unit back and finds half of the pair).
+        if (!typing) continue;
+        const last = [...typing.query].at(-1);
+        const whole = last !== undefined && /^[\p{L}\p{N}]$/u.test(last);
         if (whole && !goesOn.test(body.slice(caret))) {
           offered.push(typing.query);
         }

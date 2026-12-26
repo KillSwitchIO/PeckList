@@ -24,11 +24,11 @@ Builds:
     sudo:
       - apt-get update
       - update-alternatives --set java /usr/lib/jvm/java-21-openjdk-amd64/bin/java
-      - curl -Lo /tmp/node.tar.gz https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.gz
-      - echo "061ec3e3062115705b56b51fa9cc330ab50d34b6969387d4e4b1a50c6809acc2  /tmp/node.tar.gz"
+      - curl -Lo /tmp/node.tar.gz https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-x64.tar.gz
+      - echo "1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0a662cd  /tmp/node.tar.gz"
         | sha256sum -c -
       - tar xzf /tmp/node.tar.gz -C /usr/local --strip-components=1 --no-same-owner
-      - corepack enable
+      - npm install -g corepack@0.37.0 && corepack enable
     gradle:
       - foss
     scandelete:

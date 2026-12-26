@@ -215,6 +215,6 @@ one the test server ran.
 - [ ] For F-Droid (a final release): the SHA-256 of
       `packages/generic/pecklist/X.Y.Z/pecklist-android-X.Y.Z.apk` matches the APK's line in the
       release's signed `SHA256SUMS` (anyone with Developer access or a pipeline token could write
-      that path), and the Node version in the F-Droid recipe is still the one `node:24-bookworm-slim`
-      gives (`docker run --rm node:24-bookworm-slim node -v`), with its checksum from nodejs.org.
+      that path), and the Node version in the F-Droid recipe is still the one `node:26-bookworm-slim`
+      gives (`docker run --rm node:26-bookworm-slim node -v`), with its checksum from nodejs.org.
 - [ ] A final release: the winget manifests from `winget-drafts` go to winget-pkgs as a pull request.

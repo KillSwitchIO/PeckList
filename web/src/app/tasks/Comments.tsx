@@ -205,7 +205,11 @@ function Composer({
     const at = typing.start + name.length;
     setText(next);
     setCaret(at);
-    requestAnimationFrame(() => field.current?.setSelectionRange(at, at));
+    // Once the new text is in the field. Not if more has been typed by then: the caret is
+    // already past it, and moving it back would put the next letters in front of those.
+    requestAnimationFrame(() => {
+      if (field.current?.value === next) field.current.setSelectionRange(at, at);
+    });
   };
   const submit = () => {
     if (!text.trim()) return;

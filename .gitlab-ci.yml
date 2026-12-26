@@ -35,7 +35,7 @@ stages:
 variables:
   RUNNER_TAG: homelab
   # Same images as the Dockerfile, so CI builds what the image builds.
-  NODE_IMAGE: node:24-bookworm-slim
+  NODE_IMAGE: node:26-bookworm-slim
   DOTNET_IMAGE: mcr.microsoft.com/dotnet/sdk:11.0
   DOCKER_IMAGE: docker:29
   IMAGE: $CI_REGISTRY_IMAGE
@@ -137,7 +137,7 @@ default:
       paths: [.pnpm-store]
       policy: pull
   before_script:
-    - corepack enable
+    - npm install -g corepack@0.37.0 && corepack enable
     - pnpm config set store-dir "$PNPM_STORE_DIR"
     - pnpm install --frozen-lockfile
 
@@ -1228,7 +1228,7 @@ deploy-demo:
 # The same docs as wiki pages (scripts/wiki-pages.mjs), for reading inside GitLab.
 wiki:
   extends: .node
-  image: node:24-bookworm
+  image: node:26-bookworm
   stage: publish
   needs: [docs]
   timeout: 10m
@@ -1299,7 +1299,7 @@ web-browser-tests:
 # number follows the rule in pnpm release; RELEASE_VERSION names another, such as a pre-release.
 prepare-release:
   extends: .node
-  image: node:24-bookworm
+  image: node:26-bookworm
   stage: release
   needs: [e2e-server]
   timeout: 15m
@@ -1321,7 +1321,7 @@ prepare-release:
 
 # What keeps a release merge request honest, since it runs no test suites (scripts/release-guard.mjs).
 release-guard:
-  image: node:24-bookworm
+  image: node:26-bookworm
   stage: check
   needs: []
   timeout: 5m

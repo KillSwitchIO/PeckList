@@ -5,7 +5,7 @@ For development, or a platform without a download (macOS, Linux on another archi
 ## Needs
 
 - [.NET 11 SDK](https://dotnet.microsoft.com/download)
-- [Node.js 24](https://nodejs.org/) with pnpm (`corepack enable`)
+- [Node.js 26](https://nodejs.org/) with pnpm (`npm install -g corepack && corepack enable`: Node no longer ships corepack)
 - git
 
 [mise](https://mise.jdx.dev/) installs the exact versions from `mise.toml`: `mise install`.

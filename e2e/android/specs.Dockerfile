@@ -1,10 +1,10 @@
 # The Android specs' runner (WebdriverIO), as a compose service in the emulator's network
 # (e2e/android/compose.yml, profile "specs"), so CI and a laptop run them the same way and reach
 # Appium and the server at 127.0.0.1. Installs only the e2e package, from the lockfile.
-FROM node:24-bookworm-slim
+FROM node:26-bookworm-slim
 WORKDIR /repo
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 SKIP_INSTALL_SIMPLE_GIT_HOOKS=1 CI=true
-RUN corepack enable
+RUN npm install -g corepack@0.37.0 && corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY web/package.json web/
 COPY mobile/package.json mobile/

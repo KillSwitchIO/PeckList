@@ -102,7 +102,7 @@ describe('pulling up the comments and history (R-FB-109)', () => {
     });
     // Straight from the browser, as a real finger is, not wrapped in a test's act().
     bar.dispatchEvent(createEvent.touchEnd(bar, lift()));
-    expect(glideAsItMoved).toContain(`${PULL_SETTLE_MS}ms`);
+    expect(glideAsItMoved).toContain(`${PULL_SETTLE_MS / 1000}s`);
     await waitFor(() => expect(screen.queryByRole('dialog', PANEL)).toBeNull());
   });
 
@@ -116,7 +116,8 @@ describe('pulling up the comments and history (R-FB-109)', () => {
     // Once a scroll has begun, Chrome reports moves it will not let be stopped, about 200 ms apart.
     fireEvent(bar, createEvent.touchMove(bar, { ...touch(600), cancelable: false }));
     expect(root.style.getPropertyValue('--pull-ease')).toBe('200ms');
-    expect(getComputedStyle(screen.getByRole('dialog', PANEL)).transition).toContain('--pull-ease');
+    // The sheet's own transition takes that time: the style read back is the worked-out one.
+    expect(getComputedStyle(screen.getByRole('dialog', PANEL)).transition).toContain('0.2s');
     fireEvent.touchEnd(bar, lift());
   });
 
@@ -132,7 +133,8 @@ describe('pulling up the comments and history (R-FB-109)', () => {
     // Long enough for the old slide back to have ended: the sheet is still under the finger.
     await wait(PULL_SETTLE_MS + 100);
     const panel = screen.getByRole('dialog', PANEL);
-    expect(getComputedStyle(panel).transform).toContain('--pull-px');
+    // Still placed by the pull, some way up from closed.
+    expect(getComputedStyle(panel).transform).toMatch(/translateY\(calc\(100% - [1-9]\d*px\)\)/);
     fireEvent.touchEnd(bar, lift());
     await waitFor(() => expect(screen.queryByRole('dialog', PANEL)).toBeNull());
   });

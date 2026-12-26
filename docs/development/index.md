@@ -18,7 +18,7 @@ the house style, the checks and the shared pieces to reach for are in [Coding st
 
 ## Setting up
 
-Node.js 24 with pnpm, and the .NET 11 SDK. [mise](https://mise.jdx.dev/) installs both from
+Node.js 26 with pnpm, and the .NET 11 SDK. [mise](https://mise.jdx.dev/) installs both from
 `mise.toml`: `mise install`. Docker for the PostgreSQL and CalDAV tests and the image (or set
 `PECKLIST_TEST_POSTGRES` to a connection string for a PostgreSQL server the tests may create
 databases on, and `PECKLIST_TEST_CALDAV` to the address of a Radicale server with sign-in turned off, such as
