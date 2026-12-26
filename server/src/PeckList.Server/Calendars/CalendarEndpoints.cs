@@ -201,7 +201,7 @@ public static class CalendarEndpoints
             var link = NewLink(Ids.NewUlid(time), account, made, CalendarModes.Sync, request.TagId, request.ListId, true);
             await store.SaveLinkAsync(link, cancellation);
             await runs.QueueAsync(link.Id, cancellation);
-            return Results.Created($"/api/calendars/{link.Id}", View((await store.LinkAsync(link.Id, cancellation))!, runs));
+            return Results.Created($"/api/calendars/{link.Id}", await ViewAsync(store, runs, link.Id, cancellation));
         }).Doc<CalendarLinkView>("Make a new calendar in the account, synced with a tag", StatusCodes.Status201Created).Refuses(400, 404, 502);
 
         calendars.MapPut("/{linkId}", async (string linkId, CalendarLinkRequest request, ClaimsPrincipal user, ICalendarStore store, CalendarRuns runs,
@@ -268,14 +268,14 @@ public static class CalendarEndpoints
             if (changed.Mode == CalendarModes.Off) await channels.StopAsync(link, cancellation);
             // Queued, not run here: a first sync can outlast the request (PL-134 live test).
             if ((restart || resume) && changed.Mode != CalendarModes.Off) await runs.QueueAsync(link.Id, cancellation);
-            return Results.Ok(View((await store.LinkAsync(link.Id, cancellation))!, runs));
+            return Results.Ok(await ViewAsync(store, runs, link.Id, cancellation));
         }).Doc<CalendarLinkView>("Choose how a calendar is used: off, show events, or sync with a tag").Refuses(400, 404);
 
         calendars.MapPost("/{linkId}/sync", async (string linkId, ClaimsPrincipal user, ICalendarStore store, CalendarRuns runs, CancellationToken cancellation) =>
         {
             if (await store.LinkAsync(linkId, cancellation) is not { } link || link.AccountId != user.UserId()) return Results.NotFound();
             await runs.QueueAsync(linkId, cancellation);
-            return Results.Ok(View((await store.LinkAsync(linkId, cancellation))!, runs));
+            return Results.Ok(await ViewAsync(store, runs, linkId, cancellation));
         }).RequireRateLimiting(SyncNowRateLimit).Doc<CalendarLinkView>("Sync a calendar now").Refuses(404, 429);
 
         calendars.MapGet("/{linkId}/import-preview", async (string linkId, ClaimsPrincipal user, ICalendarStore store, CalendarSync engine, ILogger<CalendarSync> logger,
@@ -422,18 +422,28 @@ public static class CalendarEndpoints
     private static async Task<IReadOnlyList<CalendarAccountView>> AccountViewsAsync(string userId, ICalendarStore store, CalendarSync engine, CalendarRuns runs,
         CancellationToken cancellation)
     {
+        var syncing = runs.SyncingNow();
         var links = (await store.LinksAsync(userId, cancellation)).ToLookup(each => each.CalendarAccountId, StringComparer.Ordinal);
         return [.. (await store.AccountsAsync(userId, cancellation)).Select(account => new CalendarAccountView(
             account.Id, account.Provider, account.Name, account.ServerUrl, account.Username, account.Status, account.Problem,
             engine.Provider(account.Provider)?.Capabilities.CreateCalendar == true,
-            [.. links[account.Id].Select(link => View(link, runs))]))];
+            [.. links[account.Id].Select(link => View(link, syncing.Contains(link.Id)))]))];
     }
 
-    internal static CalendarLinkView View(CalendarLink link, CalendarRuns runs)
+    /// <summary>A link as it is now, for showing: whether it is syncing is looked at before the link is read (see <see cref="CalendarRuns.SyncingNow"/>).</summary>
+    internal static async Task<CalendarLinkView> ViewAsync(ICalendarStore store, CalendarRuns runs, string linkId, CancellationToken cancellation)
+    {
+        var syncing = runs.IsSyncing(linkId);
+        return View((await store.LinkAsync(linkId, cancellation))!, syncing);
+    }
+
+    internal static CalendarLinkView View(CalendarLink link, CalendarRuns runs) => View(link, runs.IsSyncing(link.Id));
+
+    private static CalendarLinkView View(CalendarLink link, bool syncing)
     {
         var guard = link.PauseReason == CalendarPause.DeleteGuard ? CalendarJson.FromJson<CalendarGuard>(link.PauseDetail) : null;
         return new(link.Id, link.Name, link.Color, link.ReadOnly, link.Mode, link.TagId, link.ListId, link.MadeByPeckList, link.SyncedAt, link.Problem, link.NextAttempt,
-            runs.IsSyncing(link.Id), link.PausedAt, link.PauseReason, guard?.Events, guard?.Tasks, link.Mode == CalendarModes.Off ? link.ItemsTagId : null);
+            syncing, link.PausedAt, link.PauseReason, guard?.Events, guard?.Tasks, link.Mode == CalendarModes.Off ? link.ItemsTagId : null);
     }
 
     /// <summary>The kinds people can connect here: CalDAV when the server has it, Google when a client is set up and its name is free.</summary>
