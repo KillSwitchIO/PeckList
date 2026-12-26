@@ -3,7 +3,7 @@
 #   docker build -f src/PeckList.Keys/Dockerfile -t pecklist-keys server
 # Settings are in src/PeckList.Keys/KeySettings.cs; keep /data (the issued keys) on a volume. It listens on 8080.
 
-FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 ARG TARGETARCH
 WORKDIR /src
 COPY global.json Directory.Build.props Directory.Packages.props ./
@@ -18,7 +18,7 @@ RUN dotnet publish src/PeckList.Keys/PeckList.Keys.csproj -c Release -a $TARGETA
 # so /data and /secrets volumes start out writable by the app user (1654).
 RUN mkdir -p /folders/data /folders/secrets
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled
+FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled
 LABEL org.opencontainers.image.title="PeckList supporter key service" \
       org.opencontainers.image.source="https://gitlab.com/killswitch10/pecklist"
 WORKDIR /app

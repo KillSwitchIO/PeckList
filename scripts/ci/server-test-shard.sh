@@ -32,7 +32,7 @@ run() { # project, then runner arguments
   project=$1
   shift
   echo "== $project (shard $shard)"
-  (cd "tests/$project" && dotnet "bin/Release/net10.0/$project.dll" -maxthreads "$threads" "$@") || status=1
+  (cd "tests/$project" && dotnet "bin/Release/net11.0/$project.dll" -maxthreads "$threads" "$@") || status=1
 }
 
 if [ "$shard" = 3 ]; then

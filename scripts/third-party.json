@@ -7,7 +7,16 @@
     "Android ones against the build files. Every license must be in allowed: ones the AGPL-3.0 can",
     "take in. A new license needs a look before it goes on that list."
   ],
-  "allowed": ["0BSD", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT", "PostgreSQL"],
+  "allowed": [
+    "0BSD",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "MIT",
+    "PostgreSQL",
+    "Public domain"
+  ],
   "nuget": {
     "Acornima": "BSD-3-Clause",
     "Dapper": "Apache-2.0",
@@ -26,10 +35,8 @@
     "Microsoft.Data.Sqlite": "MIT",
     "Microsoft.Data.Sqlite.Core": "MIT",
     "Microsoft.Extensions.AI.Abstractions": "MIT",
-    "Microsoft.Extensions.DependencyInjection.Abstractions": "MIT",
     "Microsoft.Extensions.Hosting.Systemd": "MIT",
     "Microsoft.Extensions.Hosting.WindowsServices": "MIT",
-    "Microsoft.Extensions.Logging.Abstractions": "MIT",
     "Microsoft.IdentityModel.Abstractions": "MIT",
     "Microsoft.IdentityModel.JsonWebTokens": "MIT",
     "Microsoft.IdentityModel.Logging": "MIT",
@@ -44,9 +51,10 @@
     "ModelContextProtocol.Core": "Apache-2.0",
     "Npgsql": "PostgreSQL",
     "NSec.Cryptography": "MIT",
+    "SQLite": "Public domain",
     "SQLitePCLRaw.bundle_e_sqlite3": "Apache-2.0",
+    "SQLitePCLRaw.config.e_sqlite3": "Apache-2.0",
     "SQLitePCLRaw.core": "Apache-2.0",
-    "SQLitePCLRaw.lib.e_sqlite3": "Apache-2.0",
     "SQLitePCLRaw.provider.e_sqlite3": "Apache-2.0",
     "Swashbuckle.AspNetCore.SwaggerUI": "MIT",
     "System.IdentityModel.Tokens.Jwt": "MIT",
@@ -65,7 +73,6 @@
     "org.apache.cordova:framework": "Apache-2.0"
   },
   "platform": {
-    ".NET runtime and ASP.NET Core": "MIT",
-    "SQLite (inside SQLitePCLRaw.lib.e_sqlite3)": "Public domain"
+    ".NET runtime and ASP.NET Core": "MIT"
   }
 }

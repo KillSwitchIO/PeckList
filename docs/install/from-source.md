@@ -4,7 +4,7 @@ For development, or a platform without a download (macOS, Linux on another archi
 
 ## Needs
 
-- [.NET 10 SDK](https://dotnet.microsoft.com/download)
+- [.NET 11 SDK](https://dotnet.microsoft.com/download)
 - [Node.js 24](https://nodejs.org/) with pnpm (`corepack enable`)
 - git
 

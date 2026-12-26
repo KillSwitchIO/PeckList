@@ -9,7 +9,7 @@
 # The names here carry no version: the release adds it to what people download, and keeps these
 # names as its "latest" links (scripts/ci/release-page.mjs).
 #   scripts/package.sh <version> [rid ...]     default rids: linux-x64 linux-arm64 win-x64 win-arm64
-# Needs: the .NET 10 SDK, the web build in web/dist (pnpm build), zip for Windows archives, and nfpm
+# Needs: the .NET 11 SDK, the web build in web/dist (pnpm build), zip for Windows archives, and nfpm
 # for the deb and rpm packages (skipped without it, unless LINUX_PACKAGES=1 makes it required).
 # Set REVISION to the commit to stamp it into `pecklist --version`. The upgrade test starts from the
 # latest release's real packages (scripts/ci/package-previous.sh), not from anything built here.

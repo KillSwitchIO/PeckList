@@ -36,7 +36,7 @@ variables:
   RUNNER_TAG: homelab
   # Same images as the Dockerfile, so CI builds what the image builds.
   NODE_IMAGE: node:24-bookworm-slim
-  DOTNET_IMAGE: mcr.microsoft.com/dotnet/sdk:10.0
+  DOTNET_IMAGE: mcr.microsoft.com/dotnet/sdk:11.0
   DOCKER_IMAGE: docker:29
   IMAGE: $CI_REGISTRY_IMAGE
   # Images with the tools some jobs need, built from ci/*.Dockerfile by the ci-images job.
