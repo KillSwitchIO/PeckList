@@ -4,6 +4,13 @@ All notable changes to PeckList. Each release adds its section from [Conventiona
 with `pnpm release`; the version follows [Semantic Versioning](https://semver.org/). Before 1.0.0 a
 minor release may break things; every break is listed under **Breaking changes** with what to do.
 
+## [0.18.1-rc.3] - 2026-12-26
+
+### Fixed
+
+- Close sharing, restore and import gaps from the second review
+- **web:** Imports of huge or hostile files
+
 ## [0.18.1-rc.2] - 2026-12-25
 
 ### Fixed
