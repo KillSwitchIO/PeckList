@@ -7,13 +7,14 @@
 
 import { COLOR_FAMILIES } from '../palette.ts';
 import { MAX_REMINDERS } from '../reminders.ts';
-import { isLive, putEntity } from '../collections.ts';
+import { getEntity, isLive, putEntity } from '../collections.ts';
+import { keyBetween } from '../ordering.ts';
 import { createList, deleteList, inboxList } from '../lists.ts';
 import { canEditList, myRole } from '../sharing.ts';
 import type { OpContext } from '../ops.ts';
 import { parseRule } from '../recurrence.ts';
 import { createTag, deleteTag, findTagByName, normalizeTagName } from '../tags.ts';
-import { createTask, deleteTask, MAX_SUBTASK_DEPTH, updateTask } from '../tasks.ts';
+import { createTask, deleteTask, MAX_SUBTASK_DEPTH, siblings, updateTask } from '../tasks.ts';
 import type { Id, Task, WorkspaceFile } from '../types.ts';
 import type { ImportedTask, ImportNote, ImportPlan } from './model.ts';
 
@@ -78,21 +79,39 @@ const colorFor = (index: number) => {
   return swatches[index % swatches.length]!.hex;
 };
 
+/**
+ * A task's ancestors still to be worked out, nearest first, ending at one already known, at a
+ * parent missing from the file, or where the chain comes back on itself. Walked in a loop: a file
+ * can chain tens of thousands of subtasks, deeper than a function may call itself.
+ */
+function unknownAbove(
+  task: ImportedTask,
+  byKey: ReadonlyMap<string, ImportedTask>,
+  known: (key: string) => boolean,
+): ImportedTask[] {
+  const chain: ImportedTask[] = [];
+  const seen = new Set<string>();
+  let at: ImportedTask | undefined = task;
+  while (at && !known(at.key) && !seen.has(at.key)) {
+    seen.add(at.key);
+    chain.push(at);
+    at = at.parentKey ? byKey.get(at.parentKey) : undefined;
+  }
+  return chain;
+}
+
 /** Each task's depth under its parents within the plan (0 for top level). */
 function depths(tasks: readonly ImportedTask[]): Map<string, number> {
   const byKey = new Map(tasks.map((task) => [task.key, task]));
   const found = new Map<string, number>();
-  const depthOf = (task: ImportedTask, seen: Set<string>): number => {
-    const known = found.get(task.key);
-    if (known !== undefined) return known;
-    const parent = task.parentKey ? byKey.get(task.parentKey) : undefined;
-    // A parent missing from the file, or a loop: top level.
-    const depth =
-      parent && !seen.has(parent.key) ? depthOf(parent, new Set(seen).add(task.key)) + 1 : 0;
-    found.set(task.key, depth);
-    return depth;
-  };
-  for (const task of tasks) depthOf(task, new Set());
+  for (const task of tasks) {
+    const chain = unknownAbove(task, byKey, (key) => found.has(key));
+    // From the top of the chain down. A parent missing from the file, or a loop: top level.
+    for (const each of chain.reverse()) {
+      const above = each.parentKey ? found.get(each.parentKey) : undefined;
+      found.set(each.key, above === undefined ? 0 : above + 1);
+    }
+  }
   return found;
 }
 
@@ -103,31 +122,47 @@ function depths(tasks: readonly ImportedTask[]): Map<string, number> {
 function statuses(tasks: readonly ImportedTask[]) {
   const byKey = new Map(tasks.map((task) => [task.key, task]));
   const found = new Map<string, Pick<ImportedTask, 'status' | 'completedAt'>>();
-  const statusOf = (
-    task: ImportedTask,
-    seen: Set<string>,
-  ): Pick<ImportedTask, 'status' | 'completedAt'> => {
-    const known = found.get(task.key);
-    if (known) return known;
-    let result: Pick<ImportedTask, 'status' | 'completedAt'> = {
-      status: task.status,
-      completedAt: task.completedAt ?? null,
-    };
-    const parent = task.parentKey ? byKey.get(task.parentKey) : undefined;
-    if (task.status === 'open' && parent && !seen.has(parent.key)) {
-      const above = statusOf(parent, new Set(seen).add(task.key));
-      if (above.status !== 'open') result = above;
+  for (const task of tasks) {
+    const chain = unknownAbove(task, byKey, (key) => found.has(key));
+    for (const each of chain.reverse()) {
+      const above = each.parentKey ? found.get(each.parentKey) : undefined;
+      found.set(
+        each.key,
+        each.status === 'open' && above && above.status !== 'open'
+          ? above
+          : { status: each.status, completedAt: each.completedAt ?? null },
+      );
     }
-    found.set(task.key, result);
-    return result;
-  };
-  for (const task of tasks) statusOf(task, new Set());
+  }
   return found;
 }
 
+/** The longest title or list name an import keeps: a file can hold megabytes in one cell. */
+const MAX_NAME = 1000;
+
+/** Whether a local date or date and time is one a calendar and a clock have. */
+function real(value: string): boolean {
+  const [date, time] = value.split('T') as [string, string | undefined];
+  const [year, month, day] = date.split('-').map(Number) as [number, number, number];
+  const made = new Date(Date.UTC(year, month - 1, day));
+  if (made.getUTCFullYear() !== year || made.getUTCMonth() !== month - 1) return false;
+  if (made.getUTCDate() !== day) return false;
+  if (time === undefined) return true;
+  const [hours, minutes] = time.split(':').map(Number) as [number, number];
+  return hours < 24 && minutes < 60;
+}
+
+/** A schedule as the file has it, or none when its start or end is on no calendar. */
+const realSchedule = (schedule: ImportedTask['schedule']) =>
+  schedule && real(schedule.start) && (schedule.end === null || real(schedule.end))
+    ? schedule
+    : null;
+
+const realDue = (due: ImportedTask['due']) => (due && real(due.at) ? due : null);
+
 /** A title for a task that has none: its notes' first line. */
 const titleOf = (task: ImportedTask) =>
-  task.title.trim() ||
+  task.title.trim().slice(0, MAX_NAME) ||
   (task.notes ?? '')
     .split(/\r?\n/)
     .map((line) => line.replace(/^\s*(?:[-*+]\s+)?(?:\[[ xX]\]\s+)?/, '').trim())
@@ -254,7 +289,7 @@ export function applyImport(
       return;
     }
     const made = createList(ctx, ws, {
-      name: each.name.trim() || 'Imported',
+      name: each.name.trim().slice(0, MAX_NAME) || 'Imported',
       color: each.color ?? colorFor(index),
     });
     ws = made.workspace;
@@ -290,6 +325,7 @@ export function applyImport(
   const fallback = inboxList(ws).id;
   const closed = statuses(plan.tasks);
   let added = 0;
+  const ends = new Map<string, string | null>();
   for (const task of ordered) {
     const here = already.get(task.key);
     if (here) {
@@ -302,14 +338,27 @@ export function applyImport(
     const recurrence = task.recurrence && parseRule(task.recurrence) ? task.recurrence : null;
     // Tags first: making one changes `ws`, which createTask must see.
     const taskTags = (task.tags ?? []).map(tagId).filter((id): id is Id => id !== null);
+    const listId = listIds.get(task.listKey) ?? fallback;
+    // The end of its list (or of its parent's subtasks) is looked up once, then counted on from.
+    const among = parentId ? `task:${parentId}` : `list:${listId}`;
+    const last = ends.has(among)
+      ? ends.get(among)!
+      : (siblings(
+          ws,
+          parentId ? getEntity(ws, 'tasks', parentId)!.listId : listId,
+          parentId ?? null,
+        ).at(-1)?.order ?? null);
+    const order = keyBetween(last, null);
+    ends.set(among, order);
     const made = createTask(ctx, ws, {
       title: titleOf(task),
-      listId: listIds.get(task.listKey) ?? fallback,
+      listId,
+      order,
       ...(parentId ? { parentId } : {}),
       notes: task.notes ?? '',
       priority: task.priority,
-      schedule: task.schedule ?? null,
-      due: task.due ?? null,
+      schedule: realSchedule(task.schedule),
+      due: realDue(task.due),
       tags: taskTags,
       ...(task.reminders?.length ? { reminders: task.reminders.slice(0, MAX_REMINDERS) } : {}),
       recurrence,

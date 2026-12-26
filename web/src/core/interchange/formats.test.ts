@@ -12,7 +12,7 @@ import { parseCsv, toCsv } from './csv.ts';
 import { dateReader, ruleWords, scheduleWords } from './dateText.ts';
 import { parseGoogleTasks } from './googleTasks.ts';
 import { exportIcal, parseIcal } from './ical.ts';
-import type { ImportPlan } from './model.ts';
+import { withoutAttachments, type ImportPlan } from './model.ts';
 import { exportOutlook, parseOutlook } from './outlook.ts';
 import { exportThings, THINGS_BATCH, thingsUrl } from './things.ts';
 import { parseTickTick } from './ticktick.ts';
@@ -699,5 +699,83 @@ describe('a time zone this device does not know', () => {
     expect(ical.kind === 'files' && ical.files[0]!.text).toContain('Call the lander');
     // What is kept is not changed by exporting it.
     expect(ws.entities.tasks[0]!.schedule!.timeZone).toBe('Mars/Phobos');
+  });
+});
+
+// 2026-12-25 review: what a file made to hurt, or just a very big one, did to the import.
+describe('files that are huge or wrong on purpose', () => {
+  const bare = (tasks: ImportPlan['tasks']): ImportPlan => ({
+    source: 'ical',
+    lists: [{ key: 'L', name: 'Long', inbox: false }],
+    tasks,
+    notes: {},
+  });
+  const one = (key: string, parentKey: string | null = null): ImportPlan['tasks'][number] => ({
+    key,
+    listKey: 'L',
+    parentKey,
+    title: key,
+    status: 'open',
+    priority: 0,
+  });
+
+  it('a chain of subtasks thousands deep, leaf first, is summed up and lands without a crash', () => {
+    const deep = 30_000;
+    const tasks = Array.from({ length: deep }, (_, index) =>
+      one(`t${deep - index}`, index === deep - 1 ? null : `t${deep - index - 1}`),
+    );
+    expect(planSummary(bare(tasks)).notes.tooDeep).toBe(deep - 1 - 5);
+    expect(landed(bare(tasks.slice(-200))).ws.entities.tasks.length).toBeGreaterThanOrEqual(200);
+  });
+
+  it('many tasks in one list land in their order, in seconds', () => {
+    const count = 10000;
+    const ctx = testContext();
+    const began = performance.now();
+    const out = applyImport(
+      ctx,
+      createWorkspace(ctx),
+      bare(Array.from({ length: count }, (_, index) => one(`t${index}`))),
+      { intoSameNamed: true },
+    );
+    const took = performance.now() - began;
+    const titles = out.workspace.entities.tasks
+      .filter((each) => each.title.startsWith('t'))
+      .sort((a, b) => (a.order < b.order ? -1 : a.order > b.order ? 1 : 0))
+      .map((each) => each.title);
+    expect(titles).toHaveLength(count);
+    expect(titles.slice(0, 3)).toEqual(['t0', 't1', 't2']);
+    expect(titles.at(-1)).toBe(`t${count - 1}`);
+    expect(took).toBeLessThan(8000);
+  });
+
+  it('a cell of unfinished attachment marks is read at once', () => {
+    const plan = bare([]);
+    const began = performance.now();
+    withoutAttachments(plan, '!['.repeat(60_000));
+    withoutAttachments(plan, '[[file {'.repeat(20_000));
+    expect(performance.now() - began).toBeLessThan(1500);
+    expect(withoutAttachments(plan, '![image](0123456789abcdef01234567/receipt.jpg)')).toBe(
+      '📎 receipt.jpg (attachment not imported)',
+    );
+  });
+
+  it('a date that is on no calendar comes in as no date, and a title of megabytes is cut', () => {
+    const impossible = {
+      ...one('odd'),
+      title: 'x'.repeat(50_000),
+      schedule: { start: '2026-13-45', end: null, allDay: true, timeZone: 'UTC' },
+      due: { at: '2026-02-31T25:61', allDay: false, timeZone: 'UTC' },
+    };
+    const fine = {
+      ...one('fine'),
+      schedule: { start: '2026-02-28T09:30', end: null, allDay: false, timeZone: 'UTC' },
+    };
+    const { ws, task } = landed(bare([impossible, fine] as ImportPlan['tasks']));
+    const odd = ws.entities.tasks.find((each) => each.title.startsWith('xxx'))!;
+    expect(odd.schedule).toBeNull();
+    expect(odd.due).toBeNull();
+    expect(odd.title.length).toBeLessThanOrEqual(1000);
+    expect(task('fine').schedule?.start).toBe('2026-02-28T09:30');
   });
 });

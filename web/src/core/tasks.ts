@@ -46,6 +46,11 @@ export interface TaskInput {
   recurrence?: string | null;
   /** Place directly after this sibling instead of at the end */
   afterId?: Id | null;
+  /**
+   * Its place among its siblings, worked out by a caller that makes thousands at once (an import):
+   * finding the end of the list again for each one made a big import take minutes.
+   */
+  order?: string;
 }
 
 /** Subtask levels below a top-level task (R-TASK-03 asks for at least 3). */
@@ -204,16 +209,17 @@ export function createTask(
   if (parent && taskDepth(workspace, parent.id) + 1 > MAX_SUBTASK_DEPTH) {
     throw new Error('subtasks are nested too deep');
   }
-  const peers = siblings(workspace, listId, parentId);
+  const peers = input.order === undefined ? siblings(workspace, listId, parentId) : [];
   const afterIndex = input.afterId ? peers.findIndex((peer) => peer.id === input.afterId) : -1;
   const before = afterIndex >= 0 ? peers[afterIndex]!.order : null;
   const next = afterIndex >= 0 ? (peers[afterIndex + 1]?.order ?? null) : null;
   // Imported lists can hold two tasks with the same key: nothing fits between them, so the new
   // one goes just past both rather than failing.
   const order =
-    before !== null
+    input.order ??
+    (before !== null
       ? keyBetween(before, next !== null && next > before ? next : null)
-      : keyBetween(lastOrder(peers), null);
+      : keyBetween(lastOrder(peers), null));
   let tags = {};
   // A subtask starts with its parent's tags (its list comes from the parent too).
   const tagIds = new Set([...(input.tags ?? []), ...(parent ? members(parent.tags) : [])]);
