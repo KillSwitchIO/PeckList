@@ -28,9 +28,9 @@ The production packages of the web app, which the server and the Android app als
 
 The .NET packages the server projects use.
 
-### MIT (32)
+### MIT (30)
 
-`BouncyCastle.Cryptography`, `Fido2`, `Fido2.Models`, `Lib.Net.Http.EncryptedContentEncoding`, `Lib.Net.Http.WebPush`, `MailKit`, `MessageFormat`, `Microsoft.AspNetCore.Authentication.OpenIdConnect`, `Microsoft.AspNetCore.OpenApi`, `Microsoft.Bcl.Cryptography`, `Microsoft.Bcl.Memory`, `Microsoft.Data.Sqlite`, `Microsoft.Data.Sqlite.Core`, `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.DependencyInjection.Abstractions`, `Microsoft.Extensions.Hosting.Systemd`, `Microsoft.Extensions.Hosting.WindowsServices`, `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.IdentityModel.Abstractions`, `Microsoft.IdentityModel.JsonWebTokens`, `Microsoft.IdentityModel.Logging`, `Microsoft.IdentityModel.Protocols`, `Microsoft.IdentityModel.Protocols.OpenIdConnect`, `Microsoft.IdentityModel.Tokens`, `Microsoft.NET.ILLink.Tasks`, `Microsoft.OpenApi`, `MimeKit`, `NSec.Cryptography`, `Swashbuckle.AspNetCore.SwaggerUI`, `System.IdentityModel.Tokens.Jwt`, `System.Security.Cryptography.Pkcs`, `System.ServiceProcess.ServiceController`
+`Fido2`, `Fido2.Models`, `Lib.Net.Http.EncryptedContentEncoding`, `Lib.Net.Http.WebPush`, `MailKit`, `MessageFormat`, `Microsoft.AspNetCore.Authentication.OpenIdConnect`, `Microsoft.AspNetCore.OpenApi`, `Microsoft.Bcl.Cryptography`, `Microsoft.Bcl.Memory`, `Microsoft.Data.Sqlite`, `Microsoft.Data.Sqlite.Core`, `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.DependencyInjection.Abstractions`, `Microsoft.Extensions.Hosting.Systemd`, `Microsoft.Extensions.Hosting.WindowsServices`, `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.IdentityModel.Abstractions`, `Microsoft.IdentityModel.JsonWebTokens`, `Microsoft.IdentityModel.Logging`, `Microsoft.IdentityModel.Protocols`, `Microsoft.IdentityModel.Protocols.OpenIdConnect`, `Microsoft.IdentityModel.Tokens`, `Microsoft.NET.ILLink.Tasks`, `Microsoft.OpenApi`, `MimeKit.Core`, `NSec.Cryptography`, `Swashbuckle.AspNetCore.SwaggerUI`, `System.IdentityModel.Tokens.Jwt`, `System.ServiceProcess.ServiceController`
 
 ### Apache-2.0 (8)
 

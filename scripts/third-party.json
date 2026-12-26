@@ -10,7 +10,6 @@
   "allowed": ["0BSD", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT", "PostgreSQL"],
   "nuget": {
     "Acornima": "BSD-3-Clause",
-    "BouncyCastle.Cryptography": "MIT",
     "Dapper": "Apache-2.0",
     "Fido2": "MIT",
     "Fido2.Models": "MIT",
@@ -39,7 +38,7 @@
     "Microsoft.IdentityModel.Tokens": "MIT",
     "Microsoft.NET.ILLink.Tasks": "MIT",
     "Microsoft.OpenApi": "MIT",
-    "MimeKit": "MIT",
+    "MimeKit.Core": "MIT",
     "ModelContextProtocol": "Apache-2.0",
     "ModelContextProtocol.AspNetCore": "Apache-2.0",
     "ModelContextProtocol.Core": "Apache-2.0",
@@ -51,7 +50,6 @@
     "SQLitePCLRaw.provider.e_sqlite3": "Apache-2.0",
     "Swashbuckle.AspNetCore.SwaggerUI": "MIT",
     "System.IdentityModel.Tokens.Jwt": "MIT",
-    "System.Security.Cryptography.Pkcs": "MIT",
     "System.ServiceProcess.ServiceController": "MIT"
   },
   "android": {
