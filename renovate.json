@@ -41,6 +41,11 @@
       "allowedVersions": "<2.5.0"
     },
     {
+      "description": "Npgsql 11 takes System.Diagnostics.DiagnosticSource 11, which the .NET 10 server must not carry: it waits for the move to .NET 11",
+      "matchPackageNames": ["Npgsql"],
+      "allowedVersions": "<11.0.0"
+    },
+    {
       "description": "MUI moves together",
       "matchPackageNames": ["@mui/**"],
       "groupName": "MUI"
