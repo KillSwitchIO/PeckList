@@ -4,6 +4,16 @@ All notable changes to PeckList. Each release adds its section from [Conventiona
 with `pnpm release`; the version follows [Semantic Versioning](https://semver.org/). Before 1.0.0 a
 minor release may break things; every break is listed under **Breaking changes** with what to do.
 
+## [0.19.0-rc.1] - 2026-12-26
+
+### Breaking changes
+
+- **deps:** Capacitor 9 (Android 8.0 or later). The Android app needs Android 8.0 or later (was 7.0).
+
+### chore
+
+- **deps:** Capacitor 9 (Android 8.0 or later)
+
 ## [0.18.1-rc.4] - 2026-12-26
 
 ### Fixed
