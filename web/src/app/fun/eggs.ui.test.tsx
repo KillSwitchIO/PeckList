@@ -118,6 +118,14 @@ describe('easter eggs in the app (R-FB-122)', () => {
     act(() => hatch('disco'));
     expect(await findLine('Disco!')).toBeInTheDocument();
     expect(document.body.classList.contains('pl-egg-disco')).toBe(true);
+    // The sign's colors jump: its animation is one the page has keyframes for.
+    const animation = [...document.querySelectorAll('[aria-hidden]')]
+      .map((el) => getComputedStyle(el).animationName)
+      .find((name) => name.startsWith('animation-'));
+    expect(animation).toBeDefined();
+    const css = [...document.querySelectorAll('style')].map((el) => el.textContent).join('');
+    expect(css).toContain(`@keyframes ${animation}`);
+    expect(css).toContain('80%{color:#A06CD5;}');
     await waitFor(() => expect(document.body.classList.contains('pl-egg-disco')).toBe(false), {
       timeout: 3500,
     });
