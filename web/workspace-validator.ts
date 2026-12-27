@@ -10,8 +10,11 @@ const resolved = `\0${id}`;
  * Ajv's ES module output still asks for its runtime helpers with `require(...).default` (the
  * string-length one, for maxLength). A production build turns that into an import, but the dev
  * server and Vitest's browser mode do not, and the module fails with "require is not defined".
- * So each becomes an import here; the helpers mark themselves as ES modules, so the default
- * import is their `default`.
+ * So each becomes an import here. The helpers are CommonJS that mark themselves as ES modules,
+ * and what a default import of one gives depends on who bundles it: the function (a production
+ * build, Vitest in Node), or the whole module with the function as its `default` (the dev
+ * server's dependency bundles since Vite 8, where the app then stopped at "func2 is not a
+ * function"). Either is taken.
  */
 export function asImports(code: string): string {
   const helpers: string[] = [];
@@ -21,7 +24,11 @@ export function asImports(code: string): string {
     helpers.push(path as string);
     return `ajvRuntime${helpers.length - 1}`;
   });
-  const imports = helpers.map((path, index) => `import ajvRuntime${index} from "${path}.js";`);
+  const imports = helpers.map(
+    (path, index) =>
+      `import ajvModule${index} from "${path}.js";\n` +
+      `const ajvRuntime${index} = typeof ajvModule${index} === "function" ? ajvModule${index} : ajvModule${index}.default;`,
+  );
   return [...imports, body].join('\n');
 }
 

@@ -246,7 +246,9 @@ public static class CalendarManagerEndpoints
         calendars.MapPost("/{linkId}/resume", async (string linkId, ClaimsPrincipal user, ICalendarStore store, CalendarRuns runs, CancellationToken cancellation) =>
         {
             if (await store.LinkAsync(linkId, cancellation) is not { } link || link.AccountId != user.UserId()) return Results.NotFound();
-            if (link.PausedAt is null) return Results.Ok(CalendarEndpoints.View(link, runs));
+            // Read again, after asking whether it is syncing: a run that ends in between must not
+            // show as finished beside the link as it was before (see ViewAsync).
+            if (link.PausedAt is null) return Results.Ok(await CalendarEndpoints.ViewAsync(store, runs, linkId, cancellation));
             await store.ResumeLinkAsync(linkId, allowDeletes: false, cancellation);
             await runs.QueueAsync(linkId, cancellation);
             return Results.Ok(await CalendarEndpoints.ViewAsync(store, runs, linkId, cancellation));

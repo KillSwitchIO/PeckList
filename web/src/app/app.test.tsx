@@ -241,6 +241,9 @@ describe('sidebar frame', () => {
     const mini = screen.getByRole('region', { name: 'Mini calendar' });
     await userEvent.click(within(mini).getByRole('button', { name: 'Show the whole month' }));
     expect(within(mini).getAllByRole('gridcell')).toHaveLength(42);
+    // Two months on: next month's six weeks still hold today in a month's last days (failed on
+    // 2026-12-27, a Sunday, where January's first row begins).
+    await userEvent.click(within(mini).getByRole('button', { name: 'Next month' }));
     await userEvent.click(within(mini).getByRole('button', { name: 'Next month' }));
     expect(within(mini).queryByRole('gridcell', { current: 'date' })).toBeNull();
     await userEvent.click(within(mini).getByRole('button', { name: 'Back to this month' }));

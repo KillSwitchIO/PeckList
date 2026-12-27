@@ -61,10 +61,15 @@ async function inflate(data: Uint8Array, cap: number): Promise<Uint8Array> {
   return out;
 }
 
-/** Every file in a zip archive (folders left out), within `limits`. */
+/**
+ * The files in a zip archive (folders left out), within `limits`. With `wanted`, only the entries
+ * whose names it takes are unpacked and counted: an archive of many things (a Google Takeout) is
+ * not held to the size of what nobody asked for.
+ */
 export async function readZip(
   bytes: Uint8Array,
   limits: ZipLimits = ZIP_LIMITS,
+  wanted: (name: string) => boolean = () => true,
 ): Promise<ZipEntry[]> {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const damaged = () => new Error('damaged zip archive');
@@ -96,7 +101,7 @@ export async function readZip(
     if (!inside(at + 46, nameLength)) throw damaged();
     const name = utf8.decode(bytes.subarray(at + 46, at + 46 + nameLength));
     at += 46 + nameLength + extraLength + commentLength;
-    if (name.endsWith('/')) continue;
+    if (name.endsWith('/') || !wanted(name)) continue;
     if (!inside(local, 30)) throw damaged();
     const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
     if (!inside(start, size)) throw damaged();

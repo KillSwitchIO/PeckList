@@ -643,6 +643,26 @@ describe('calendar', () => {
       );
     }
 
+    // In a month's last days Month is titled next month (the week holding the 1st counts as the
+    // new one) with today in its top row. Year and Days then opened on that month: on 27
+    // December 2026, a Sunday, Year showed 2027 with today nowhere in it.
+    it('opens on today from a Month that is titled next month in a month\u2019s last days', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+      vi.setSystemTime(new Date(2026, 11, 27, 12, 0));
+      await calendarWith();
+      const modes = await screen.findByRole('group', { name: 'Calendar view' });
+      expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('January 2027');
+      await userEvent.click(within(modes).getByRole('button', { name: 'Year' }));
+      expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('2026');
+      await userEvent.click(within(modes).getByRole('button', { name: 'Month' }));
+      await userEvent.click(within(modes).getByRole('button', { name: 'Days' }));
+      // Days begins on today, not on the 1st.
+      expect(document.querySelector('[data-cal-slots]')).toHaveAttribute(
+        'data-cal-slots',
+        '2026-12-27',
+      );
+    });
+
     it('draws the months near the view, says how busy each day is, and is remembered', async () => {
       const { today, modes } = await yearWith();
       const year = today.slice(0, 4);

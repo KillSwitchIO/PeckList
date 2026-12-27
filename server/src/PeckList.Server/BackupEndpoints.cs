@@ -94,7 +94,7 @@ public static class BackupEndpoints
         admin.MapPost("/users/restore", async (
             HttpRequest request, ClaimsPrincipal user, UserBackups users, Snapshots snapshots, CancellationToken cancellation) =>
         {
-            var form = await request.ReadFormAsync(cancellation);
+            var form = await RestoreFormAsync(request, cancellation);
             if (OpenBackup(form, snapshots) is not { } input) return NoBackup();
             await using (input)
             {
@@ -117,7 +117,7 @@ public static class BackupEndpoints
                     return Results.BadRequest(new AdminError("bad_backup", error.Message));
                 }
             }
-        }).Doc<UserRestoreResult>("Bring one person back as a backup had them (a safety backup is taken first)").Takes<UserRestoreForm>(contentType: "multipart/form-data").Refuses(StatusCodes.Status400BadRequest).RequirePermission(Permission.ManageBackups).DisableAntiforgery().Audited("backup.user-restored", targetRoute: null);
+        }).Doc<UserRestoreResult>("Bring one person back as a backup had them (a safety backup is taken first)").Takes<UserRestoreForm>(contentType: "multipart/form-data").Refuses(StatusCodes.Status400BadRequest).RequirePermission(Permission.ManageBackups).DisableAntiforgery().WithMetadata(AnySize).Audited("backup.user-restored", targetRoute: null);
 
         // The whole server back as a backup had it: checked now, restored at a restart (a safety
         // backup first). Devices notice the new epoch and start over from what the server has.
@@ -127,7 +127,7 @@ public static class BackupEndpoints
         {
             // Replacing the whole server (and the keys that sign sessions) needs someone signed in.
             if (user.ByKey()) return NotWithAKey("an API key cannot restore the whole server; sign in to do it");
-            if (OpenBackup(await request.ReadFormAsync(cancellation), snapshots) is not { } input) return NoBackup();
+            if (OpenBackup(await RestoreFormAsync(request, cancellation), snapshots) is not { } input) return NoBackup();
             await using (input)
             {
                 try
@@ -143,10 +143,20 @@ public static class BackupEndpoints
             request.HttpContext.Audit().Detail = $"safety backup {Path.GetFileName(safety)}; restarting";
             ServerApp.StopSoon(lifetime);
             return Results.Accepted(value: new RestoreStarted(Path.GetFileName(safety)));
-        }).Doc<RestoreStarted>("Restore the whole server from a backup at a restart (a safety backup is taken first); not with an API key", StatusCodes.Status202Accepted).Takes<RestoreForm>(contentType: "multipart/form-data").Refuses(StatusCodes.Status400BadRequest).RequirePermission(Permission.ManageSecurity).DisableAntiforgery().Audited("backup.server-restore-started", targetRoute: null);
+        }).Doc<RestoreStarted>("Restore the whole server from a backup at a restart (a safety backup is taken first); not with an API key", StatusCodes.Status202Accepted).Takes<RestoreForm>(contentType: "multipart/form-data").Refuses(StatusCodes.Status400BadRequest).RequirePermission(Permission.ManageSecurity).DisableAntiforgery().WithMetadata(AnySize).Audited("backup.server-restore-started", targetRoute: null);
 
         return admin;
     }
+
+    /// <summary>
+    /// A backup is as large as the server it came from, so the restore uploads are not held to the
+    /// web server's 30 MB body limit or the 128 MB limit on a form's files. Only an admin who may
+    /// manage backups gets as far as the body being read.
+    /// </summary>
+    private static readonly Microsoft.AspNetCore.Mvc.DisableRequestSizeLimitAttribute AnySize = new();
+
+    private static Task<IFormCollection> RestoreFormAsync(HttpRequest request, CancellationToken cancellation) =>
+        request.ReadFormAsync(new Microsoft.AspNetCore.Http.Features.FormOptions { MultipartBodyLengthLimit = long.MaxValue }, cancellation);
 
     private static IResult NotWithAKey(string message) =>
         Results.Json(new AdminError("not_with_a_key", message), statusCode: StatusCodes.Status403Forbidden);

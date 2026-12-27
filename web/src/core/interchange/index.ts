@@ -11,7 +11,7 @@ import { exportThings, type ThingsExport } from './things.ts';
 import { exportTickTick, parseTickTick } from './ticktick.ts';
 import { exportTodoist, parseTodoist } from './todoist.ts';
 import { parseCsv } from './csv.ts';
-import { isZip, readZip } from './zip.ts';
+import { isZip, readZip, ZIP_LIMITS } from './zip.ts';
 import { isTimeZone, localTimeZone } from '../dates.ts';
 
 export type ImportSource = Exclude<InterchangeSource, 'things'>;
@@ -72,17 +72,12 @@ async function textFiles(
   files: readonly { name: string; bytes: Uint8Array }[],
 ): Promise<{ name: string; text: string }[]> {
   const out: { name: string; text: string }[] = [];
+  // Takeout holds every Google product: only its Tasks. The rest is never unpacked.
+  const wanted = (name: string) =>
+    EXTENSIONS[source].test(name) && (source !== 'googleTasks' || /(^|\/)Tasks\//i.test(name));
   for (const file of files) {
-    const entries = isZip(file.bytes) ? await readZip(file.bytes) : [file];
-    for (const entry of entries) {
-      // Takeout holds every Google product: only its Tasks.
-      if (source === 'googleTasks' && isZip(file.bytes) && !/(^|\/)Tasks\//i.test(entry.name)) {
-        continue;
-      }
-      if (EXTENSIONS[source].test(entry.name) || !isZip(file.bytes)) {
-        out.push({ name: entry.name, text: decodeText(entry.bytes) });
-      }
-    }
+    const entries = isZip(file.bytes) ? await readZip(file.bytes, ZIP_LIMITS, wanted) : [file];
+    for (const entry of entries) out.push({ name: entry.name, text: decodeText(entry.bytes) });
   }
   if (!out.length) throw new ImportError('noFiles');
   return out;
@@ -109,8 +104,11 @@ function looksLike(name: string, text: string): ImportSource | null {
 export async function detectSource(
   files: readonly { name: string; bytes: Uint8Array }[],
 ): Promise<ImportSource | null> {
+  // In an archive, only files a source could read are unpacked to look at.
+  const readable = (name: string) =>
+    !/(^|\/)(__MACOSX|\.)/.test(name) && Object.values(EXTENSIONS).some((each) => each.test(name));
   for (const file of files) {
-    const entries = isZip(file.bytes) ? await readZip(file.bytes) : [file];
+    const entries = isZip(file.bytes) ? await readZip(file.bytes, ZIP_LIMITS, readable) : [file];
     for (const entry of entries) {
       if (/(^|\/)(__MACOSX|\.)/.test(entry.name)) continue;
       const found = looksLike(entry.name, decodeText(entry.bytes.subarray(0, 200_000)));
