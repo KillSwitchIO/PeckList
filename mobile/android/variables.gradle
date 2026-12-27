@@ -1,7 +1,11 @@
 ext {
     minSdkVersion = 26
     compileSdkVersion = 37
-    targetSdkVersion = 37
+    // 36 on purpose, below compileSdk. An app that targets 37 is cut off from every address on the
+    // local network on Android 17 until it declares and asks for ACCESS_LOCAL_NETWORK, and most
+    // PeckList servers are on one: the app then says "Could not reach that address" (the Appium run
+    // on the API 37 emulator, 2026-12-27). Raise it together with that permission and its asking.
+    targetSdkVersion = 36
     androidxActivityVersion = '1.13.0'
     androidxAppCompatVersion = '1.8.0'
     androidxCoordinatorLayoutVersion = '1.3.0'
