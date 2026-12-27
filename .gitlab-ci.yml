@@ -37,6 +37,10 @@ variables:
   # Same images as the Dockerfile, so CI builds what the image builds.
   NODE_IMAGE: node:26-bookworm-slim
   DOTNET_IMAGE: mcr.microsoft.com/dotnet/sdk:11.0
+  # The PostgreSQL the server tests run on: the oldest one PeckList supports
+  # (docs/configuration/database.md), so nothing newer than it slips into the SQL. The weekly run
+  # uses the newest instead (server-test's rules), to hear of a release that breaks something.
+  POSTGRES_IMAGE: postgres:15-alpine
   DOCKER_IMAGE: docker:29
   IMAGE: $CI_REGISTRY_IMAGE
   # Images with the tools some jobs need, built from ci/*.Dockerfile by the ci-images job.
@@ -339,7 +343,7 @@ server-test:
   # and the runner's shared storage busy, a flush stalled reads past Npgsql's 30 s timeout and failed
   # tests at random (the weekly pipeline of 2026-11-13).
   services:
-    - name: postgres:15-alpine
+    - name: $POSTGRES_IMAGE
       alias: postgres
       command:
         [
@@ -366,6 +370,9 @@ server-test:
     - *not-on-release-branch
     - *not-on-tag
     - *not-on-main
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      variables:
+        POSTGRES_IMAGE: postgres:19-alpine
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - server/**/*

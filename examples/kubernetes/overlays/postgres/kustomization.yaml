@@ -15,4 +15,4 @@ components:
 # PostgreSQL moves on its major version by hand: a new major needs a dump and restore.
 images:
   - name: postgres
-    newTag: 17-alpine
+    newTag: 19-alpine

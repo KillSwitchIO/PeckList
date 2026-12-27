@@ -31,14 +31,17 @@ services:
         condition: service_healthy
 
   db:
-    image: postgres:17-alpine
+    # A database made by an older PostgreSQL does not start on a newer major: keep the tag you
+    # began with, or move the data with pg_upgrade or a dump first.
+    image: postgres:19-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: pecklist
       POSTGRES_DB: pecklist
       POSTGRES_PASSWORD_FILE: /run/secrets/db_password
     volumes:
-      - db-data:/var/lib/postgresql/data
+      # PostgreSQL 18 and later keep their data in a folder per major under this path.
+      - db-data:/var/lib/postgresql
     secrets:
       - db_password
     healthcheck:
