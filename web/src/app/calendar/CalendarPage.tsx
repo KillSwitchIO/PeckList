@@ -40,6 +40,7 @@ import {
   localTimeZone,
   shiftMonths,
   timePart,
+  weekday,
 } from '../../core/dates.ts';
 import { findInbox } from '../../core/lists.ts';
 import { canEditTask } from '../../core/sharing.ts';
@@ -482,7 +483,15 @@ export function CalendarPage() {
   const switchMode = (next: CalendarMode) => {
     // Days and Year start where the month is looking; the month comes back to the day they left.
     if (mode === 'month' && view) {
-      setDate(view.month === today.slice(0, 7) ? today : `${view.month}-01`);
+      const first = `${view.month}-01`;
+      // A week holding the 1st already counts as the new month. With today in that week (a
+      // month's last days) Month is titled next month and still has today in its top row: Days
+      // and Year start from today then too, not from a 1st a week away or a year without today.
+      const daysBefore = (weekday(first) - weekStart + 7) % 7;
+      const lookingAtToday =
+        view.month === today.slice(0, 7) ||
+        (today < first && daysBetween(today, first) <= daysBefore);
+      setDate(lookingAtToday ? today : first);
     }
     if (next === 'month') setTarget({ date, seq: target.seq + 1 });
     setPrefs({ mode: next });

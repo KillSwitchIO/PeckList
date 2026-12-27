@@ -73,6 +73,29 @@ public sealed partial class AdminTests(ServerFixture fixture) : IClassFixture<Se
     [GeneratedRegex(@"\{[^}]+\}")]
     private static partial Regex RouteParameter();
 
+    /// <summary>
+    /// The web server's own 30 MB limit on a request answered a larger backup with an empty 413, so
+    /// a server past that size could not be restored from an upload. Only the web server holds to
+    /// the limit (not the test host), so what the two uploads declare is what is pinned here.
+    /// </summary>
+    [Fact]
+    public void The_restore_uploads_take_a_backup_of_any_size()
+    {
+        var restores = AdminEndpoints()
+            .Where(endpoint => endpoint.RoutePattern.RawText is "/api/admin/restore" or "/api/admin/users/restore")
+            .ToList();
+        Assert.Equal(2, restores.Count);
+        Assert.All(restores, endpoint =>
+        {
+            var limit = endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata>();
+            Assert.NotNull(limit);
+            Assert.Null(limit.MaxRequestBodySize);
+        });
+        // Nothing else under /api/admin lifts it.
+        Assert.Equal(2, AdminEndpoints().Count(endpoint =>
+            endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata>() is { MaxRequestBodySize: null }));
+    }
+
     [Fact]
     public async Task Every_admin_endpoint_names_a_permission_and_refuses_plain_users()
     {

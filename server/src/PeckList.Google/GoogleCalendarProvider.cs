@@ -52,11 +52,25 @@ public sealed partial class GoogleCalendarProvider(HttpClient http, IGoogleClien
     /// <summary>The OAuth endpoints with the same HTTP client and addresses, for the sign-in.</summary>
     public GoogleOAuth OAuth => oauth;
 
+    /// <summary>Pages of calendars read before the list is given up as never ending (250 a page: 10,000 calendars).</summary>
+    internal const int MaxCalendarPages = 40;
+
+    /// <summary>Pages of events read before a listing is given up as never ending (2,500 a page: a million events).</summary>
+    internal const int MaxEventPages = 400;
+
+    /// <summary>
+    /// A listing that still names a next page after more pages than any real account has: a broken
+    /// answer, stopped before it fills memory. The run fails as unavailable and is tried again later.
+    /// </summary>
+    private static CalendarProblem Endless() =>
+        new(CalendarProblemKind.Unavailable, "calendar_unavailable", "Google's listing did not end");
+
     /// <inheritdoc />
     public async Task<IReadOnlyList<RemoteCalendar>> CalendarsAsync(CalendarConnection connection, CancellationToken cancellation)
     {
         var calendars = new List<RemoteCalendar>();
         string? page = null;
+        var pages = 0;
         do
         {
             var query = "users/me/calendarList?maxResults=250" + (page is null ? "" : "&pageToken=" + Uri.EscapeDataString(page));
@@ -66,6 +80,7 @@ public sealed partial class GoogleCalendarProvider(HttpClient http, IGoogleClien
                 if (Calendar(entry) is { } calendar) calendars.Add(calendar);
             }
             page = GoogleEvents.Text(body, "nextPageToken");
+            if (page is not null && ++pages >= MaxCalendarPages) throw Endless();
         }
         while (page is not null);
         return calendars;
@@ -113,6 +128,7 @@ public sealed partial class GoogleCalendarProvider(HttpClient http, IGoogleClien
         var deleted = new List<string>();
         string? page = null;
         string? next = null;
+        var pages = 0;
         do
         {
             // A full listing leaves deleted events out; cancelled occurrences of a series still come, as
@@ -139,6 +155,7 @@ public sealed partial class GoogleCalendarProvider(HttpClient http, IGoogleClien
             }
             page = GoogleEvents.Text(body, "nextPageToken");
             next = GoogleEvents.Text(body, "nextSyncToken") ?? next;
+            if (page is not null && ++pages >= MaxEventPages) throw Endless();
         }
         while (page is not null);
         return new RemoteChanges(changed, deleted, next, Reset: syncToken is null);
