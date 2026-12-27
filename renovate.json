@@ -36,6 +36,12 @@
       "labels": ["renovate", "major"]
     },
     {
+      "description": "The root's TypeScript is the linter's: typescript-eslint reads code through the classic compiler's API, which TypeScript 7 does not have, and accepts below 6.1 only. web, e2e and mobile check their types with 7. Lift this when typescript-eslint takes 7 as its typescript",
+      "matchFileNames": ["package.json"],
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<6.1.0"
+    },
+    {
       "description": "MUI moves together",
       "matchPackageNames": ["@mui/**"],
       "groupName": "MUI"

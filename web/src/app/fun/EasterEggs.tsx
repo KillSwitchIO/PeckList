@@ -1,3 +1,4 @@
+import { keyframes } from '@emotion/react';
 import { Box, GlobalStyles } from '@mui/material';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
@@ -192,6 +193,12 @@ function clacks(count: number) {
 
 const DISCO_COLORS = ['#FF2E93', '#FFC300', '#00E0B0', '#00B8F0', '#A06CD5'];
 
+// One color a fifth of the way each. Made here, not as an object in the sign's sx: a keyframes
+// object with computed keys is a union too large for TypeScript 7 to write out.
+const discoSign = keyframes(
+  DISCO_COLORS.map((color, index) => `${index * 20}% { color: ${color}; }`).join(' '),
+);
+
 /** DISCO across the screen while the colors jump. */
 function DiscoSign() {
   return (
@@ -209,10 +216,7 @@ function DiscoSign() {
         letterSpacing: '0.12em',
         whiteSpace: 'nowrap',
         textShadow: '0 4px 18px rgba(0,0,0,0.35)',
-        animation: 'pl-disco-sign 1s step-end infinite',
-        '@keyframes pl-disco-sign': Object.fromEntries(
-          DISCO_COLORS.map((color, index) => [`${index * 20}%`, { color }]),
-        ),
+        animation: `${discoSign} 1s step-end infinite`,
       }}
     >
       {t('fun.discoSign')}

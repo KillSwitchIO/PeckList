@@ -17,7 +17,7 @@
     "@wdio/local-runner": "10.2.0",
     "@wdio/mocha-framework": "10.2.0",
     "@wdio/spec-reporter": "10.2.0",
-    "typescript": "6.0.3",
+    "typescript": "7.1.2",
     "webdriverio": "10.2.0"
   }
 }
