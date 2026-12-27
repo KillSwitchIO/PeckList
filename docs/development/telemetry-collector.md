@@ -47,6 +47,18 @@ docker run -d -p 8080:8080 -e COLLECTOR_DB="Host=db;Username=collector;Password=
 password out of the environment, leave it out of the string and set `COLLECTOR_DB_PASSWORD_FILE` to
 a file holding it (a Docker secret, say).
 
+The image has no shell or curl, so for Docker's health check the collector asks itself:
+`dotnet pecklist-collector.dll healthcheck` exits 0 when `/api/private/healthz` answers. In a
+compose file:
+
+```yaml
+healthcheck:
+  test: ["CMD", "dotnet", "pecklist-collector.dll", "healthcheck"]
+  interval: 30s
+  timeout: 10s
+  retries: 3
+```
+
 For dashboards, set `COLLECTOR_READER_PASSWORD_FILE` to a file holding a password: on start the
 collector makes (or updates) the role `telemetry_reader` with it, which may read every table and
 change nothing. A dashboard tool such as Grafana signs in as that role through a PostgreSQL data source. CI builds the
