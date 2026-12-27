@@ -4,6 +4,16 @@ All notable changes to PeckList. Each release adds its section from [Conventiona
 with `pnpm release`; the version follows [Semantic Versioning](https://semver.org/). Before 1.0.0 a
 minor release may break things; every break is listed under **Breaking changes** with what to do.
 
+## [0.19.0-rc.3] - 2026-12-27
+
+### Added
+
+- **collector:** Add a healthcheck command
+
+### Fixed
+
+- Month-end calendar start, restore uploads past 30 MB, endless Google listings, Takeout imports
+
 ## [0.19.0-rc.2] - 2026-12-27
 
 ## [0.19.0-rc.1] - 2026-12-26
