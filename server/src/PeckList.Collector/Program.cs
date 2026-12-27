@@ -9,6 +9,8 @@ using PeckList.Core.Telemetry;
 //   COLLECTOR_READER_PASSWORD_FILE  optional: a file holding the password of a read-only role,
 //                               telemetry_reader, made at start for dashboards (Grafana)
 //   ASPNETCORE_URLS             where to listen (the image: http://+:8080)
+// `pecklist-collector healthcheck` exits 0 when the running collector answers its health check
+// (the image has no shell or curl for Docker's).
 // It never reads or keeps the sender's address: behind a proxy it does not even see it. Behind
 // Cloudflare it keeps the country Cloudflare names in CF-IPCountry (two letters), nothing finer.
 //
@@ -16,6 +18,12 @@ using PeckList.Core.Telemetry;
 // everything else is under /api/private/ (the totals, their page and the health check), for the
 // project's own network only. So the proxy in front needs one rule: let /api/public/* through, keep
 // the rest inside.
+
+// Before the settings: Docker runs the check with none of them.
+if (args is ["healthcheck", ..])
+{
+    return await CollectorHealthCheck.RunAsync(Environment.GetEnvironmentVariable("ASPNETCORE_URLS"));
+}
 
 var builder = WebApplication.CreateBuilder(args);
 var connection = builder.Configuration["COLLECTOR_DB"]
@@ -105,6 +113,7 @@ app.MapGet("/api/private/", async (StatsCache stats, CancellationToken cancellat
 app.MapGet("/", () => Results.Redirect("/api/private/"));
 
 app.Run();
+return 0;
 
 /// <summary>The country a report came from, as Cloudflare names it in front of the collector.</summary>
 internal static partial class Countries
@@ -158,6 +167,34 @@ internal sealed class Totals(PingStore store, TimeProvider time, ILogger<Totals>
                 logger.LogError(error, "Totalling the pings failed; trying again in an hour");
             }
             await Task.Delay(TimeSpan.FromHours(1), time, stopping).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+    }
+}
+
+/// <summary>Asks the running collector's /api/private/healthz on this machine: 0 when it answers, else 1.</summary>
+public static class CollectorHealthCheck
+{
+    /// <summary>The port the collector listens on, from ASPNETCORE_URLS (the image's http://+:8080), or 8080.</summary>
+    public static int Port(string? urls)
+    {
+        var first = (urls ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? "";
+        var colon = first.LastIndexOf(':');
+        return colon >= 0 && int.TryParse(first.AsSpan(colon + 1).TrimEnd('/'), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var port) && port is > 0 and < 65536
+            ? port
+            : 8080;
+    }
+
+    public static async Task<int> RunAsync(string? urls, TimeSpan? timeout = null)
+    {
+        using var http = new HttpClient { Timeout = timeout ?? TimeSpan.FromSeconds(4) };
+        try
+        {
+            using var response = await http.GetAsync(new Uri($"http://127.0.0.1:{Port(urls)}/api/private/healthz"));
+            return response.IsSuccessStatusCode ? 0 : 1;
+        }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException)
+        {
+            return 1;
         }
     }
 }
