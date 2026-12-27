@@ -16,7 +16,7 @@ public sealed class QuickAddTests
     private static readonly JsonObject Fixture = JsonNode.Parse(File.ReadAllText(Find("schema", "fixtures", "quick-add", "cases.json")))!.AsObject();
     // Tests of what a line reads as run with a wide wall-clock backstop (a loaded CI runner can take
     // seconds); only the limit tests below depend on timing.
-    private static readonly JsQuickAddLimits Generous = new() { Time = TimeSpan.FromSeconds(30) };
+    private static readonly JsQuickAddLimits Generous = new() { Time = TimeSpan.FromSeconds(30), RegexTime = TimeSpan.FromSeconds(30) };
     private static readonly JsQuickAdd Reader = new(Generous);
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;

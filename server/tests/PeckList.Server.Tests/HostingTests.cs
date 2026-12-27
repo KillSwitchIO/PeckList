@@ -53,11 +53,14 @@ public sealed class ServerFixture : IDisposable
                 // engine ready at startup; one is made when a test first reads (QuickAddTests covers
                 // the startup one).
                 services.Remove(services.Single(each => each.ImplementationType == typeof(Api.QuickAddPrewarm)));
-                // Quick add's wall-clock backstop is 5 s; a loaded CI runner reading an ordinary line
-                // can come near it, so test servers get 30 s (the statement limit is unchanged, and
-                // QuickAddTests covers the limits themselves).
+                // Quick add's wall-clock backstops are 5 s for a reading and 2 s for one regular
+                // expression match. A CI runner that freezes the test process for two seconds at a
+                // time (seen in a pipeline of !671) runs a match past its 2 s, in a reading
+                // ("could not be read in time") or in an engine's warm-up ("busy"). So test servers
+                // get 30 s for both (the statement limit is unchanged, and QuickAddTests covers the
+                // limits themselves).
                 services.AddSingleton<PeckList.Core.Api.IQuickAddReader>(provider =>
-                    new Api.JsQuickAdd(new Api.JsQuickAddLimits { Time = TimeSpan.FromSeconds(30) }));
+                    new Api.JsQuickAdd(new Api.JsQuickAddLimits { Time = TimeSpan.FromSeconds(30), RegexTime = TimeSpan.FromSeconds(30) }));
             });
         });
 
