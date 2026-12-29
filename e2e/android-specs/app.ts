@@ -1,6 +1,7 @@
 // Helpers for the Android specs. The app's pages run in a WebView, which Android exposes to
-// UiAutomator as native widgets (a button's label is its text, a field's label its hint), so the
-// specs find everything by what a person sees, with no WebView context or chromedriver.
+// UiAutomator as native widgets (a button's label is its text or its content description, a
+// field's label its hint), so the specs find everything by what a person sees, with no WebView
+// context or chromedriver.
 import { browser } from '@wdio/globals';
 
 /** The server under test as the app reaches it (the emulator's name for its host). */
@@ -14,17 +15,27 @@ function literal(text: string): string {
   return `concat("${text.split('"').join(`", '"', "`)}")`;
 }
 
-export const button = (text: string) =>
-  browser.$(`//android.widget.Button[@text=${literal(text)}]`);
+/**
+ * An XPath test for a widget's name. A control named by its own words has them as its text. One
+ * named by a label (aria-label: a row's "Open Water plants", an icon button) has them as its text
+ * in the WebView of the API 36 image and as its content description, with no text, in API 37's.
+ */
+export const named = (text: string) => `(@text=${literal(text)} or @content-desc=${literal(text)})`;
+export const namedStarting = (text: string) =>
+  `(starts-with(@text, ${literal(text)}) or starts-with(@content-desc, ${literal(text)}))`;
+
+export const button = (text: string) => browser.$(`//android.widget.Button[${named(text)}]`);
 export const buttonStarting = (text: string) =>
-  browser.$(`//android.widget.Button[starts-with(@text, ${literal(text)})]`);
-export const checkbox = (text: string) =>
-  browser.$(`//android.widget.CheckBox[@text=${literal(text)}]`);
-export const toggle = (text: string) =>
-  browser.$(`//android.widget.ToggleButton[@text=${literal(text)}]`);
-export const menuItem = (text: string) =>
-  browser.$(`//android.view.MenuItem[@text=${literal(text)}]`);
-export const withText = (text: string) => browser.$(`//*[@text=${literal(text)}]`);
+  browser.$(`//android.widget.Button[${namedStarting(text)}]`);
+export const checkbox = (text: string) => browser.$(`//android.widget.CheckBox[${named(text)}]`);
+/**
+ * A button that is pressed or not (aria-pressed: a quick pick in the date picker), by its name
+ * alone: the API 36 image's WebView calls it a ToggleButton, and API 37's something else. Its
+ * name is its label, not the words it shows ("Next week" shows a date), so nothing else has it.
+ */
+export const toggle = (text: string) => browser.$(`//*[${named(text)}]`);
+export const menuItem = (text: string) => browser.$(`//android.view.MenuItem[${named(text)}]`);
+export const withText = (text: string) => browser.$(`//*[${named(text)}]`);
 /** A page's heading (the bottom bar has a button of the same name). */
 export const heading = (text: string) =>
   browser.$(`//android.widget.TextView[@text=${literal(text)}]`);
@@ -36,10 +47,18 @@ export const account = (user: string) => buttonStarting(`Account: ${user}`);
  * has buttons of the same names (a row's start date).
  */
 export async function detailsButton(text: string): Promise<ChainablePromiseElement> {
-  await withText('Task details').waitForExist();
-  return browser.$(
-    `//*[@text="Task details"]//android.widget.Button[starts-with(@text, ${literal(text)})]`,
-  );
+  // Open: the section by its name where the tree has it (the API 36 image's WebView), and its
+  // Close button either way (API 37's leaves a named section out of the tree).
+  await browser
+    .$(`(//*[${named('Task details')}] | //android.widget.Button[${named('Close')}])[1]`)
+    .waitForExist();
+  // The details come after the list in the page, so theirs is the last button of that name.
+  return browser.$(`(//android.widget.Button[${namedStarting(text)}])[last()]`);
+}
+
+/** A widget's name as a person reads it: its text, or its content description (see `named`). */
+export async function nameOf(element: WebdriverIO.Element): Promise<string> {
+  return (await element.getText()) || ((await element.getAttribute('content-desc')) ?? '');
 }
 /**
  * A text field by the start of its label (the add field's label names the list it adds to). The

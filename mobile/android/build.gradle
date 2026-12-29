@@ -1,9 +1,15 @@
 // Top-level build file where you can add configuration options common to all sub-projects/modules.
 
+// MAVEN_CENTRAL_MIRROR names another copy of Maven Central, tried before Central itself. CI sets it
+// to Google's: Central answers 429 for a day to an address that downloads a whole Gradle home from
+// it a few times over, which is what a new cache key does (the Android jobs on !686, 2026-12-28).
+def centralMirror = System.getenv('MAVEN_CENTRAL_MIRROR')
+
 buildscript {
     
     repositories {
         google()
+        if (System.getenv('MAVEN_CENTRAL_MIRROR')) maven { url System.getenv('MAVEN_CENTRAL_MIRROR') }
         mavenCentral()
     }
     dependencies {
@@ -19,6 +25,7 @@ apply from: "variables.gradle"
 allprojects {
     repositories {
         google()
+        if (centralMirror) maven { url centralMirror }
         mavenCentral()
     }
 }

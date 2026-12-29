@@ -759,6 +759,8 @@ web-dist:
     # Robolectric's framework jar (app/build.gradle): from Google's copy of Maven Central, which
     # doesn't rate-limit it, and kept in the cached Gradle home, so it's fetched once per cache key.
     ROBOLECTRIC_REPO_URL: https://maven-central.storage-download.googleapis.com/maven2
+    # Gradle's own downloads from the same copy first (mobile/android/build.gradle).
+    MAVEN_CENTRAL_MIRROR: https://maven-central.storage-download.googleapis.com/maven2
     ROBOLECTRIC_LOCAL_REPO: $CI_PROJECT_DIR/.gradle/robolectric
   cache:
     - key:

@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -77,6 +77,13 @@ class FakeShell implements NativeShell {
   }
   allowBackground(): Promise<never> {
     return this.backgroundCheck();
+  }
+  /** Android's answer to the local network question, and how often it was put (api 21). */
+  localNetwork = false;
+  localNetworkAsked = 0;
+  allowLocalNetwork(): Promise<boolean> {
+    this.localNetworkAsked++;
+    return Promise.resolve(this.localNetwork);
   }
 }
 
@@ -262,6 +269,39 @@ describe('android: connecting to a server', () => {
     );
     expect(shell.went).toEqual(['https://tasks.home.lan']);
     expect(shell.trusted).toEqual([{ installedCa: true }]);
+  });
+
+  it('says why a server on the local network is out of reach, and connects once it is allowed (Android 17)', async () => {
+    const shell = new FakeShell(null, 21);
+    shell.servers.set('192.168.1.20', {
+      ok: false,
+      problem: 'local-network',
+      url: 'https://192.168.1.20',
+    });
+    setNativeShell(shell);
+    await renderApp('/connect');
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'Server address' }),
+      '192.168.1.20{Enter}',
+    );
+    const notice = await screen.findByText(/Android is keeping PeckList from reaching devices/);
+    const allow = within(notice.closest('[role="alert"]')!).getByRole('button', {
+      name: 'Allow access',
+    });
+
+    // Still refused: the notice stays, and nothing is connected.
+    await userEvent.click(allow);
+    expect(shell.localNetworkAsked).toBe(1);
+    expect(
+      screen.getByText(/Android is keeping PeckList from reaching devices/),
+    ).toBeInTheDocument();
+    expect(shell.went).toEqual([]);
+
+    // Allowed: the address is checked again and the app goes on.
+    shell.localNetwork = true;
+    shell.servers.set('192.168.1.20', pecklist('https://192.168.1.20'));
+    await userEvent.click(allow);
+    await waitFor(() => expect(shell.went).toEqual(['https://192.168.1.20']));
   });
 
   it("goes back to the address when the shell's own dialog says no (audit A4)", async () => {

@@ -84,7 +84,9 @@ export type ServerProblem =
   | 'not-pecklist'
   | 'gated'
   /** Trusted only through a certificate authority installed on this phone (api 8, audit A2). */
-  | 'installed-ca';
+  | 'installed-ca'
+  /** On the local network, which Android 17 keeps the app from until the person allows it (api 21). */
+  | 'local-network';
 
 /**
  * What the person agreed to on the connect page (api 8, audit A2): plain http, or a certificate
@@ -224,6 +226,11 @@ export interface NativeShell {
   allowBackground(pressed?: boolean): Promise<BackgroundCheck>;
   /** Api 5: Android's notification settings for the app (each kind's sound and vibration). */
   notificationSettings(): Promise<void>;
+  /**
+   * Api 21: let the app reach the local network (Android 17), after it was refused. Android asks
+   * again while it still will; after that its settings for the app open. Whether it is allowed now.
+   */
+  allowLocalNetwork?(): Promise<boolean>;
   /**
    * Api 6: keep this device's own tasks (a workspace file) for the server it is about to connect
    * to; after signing in there, the server's web app asks whether they join the account (PL-070).

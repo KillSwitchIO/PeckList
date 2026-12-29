@@ -319,6 +319,8 @@
   "connect.moved": "Cette adresse redirige l’app vers {url}. Continuez seulement si vous vous y attendiez.",
   "connect.installedCa": "{url} utilise un certificat d’une autorité installée sur ce téléphone, et non d’une autorité à laquelle Android fait confiance par défaut. Faites-lui confiance seulement si vous l’avez installée pour ce serveur.",
   "connect.trustIt": "Faire confiance",
+  "connect.problem.local-network": "Ce serveur est sur votre réseau local, et Android empêche PeckList d’atteindre les appareils qui s’y trouvent. Autorisez l’accès pour vous connecter.",
+  "connect.allowAccess": "Autoriser l’accès",
   "connect.problem.invalid": "Ce n’est pas une adresse web.",
   "connect.problem.unreachable": "Impossible de joindre cette adresse. Vérifiez-la ainsi que votre connexion.",
   "connect.problem.certificate": "Le certificat du serveur n’est pas approuvé sur cet appareil.",

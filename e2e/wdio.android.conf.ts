@@ -53,6 +53,10 @@ export const config: WebdriverIO.Config = {
     try {
       await browser.saveScreenshot(join(folder, `${name}.png`));
       writeFileSync(join(folder, `${name}.xml`), await browser.getPageSource());
+      // The WebView's part of the tree is sometimes missing from the first dump on the API 37
+      // image; a second one, a moment later, shows whether it comes back.
+      await browser.pause(1500);
+      writeFileSync(join(folder, `${name}-later.xml`), await browser.getPageSource());
     } catch (error) {
       console.warn(`No screenshot of "${test.title}": ${(error as Error).message}`);
     }

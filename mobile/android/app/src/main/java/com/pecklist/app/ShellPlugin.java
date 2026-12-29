@@ -34,7 +34,10 @@ import java.util.concurrent.Executors;
  */
 @CapacitorPlugin(
     name = "PeckListShell",
-    permissions = { @Permission(alias = ShellPlugin.NOTIFICATIONS, strings = { Manifest.permission.POST_NOTIFICATIONS }) }
+    permissions = {
+        @Permission(alias = ShellPlugin.NOTIFICATIONS, strings = { Manifest.permission.POST_NOTIFICATIONS }),
+        @Permission(alias = ShellPlugin.LOCAL_NETWORK, strings = { LocalNetwork.PERMISSION }),
+    }
 )
 public class ShellPlugin extends Plugin {
 
@@ -44,11 +47,14 @@ public class ShellPlugin extends Plugin {
      * 0.14.0, so a shell at 10 has both), 11 setShortcuts and showKeyboard, 12 setWidgetTasks, 13
      * takeAddText, 14 saveSignIn, 15 setLanguage, 16 the native store (storeLoad and the rest), 17
      * setClock, 18 the whole store in one read (WholeStoreRead, not a plugin method), 19
-     * discardCaptures, 20 setTheme. The next method is 21.
+     * discardCaptures, 20 setTheme, 21 allowLocalNetwork. The next method is 22.
      */
-    private static final int API = 20;
+    private static final int API = 21;
 
     static final String NOTIFICATIONS = "notifications";
+
+    /** Android 17's permission for a server on the local network (LocalNetwork). */
+    static final String LOCAL_NETWORK = "localNetwork";
 
     private final ExecutorService network = Executors.newSingleThreadExecutor();
 
@@ -145,39 +151,90 @@ public class ShellPlugin extends Plugin {
             call.reject("not an address", "invalid");
             return;
         }
-        boolean schemeTyped = typed.contains("://");
         network.execute(() -> {
-            // Where the answer came from: the https try, or the plain http one after it.
-            String[] tried = { origin };
-            try {
-                ServerCheck.Result result;
-                try {
-                    result = checkWithCertificate(origin);
-                } catch (ServerCheck.Failure failure) {
-                    if (schemeTyped || failure.code.equals("certificate") || failure.code.equals("gated")
-                        || failure.code.equals("installed-ca")) throw failure;
-                    String plain = ServerChoice.normalize("http://" + typed.trim());
-                    try {
-                        result = ServerCheck.check(getContext(), plain);
-                    } catch (ServerCheck.Failure second) {
-                        // Plain http got further (a server, or a sign-in page in front of one): say that.
-                        if (second.code.equals("unreachable")) throw failure;
-                        tried[0] = plain;
-                        throw second;
-                    }
-                }
-                JSObject answer = new JSObject();
-                answer.put("url", result.origin);
-                answer.put("info", JSObject.fromJSONObject(result.info));
-                call.resolve(answer);
-            } catch (ServerCheck.Failure failure) {
-                JSObject where = new JSObject();
-                where.put("url", failure.origin != null ? failure.origin : tried[0]);
-                call.reject(failure.getMessage(), failure.code, where);
-            } catch (Exception error) {
-                call.reject(String.valueOf(error.getMessage()), "unreachable");
+            // Android 17: a server on the local network is out of reach until the person allows
+            // it, so ask now, when they have just entered one and can see why (LocalNetwork).
+            if (LocalNetwork.blocked(getContext(), origin)) {
+                getActivity().runOnUiThread(() -> requestPermissionForAlias(LOCAL_NETWORK, call, "localNetworkAnswered"));
+                return;
             }
+            check(call, typed, origin);
         });
+    }
+
+    @PermissionCallback
+    private void localNetworkAnswered(PluginCall call) {
+        String typed = call.getString("url", "");
+        String origin = ServerChoice.normalize(typed);
+        if (getPermissionState(LOCAL_NETWORK) != PermissionState.GRANTED) {
+            JSObject where = new JSObject();
+            where.put("url", origin);
+            call.reject("the local network is not allowed", "local-network", where);
+            return;
+        }
+        network.execute(() -> check(call, typed, origin));
+    }
+
+    /** The check itself, off the main thread. */
+    private void check(PluginCall call, String typed, String origin) {
+        boolean schemeTyped = typed.contains("://");
+        // Where the answer came from: the https try, or the plain http one after it.
+        String[] tried = { origin };
+        try {
+            ServerCheck.Result result;
+            try {
+                result = checkWithCertificate(origin);
+            } catch (ServerCheck.Failure failure) {
+                if (schemeTyped || failure.code.equals("certificate") || failure.code.equals("gated")
+                    || failure.code.equals("installed-ca")) throw failure;
+                String plain = ServerChoice.normalize("http://" + typed.trim());
+                try {
+                    result = ServerCheck.check(getContext(), plain);
+                } catch (ServerCheck.Failure second) {
+                    // Plain http got further (a server, or a sign-in page in front of one): say that.
+                    if (second.code.equals("unreachable")) throw failure;
+                    tried[0] = plain;
+                    throw second;
+                }
+            }
+            JSObject answer = new JSObject();
+            answer.put("url", result.origin);
+            answer.put("info", JSObject.fromJSONObject(result.info));
+            call.resolve(answer);
+        } catch (ServerCheck.Failure failure) {
+            JSObject where = new JSObject();
+            where.put("url", failure.origin != null ? failure.origin : tried[0]);
+            call.reject(failure.getMessage(), failure.code, where);
+        } catch (Exception error) {
+            call.reject(String.valueOf(error.getMessage()), "unreachable");
+        }
+    }
+
+    /**
+     * Api 21: let the app reach the local network (Android 17, LocalNetwork), from the connect
+     * page and the offline page once it was refused. Android asks again while it still will; after
+     * that, its settings page for this app opens, where the person turns it on. Resolves with
+     * {@code granted}.
+     */
+    @PluginMethod
+    public void allowLocalNetwork(PluginCall call) {
+        if (!LocalNetwork.enforced(getContext()) || LocalNetwork.granted(getContext())) {
+            call.resolve(new JSObject().put("granted", true));
+            return;
+        }
+        requestPermissionForAlias(LOCAL_NETWORK, call, "localNetworkAllowed");
+    }
+
+    @PermissionCallback
+    private void localNetworkAllowed(PluginCall call) {
+        boolean granted = getPermissionState(LOCAL_NETWORK) == PermissionState.GRANTED;
+        // Refused, and Android will not ask again: only its settings can turn it on now.
+        if (!granted && !androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(getActivity(), LocalNetwork.PERMISSION)) {
+            getContext().startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                .setData(Uri.parse("package:" + getContext().getPackageName()))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        }
+        call.resolve(new JSObject().put("granted", granted));
     }
 
     /**

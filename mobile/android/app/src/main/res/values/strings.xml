@@ -9,6 +9,9 @@
     <string name="offline_body">PeckList could not reach %1$s. Check your connection, or whether the server is running.</string>
     <string name="offline_retry">Try again</string>
     <string name="offline_other">Use another server</string>
+    <string name="local_network_title">Local network access is off</string>
+    <string name="local_network_body">%1$s is on your local network, and Android is keeping PeckList from reaching devices on it. Allow access to carry on.</string>
+    <string name="local_network_allow">Allow access</string>
 
     <!-- Asked in the app's own dialog when a server's page moves the app (audit A4). -->
     <string name="confirm_connect_title">Switch servers?</string>

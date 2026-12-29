@@ -41,6 +41,7 @@ interface ShellPlugin {
   setBackgroundCheck(options: { enabled?: boolean; minutes?: number }): Promise<BackgroundCheck>;
   allowBackground(options: { pressed: boolean }): Promise<BackgroundCheck>;
   notificationSettings(): Promise<void>;
+  allowLocalNetwork(): Promise<{ granted?: boolean }>;
   carry(options: { data: string; server: string }): Promise<void>;
   carried(): Promise<{ data?: string }>;
   clearCarried(): Promise<void>;
@@ -233,6 +234,7 @@ const PROBLEMS: readonly ServerProblem[] = [
   'not-pecklist',
   'gated',
   'installed-ca',
+  'local-network',
 ];
 
 /** A rejected call's code, as the plugin names the problem; anything else is "unreachable". */
@@ -307,6 +309,8 @@ export function createCapacitorShell(): NativeShell | null {
     setBackgroundCheck: (change) => plugin.setBackgroundCheck(change),
     allowBackground: (pressed) => plugin.allowBackground({ pressed: pressed === true }),
     notificationSettings: () => plugin.notificationSettings(),
+    allowLocalNetwork: async () =>
+      (await plugin.allowLocalNetwork().catch(() => ({ granted: false }))).granted === true,
     carry: (data, server) => plugin.carry({ data, server }),
     carried: async () => (await plugin.carried()).data ?? null,
     clearCarried: () => plugin.clearCarried(),

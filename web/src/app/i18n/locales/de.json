@@ -319,6 +319,8 @@
   "connect.moved": "Diese Adresse leitet die App weiter zu {url}. Fahre nur fort, wenn du das erwartet hast.",
   "connect.installedCa": "{url} nutzt ein Zertifikat einer Zertifizierungsstelle, die auf diesem Handy installiert ist, nicht einer, der Android standardmäßig vertraut. Vertraue ihr nur, wenn du sie für diesen Server installiert hast.",
   "connect.trustIt": "Vertrauen",
+  "connect.problem.local-network": "Dieser Server ist in deinem lokalen Netzwerk, und Android lässt PeckList keine Geräte darin erreichen. Erlaube den Zugriff, um dich zu verbinden.",
+  "connect.allowAccess": "Zugriff erlauben",
   "connect.problem.invalid": "Das ist keine Webadresse.",
   "connect.problem.unreachable": "Diese Adresse ist nicht erreichbar. Prüfe sie und deine Verbindung.",
   "connect.problem.certificate": "Dem Zertifikat des Servers wird auf diesem Gerät nicht vertraut.",

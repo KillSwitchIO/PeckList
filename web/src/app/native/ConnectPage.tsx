@@ -21,6 +21,8 @@ type Step =
   | { kind: 'installed-ca'; url: string }
   /** Behind a sign-in page (Pangolin, Cloudflare Access...): passed once connected. */
   | { kind: 'gated'; url: string }
+  /** On the local network, which Android 17 keeps the app from until the person allows it. */
+  | { kind: 'local-network' }
   | { kind: 'connecting'; url: string };
 
 /**
@@ -59,12 +61,12 @@ export function ConnectPage({ onBack }: { onBack: () => void }) {
     else await go(url);
   };
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
+  const check = async () => {
     if (!shell || address.trim() === '') return;
     setStep({ kind: 'checking' });
     const answer = await shell.checkServer(address);
-    if (!answer.ok && answer.problem === 'gated' && answer.url)
+    if (!answer.ok && answer.problem === 'local-network') setStep({ kind: 'local-network' });
+    else if (!answer.ok && answer.problem === 'gated' && answer.url)
       setStep({ kind: 'gated', url: answer.url });
     else if (!answer.ok && answer.problem === 'installed-ca' && answer.url)
       setStep({ kind: 'installed-ca', url: answer.url });
@@ -73,10 +75,20 @@ export function ConnectPage({ onBack }: { onBack: () => void }) {
     else await onTo(answer.url);
   };
 
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    void check();
+  };
+
+  /** Android asks again, or its settings open; once it is allowed, the address is checked again. */
+  const allowLocalNetwork = async () => {
+    if (await shell?.allowLocalNetwork?.()) await check();
+  };
+
   const busy = step.kind === 'checking' || step.kind === 'connecting';
   return (
     <CenteredCard title={t('connect.title')} subtitle={t('connect.subtitle')}>
-      <Box component="form" onSubmit={(event) => void submit(event)} noValidate>
+      <Box component="form" onSubmit={submit} noValidate>
         <TextField
           fullWidth
           autoFocus
@@ -100,6 +112,19 @@ export function ConnectPage({ onBack }: { onBack: () => void }) {
         {step.kind === 'problem' && (
           <Alert severity="error" sx={{ mt: 2 }}>
             {t(`connect.problem.${step.problem}`)}
+          </Alert>
+        )}
+        {step.kind === 'local-network' && (
+          <Alert
+            severity="warning"
+            sx={{ mt: 2 }}
+            action={
+              <Button color="inherit" size="small" onClick={() => void allowLocalNetwork()}>
+                {t('connect.allowAccess')}
+              </Button>
+            }
+          >
+            {t('connect.problem.local-network')}
           </Alert>
         )}
         {step.kind === 'gated' && (

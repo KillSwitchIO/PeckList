@@ -319,6 +319,8 @@
   "connect.moved": "That address sends the app on to {url}. Continue only if you expected that.",
   "connect.installedCa": "{url} uses a certificate from an authority installed on this phone, not one Android trusts by default. Trust it only if you installed it for this server.",
   "connect.trustIt": "Trust it",
+  "connect.problem.local-network": "This server is on your local network, and Android is keeping PeckList from reaching devices on it. Allow access to connect.",
+  "connect.allowAccess": "Allow access",
   "connect.problem.invalid": "That is not a web address.",
   "connect.problem.unreachable": "Could not reach that address. Check it and your connection.",
   "connect.problem.certificate": "The server's certificate is not trusted on this device.",

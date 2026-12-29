@@ -5,6 +5,9 @@
     <string name="offline_body">PeckList konnte %1$s nicht erreichen. Prüfe deine Verbindung oder ob der Server läuft.</string>
     <string name="offline_retry">Erneut versuchen</string>
     <string name="offline_other">Anderen Server verwenden</string>
+    <string name="local_network_title">Zugriff auf das lokale Netzwerk ist aus</string>
+    <string name="local_network_body">%1$s ist in deinem lokalen Netzwerk, und Android lässt PeckList keine Geräte darin erreichen. Erlaube den Zugriff, um fortzufahren.</string>
+    <string name="local_network_allow">Zugriff erlauben</string>
 
     <string name="confirm_connect_title">Server wechseln?</string>
     <string name="confirm_connect_body">PeckList verwendet ab jetzt %1$s.</string>

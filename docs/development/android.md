@@ -308,6 +308,20 @@ key, so either installs over the other and keeps its data:
 | Battery optimization | Asks once with Android's dialog (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`) | No permission: **Allow** opens Android's list of apps, where the person picks PeckList |
 | Payment links        | Opened in the browser                                                    | Never opened (`PaymentLinks`)                                                          |
 
+Both builds target API 37 and hold `ACCESS_LOCAL_NETWORK`, Android 17's runtime permission for
+reaching addresses on the local network, where most servers are. `LocalNetwork.java` decides when
+it matters: the server's name is looked up, and only an address in the private, link-local,
+carrier-grade NAT or unique local ranges counts. It is asked for in three places, all through the
+same permission: `ShellPlugin.checkServer` when such an address is entered on the connect page
+(refused, the call fails with `local-network` and the page offers **Allow access**),
+`MainActivity` at the start for a server chosen before the app targeted 37, and the offline page,
+which says why when that is the reason. `allowLocalNetwork` (api 21) asks again, and opens the
+app's settings once Android no longer will. The Appium run takes the permission back and answers
+Android's dialog both ways (`e2e/android-specs/localNetwork.e2e.ts`), on an Android 17 emulator
+only: the one in CI is Android 16, where it is skipped. On the Android 17 image the WebView gives
+UiAutomator an empty page while the date picker's sheet is open over a task's details, so the
+other specs stop there, and the emulator stays on 16 until that is understood.
+
 Google Play allows `USE_EXACT_ALARM` and `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` only for some kinds
 of app, and lets an app take money only through Play. So the foss build's extra permissions are in
 `src/foss/AndroidManifest.xml`, and `src/play/AndroidManifest.xml` removes them whatever a library
