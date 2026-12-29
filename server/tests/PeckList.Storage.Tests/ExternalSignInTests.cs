@@ -122,7 +122,12 @@ public sealed class ExternalSignInTests(SqliteFiles files) : IClassFixture<Sqlit
         var seen = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.AddDays(-3).ToUnixTimeSeconds());
         await identities.PutPendingAsync(new PendingSignIn
         {
-            Provider = "pocket", Subject = "sub-kim", Username = "kim.lee", Groups = ["pl-admins"], FirstSeen = seen, LastSeen = seen,
+            Provider = "pocket",
+            Subject = "sub-kim",
+            Username = "kim.lee",
+            Groups = ["pl-admins"],
+            FirstSeen = seen,
+            LastSeen = seen,
         }, Token);
         var provider = Pocket(autoCreate: false) with
         {
@@ -166,7 +171,11 @@ public sealed class ExternalSignInTests(SqliteFiles files) : IClassFixture<Sqlit
         var kim = await accountService.CreateUserAsync("kim", "correct horse battery", cancellation: Token);
         async Task Link(string provider, string subject) => await identities.LinkAsync(new LinkedIdentity
         {
-            Provider = provider, Subject = subject, AccountId = kim.Id, LinkedAt = DateTimeOffset.UtcNow, LastUsedAt = DateTimeOffset.UtcNow,
+            Provider = provider,
+            Subject = subject,
+            AccountId = kim.Id,
+            LinkedAt = DateTimeOffset.UtcNow,
+            LastUsedAt = DateTimeOffset.UtcNow,
         }, Token);
         await Link("authelia", "sub-old");
         var withoutPassword = kim with { PasswordHash = null };
@@ -678,7 +687,10 @@ public sealed class ExternalSignInTests(SqliteFiles files) : IClassFixture<Sqlit
 
     private Task Saved(string username, string accountId) => identities.PutMappingAsync(new IdentityMapping
     {
-        Provider = "pocket", ProviderUsername = username, AccountId = accountId, CreatedAt = DateTimeOffset.UtcNow,
+        Provider = "pocket",
+        ProviderUsername = username,
+        AccountId = accountId,
+        CreatedAt = DateTimeOffset.UtcNow,
     }, Token);
 
     [Fact]
@@ -986,7 +998,10 @@ public sealed class ExternalSignInTests(SqliteFiles files) : IClassFixture<Sqlit
         var other = await accountService.CreateUserAsync("someone", "correct horse battery", cancellation: Token);
         await identities.PutMappingAsync(new IdentityMapping
         {
-            Provider = "pocket", ProviderUsername = "kim.lee", AccountId = kim.Id, CreatedAt = DateTimeOffset.UtcNow,
+            Provider = "pocket",
+            ProviderUsername = "kim.lee",
+            AccountId = kim.Id,
+            CreatedAt = DateTimeOffset.UtcNow,
         }, Token);
         var result = Assert.IsType<ExternalSignInResult.Success>(await signIn.SignInAsync(Pocket(), Kim(), Token));
         Assert.Equal((kim.Id, "mapping"), (result.Account.Id, result.JoinedBy));

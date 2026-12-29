@@ -335,8 +335,14 @@ public sealed class BackupTests(SqliteFiles files, PostgresServer postgres) : IC
         await FillAsync(source);
         IncomingEntity File(string id, string sha256) => new("attachments", new JsonObject
         {
-            ["id"] = id, ["taskId"] = "T1", ["name"] = "plan.txt", ["size"] = 3, ["mime"] = "text/plain", ["sha256"] = sha256,
-            ["deletedAt"] = null, ["_hlc"] = new JsonObject { ["name"] = "2026-10-21T10:00:00.000Z-0000-dev1" },
+            ["id"] = id,
+            ["taskId"] = "T1",
+            ["name"] = "plan.txt",
+            ["size"] = 3,
+            ["mime"] = "text/plain",
+            ["sha256"] = sha256,
+            ["deletedAt"] = null,
+            ["_hlc"] = new JsonObject { ["name"] = "2026-10-21T10:00:00.000Z-0000-dev1" },
         });
         JsonObject Take(StoredEntity? _, IncomingEntity incoming) => (JsonObject)incoming.Doc.DeepClone();
         var entities = new SqlEntityStore(source);

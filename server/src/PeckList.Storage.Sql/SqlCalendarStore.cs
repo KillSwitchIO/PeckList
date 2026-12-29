@@ -56,8 +56,16 @@ public sealed class SqlCalendarStore(SqlDatabase database) : ICalendarStore
             """,
             new
             {
-                account.Id, account.AccountId, account.Provider, account.Name, account.ServerUrl, account.Username, account.Secret,
-                account.Status, account.Problem, CreatedAt = account.CreatedAt.ToUnixTimeMilliseconds(),
+                account.Id,
+                account.AccountId,
+                account.Provider,
+                account.Name,
+                account.ServerUrl,
+                account.Username,
+                account.Secret,
+                account.Status,
+                account.Problem,
+                CreatedAt = account.CreatedAt.ToUnixTimeMilliseconds(),
             },
             cancellation);
 
@@ -116,12 +124,32 @@ public sealed class SqlCalendarStore(SqlDatabase database) : ICalendarStore
             """,
             new
             {
-                link.Id, link.CalendarAccountId, link.AccountId, link.RemoteId, link.Name, link.Color, ReadOnly = link.ReadOnly ? 1L : 0L, link.Mode,
-                link.TagId, link.ListId, MadeByPeckList = link.MadeByPeckList ? 1L : 0L, link.SyncToken, link.TaskCursor,
-                ChannelId = link.Channel?.Id, ChannelResource = link.Channel?.ResourceId, ChannelExpires = link.Channel?.Expires.ToUnixTimeMilliseconds(),
-                link.ChannelTokenHash, SyncedAt = link.SyncedAt?.ToUnixTimeMilliseconds(), link.Problem, Failures = (long)link.Failures,
-                NextAttempt = link.NextAttempt?.ToUnixTimeMilliseconds(), PausedAt = link.PausedAt?.ToUnixTimeMilliseconds(), link.PauseReason,
-                link.PauseDetail, AllowDeletes = link.AllowDeletes ? 1L : 0L, link.ItemsTagId,
+                link.Id,
+                link.CalendarAccountId,
+                link.AccountId,
+                link.RemoteId,
+                link.Name,
+                link.Color,
+                ReadOnly = link.ReadOnly ? 1L : 0L,
+                link.Mode,
+                link.TagId,
+                link.ListId,
+                MadeByPeckList = link.MadeByPeckList ? 1L : 0L,
+                link.SyncToken,
+                link.TaskCursor,
+                ChannelId = link.Channel?.Id,
+                ChannelResource = link.Channel?.ResourceId,
+                ChannelExpires = link.Channel?.Expires.ToUnixTimeMilliseconds(),
+                link.ChannelTokenHash,
+                SyncedAt = link.SyncedAt?.ToUnixTimeMilliseconds(),
+                link.Problem,
+                Failures = (long)link.Failures,
+                NextAttempt = link.NextAttempt?.ToUnixTimeMilliseconds(),
+                PausedAt = link.PausedAt?.ToUnixTimeMilliseconds(),
+                link.PauseReason,
+                link.PauseDetail,
+                AllowDeletes = link.AllowDeletes ? 1L : 0L,
+                link.ItemsTagId,
             },
             cancellation);
 
@@ -144,7 +172,13 @@ public sealed class SqlCalendarStore(SqlDatabase database) : ICalendarStore
                 : "UPDATE calendar_links SET mode = @Mode, tag_id = @TagId, list_id = @ListId, items_tag_id = @ItemsTagId WHERE id = @Id",
             new
             {
-                link.Id, link.Mode, link.TagId, link.ListId, link.ItemsTagId, link.Problem, Failures = (long)link.Failures,
+                link.Id,
+                link.Mode,
+                link.TagId,
+                link.ListId,
+                link.ItemsTagId,
+                link.Problem,
+                Failures = (long)link.Failures,
                 NextAttempt = link.NextAttempt?.ToUnixTimeMilliseconds(),
             },
             transaction, cancellationToken: cancellation));
@@ -171,8 +205,15 @@ public sealed class SqlCalendarStore(SqlDatabase database) : ICalendarStore
             """,
             new
             {
-                link.Id, link.Mode, Tag = link.TagId ?? "", link.SyncToken, link.TaskCursor, SyncedAt = link.SyncedAt?.ToUnixTimeMilliseconds(),
-                link.Problem, Failures = (long)link.Failures, NextAttempt = link.NextAttempt?.ToUnixTimeMilliseconds(),
+                link.Id,
+                link.Mode,
+                Tag = link.TagId ?? "",
+                link.SyncToken,
+                link.TaskCursor,
+                SyncedAt = link.SyncedAt?.ToUnixTimeMilliseconds(),
+                link.Problem,
+                Failures = (long)link.Failures,
+                NextAttempt = link.NextAttempt?.ToUnixTimeMilliseconds(),
             },
             cancellation) > 0;
 
@@ -337,7 +378,14 @@ public sealed class SqlCalendarStore(SqlDatabase database) : ICalendarStore
                 """,
                 new
                 {
-                    entry.Id, entry.BatchId, entry.AccountId, entry.LinkId, entry.Kind, entry.Action, entry.SummaryJson, entry.UndoJson,
+                    entry.Id,
+                    entry.BatchId,
+                    entry.AccountId,
+                    entry.LinkId,
+                    entry.Kind,
+                    entry.Action,
+                    entry.SummaryJson,
+                    entry.UndoJson,
                     CreatedAt = entry.CreatedAt.ToUnixTimeMilliseconds(),
                 },
                 transaction, cancellationToken: cancellation));

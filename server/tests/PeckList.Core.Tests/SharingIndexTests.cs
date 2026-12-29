@@ -118,7 +118,12 @@ public sealed class SharingIndexTests
         var sam = Member("M1", Ben, "L1", $"user:{Sam}", "editor");
         Assert.False(May(Sam, null, new StoredEntity("listMembers", "M2", Sam, 0, new JsonObject
         {
-            ["id"] = "M2", ["listId"] = "L1", ["principal"] = $"user:{Kim}", ["role"] = "editor", ["deletedAt"] = null, ["_hlc"] = new JsonObject(),
+            ["id"] = "M2",
+            ["listId"] = "L1",
+            ["principal"] = $"user:{Kim}",
+            ["role"] = "editor",
+            ["deletedAt"] = null,
+            ["_hlc"] = new JsonObject(),
         })));
         Assert.False(May(Sam, sam, With(sam, doc => doc["role"] = "owner")));
         Assert.True(May(Sam, sam, With(sam, doc => doc["deletedAt"] = "2026-10-21T12:00:00.000Z")));
@@ -193,7 +198,12 @@ public sealed class SharingIndexTests
         Assert.True(May(Ben, group, With(group, doc => doc["ownerId"] = Sam)));
         Assert.False(May(Sam, null, new StoredEntity("groupMembers", "GM2", Sam, 0, new JsonObject
         {
-            ["id"] = "GM2", ["groupId"] = "G1", ["userId"] = Kim, ["state"] = "invited", ["deletedAt"] = null, ["_hlc"] = new JsonObject(),
+            ["id"] = "GM2",
+            ["groupId"] = "G1",
+            ["userId"] = Kim,
+            ["state"] = "invited",
+            ["deletedAt"] = null,
+            ["_hlc"] = new JsonObject(),
         })));
     }
 
@@ -202,7 +212,12 @@ public sealed class SharingIndexTests
     {
         var request = new StoredEntity("friendships", "F1", Ben, 0, new JsonObject
         {
-            ["id"] = "F1", ["userA"] = Ben, ["userB"] = Sam, ["state"] = "pending", ["deletedAt"] = null, ["_hlc"] = new JsonObject(),
+            ["id"] = "F1",
+            ["userA"] = Ben,
+            ["userB"] = Sam,
+            ["state"] = "pending",
+            ["deletedAt"] = null,
+            ["_hlc"] = new JsonObject(),
         });
         Assert.True(May(Ben, null, request));
         Assert.False(May(Sam, null, request));

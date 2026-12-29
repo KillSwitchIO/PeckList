@@ -98,8 +98,11 @@ public sealed partial class TaskQueries(IEntityStore store, SharingState sharing
     {
         var wanted = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal)
         {
-            ["tags"] = new(StringComparer.Ordinal), ["lists"] = new(StringComparer.Ordinal), ["sections"] = new(StringComparer.Ordinal),
-            ["users"] = new(StringComparer.Ordinal), ["groups"] = new(StringComparer.Ordinal),
+            ["tags"] = new(StringComparer.Ordinal),
+            ["lists"] = new(StringComparer.Ordinal),
+            ["sections"] = new(StringComparer.Ordinal),
+            ["users"] = new(StringComparer.Ordinal),
+            ["groups"] = new(StringComparer.Ordinal),
         };
         foreach (var doc in tasks)
         {

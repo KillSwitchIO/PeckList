@@ -41,7 +41,10 @@ public sealed class StatsServiceTests
     {
         private static Account Make(string id, string name) => new()
         {
-            Id = id, Username = name, SecurityStamp = "s", CreatedAt = DateTimeOffset.UnixEpoch,
+            Id = id,
+            Username = name,
+            SecurityStamp = "s",
+            CreatedAt = DateTimeOffset.UnixEpoch,
         };
 
         public Task<IReadOnlyList<Account>> ListAsync(CancellationToken cancellation = default) =>

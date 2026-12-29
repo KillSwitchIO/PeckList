@@ -391,6 +391,33 @@ server-test:
     - *not-affected
     - when: on_success
 
+# The server's code stays the way `dotnet format` leaves it (the settings are the SDK's defaults
+# plus .editorconfig), as Prettier's check does for the rest. To fix a failure, run
+# `dotnet format PeckList.slnx` in server/ and commit what it changes.
+server-format:
+  image: $DOTNET_IMAGE
+  stage: check
+  needs: []
+  timeout: 15m
+  cache:
+    - <<: *nuget-cache
+      policy: pull
+  script:
+    - cd server
+    - dotnet format PeckList.slnx --verify-no-changes
+  rules:
+    - *not-on-release-branch
+    - *not-on-tag
+    - *not-on-main
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - server/**/*
+        - .editorconfig
+        - .gitlab-ci.yml
+        - mise.toml
+    - *not-affected
+    - when: on_success
+
 e2e:
   extends: .node
   image: $CI_IMAGES/browsers:$CI_IMAGES_TAG

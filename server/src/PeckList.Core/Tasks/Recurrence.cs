@@ -219,19 +219,19 @@ public sealed partial record Recurrence(
             case "DAILY":
                 return (date.DayNumber - start.DayNumber) % Interval == 0 && (ByDays is null || DayFits());
             case "WEEKLY":
-            {
-                var weeks = (WeekOf(date).DayNumber - WeekOf(start).DayNumber) / 7;
-                if (weeks % Interval != 0) return false;
-                return ByDays is { Count: > 0 } ? DayFits() : day == (int)start.DayOfWeek;
-            }
+                {
+                    var weeks = (WeekOf(date).DayNumber - WeekOf(start).DayNumber) / 7;
+                    if (weeks % Interval != 0) return false;
+                    return ByDays is { Count: > 0 } ? DayFits() : day == (int)start.DayOfWeek;
+                }
             case "MONTHLY":
-            {
-                var months = (date.Year - start.Year) * 12 + (date.Month - start.Month);
-                if (months % Interval != 0) return false;
-                if (ByMonthDay is { Count: > 0 }) return MonthDayFits();
-                if (ByDays is { Count: > 0 }) return DayFits();
-                return date.Day == start.Day;
-            }
+                {
+                    var months = (date.Year - start.Year) * 12 + (date.Month - start.Month);
+                    if (months % Interval != 0) return false;
+                    if (ByMonthDay is { Count: > 0 }) return MonthDayFits();
+                    if (ByDays is { Count: > 0 }) return DayFits();
+                    return date.Day == start.Day;
+                }
             default:
                 if ((date.Year - start.Year) % Interval != 0) return false;
                 if (!(ByMonth ?? [start.Month]).Contains(date.Month)) return false;

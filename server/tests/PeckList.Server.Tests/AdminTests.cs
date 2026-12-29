@@ -45,8 +45,15 @@ public sealed partial class AdminTests(ServerFixture fixture) : IClassFixture<Se
         const string clock = "2026-10-22T10:00:00.000Z-0000-dev1";
         var group = new JsonObject
         {
-            ["id"] = "G1", ["createdAt"] = "2026-10-22T10:00:00.000Z", ["createdBy"] = samId, ["deletedAt"] = null, ["origin"] = "local",
-            ["name"] = "Game night", ["color"] = "#A7C7E7", ["ownerId"] = samId, ["archived"] = false,
+            ["id"] = "G1",
+            ["createdAt"] = "2026-10-22T10:00:00.000Z",
+            ["createdBy"] = samId,
+            ["deletedAt"] = null,
+            ["origin"] = "local",
+            ["name"] = "Game night",
+            ["color"] = "#A7C7E7",
+            ["ownerId"] = samId,
+            ["archived"] = false,
         };
         group["_hlc"] = new JsonObject(group.Where(pair => pair.Key != "id").Select(pair => KeyValuePair.Create(pair.Key, (JsonNode?)clock)));
         (await sam.PostAsJsonAsync("/api/sync", new

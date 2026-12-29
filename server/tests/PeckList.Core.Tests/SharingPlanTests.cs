@@ -84,7 +84,9 @@ public sealed class SharingPlanTests
                 10 => Entity("tags", NewId("TG"), owner, new JsonObject { ["name"] = "t" }, gone),
                 11 when Any("tasks") is { } task => Entity("tasks", task, owner, new JsonObject
                 {
-                    ["listId"] = Any("lists"), ["parentId"] = Any("tasks"), ["assignees"] = Set(Principal()),
+                    ["listId"] = Any("lists"),
+                    ["parentId"] = Any("tasks"),
+                    ["assignees"] = Set(Principal()),
                 }),
                 12 => Entity("users", Pick(Users), owner, new JsonObject { ["displayName"] = "renamed" }),
                 _ => null,
@@ -137,8 +139,13 @@ public sealed class SharingPlanTests
         var notes = new string('n', 5000);
         index.Apply(Entity("tasks", "T1", "UA", new JsonObject
         {
-            ["listId"] = "L1", ["title"] = "Mow", ["notes"] = notes, ["order"] = "a0", ["status"] = "open",
-            ["reminders"] = new JsonArray(new JsonObject { ["before"] = 30 }), ["schedule"] = new JsonObject { ["start"] = "2026-10-31" },
+            ["listId"] = "L1",
+            ["title"] = "Mow",
+            ["notes"] = notes,
+            ["order"] = "a0",
+            ["status"] = "open",
+            ["reminders"] = new JsonArray(new JsonObject { ["before"] = 30 }),
+            ["schedule"] = new JsonObject { ["start"] = "2026-10-31" },
             ["tags"] = new JsonObject { ["TG1"] = new JsonObject { ["in"] = true, ["hlc"] = "x" } },
         }));
         index.Apply(Entity("tasks", "T2", "UA", new JsonObject { ["listId"] = "L1", ["title"] = "No reminder" }));

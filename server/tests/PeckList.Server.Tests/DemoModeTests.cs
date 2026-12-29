@@ -215,16 +215,27 @@ public sealed class DemoModeTests(ServerFixture fixture) : IClassFixture<ServerF
                 ["exportedAt"] = exported.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture),
                 ["accounts"] = new JsonArray(new JsonObject
                 {
-                    ["id"] = "01K0000000000000000000000S", ["username"] = "demo-sam", ["passwordHash"] = null, ["role"] = "user",
-                    ["mustChangePassword"] = false, ["failedLogins"] = 0, ["lockedUntil"] = null, ["securityStamp"] = "01K0000000000000000000000X",
-                    ["disabled"] = false, ["createdAt"] = "2026-01-01T00:00:00.000Z", ["friendCode"] = null,
+                    ["id"] = "01K0000000000000000000000S",
+                    ["username"] = "demo-sam",
+                    ["passwordHash"] = null,
+                    ["role"] = "user",
+                    ["mustChangePassword"] = false,
+                    ["failedLogins"] = 0,
+                    ["lockedUntil"] = null,
+                    ["securityStamp"] = "01K0000000000000000000000X",
+                    ["disabled"] = false,
+                    ["createdAt"] = "2026-01-01T00:00:00.000Z",
+                    ["friendCode"] = null,
                 }),
                 ["entities"] = new JsonArray(new JsonObject
                 {
-                    ["collection"] = "tasks", ["ownerId"] = "01K0000000000000000000000S", ["seq"] = 1,
+                    ["collection"] = "tasks",
+                    ["ownerId"] = "01K0000000000000000000000S",
+                    ["seq"] = 1,
                     ["entity"] = new JsonObject
                     {
-                        ["id"] = "01K0000000000000000000000T", ["title"] = "Water the plants",
+                        ["id"] = "01K0000000000000000000000T",
+                        ["title"] = "Water the plants",
                         ["schedule"] = new JsonObject { ["start"] = exported.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), ["allDay"] = true },
                     },
                 }),

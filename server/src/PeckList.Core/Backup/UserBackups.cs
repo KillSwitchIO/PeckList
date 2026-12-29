@@ -73,8 +73,12 @@ public sealed class UserBackups(
         {
             keys.Add(new JsonObject
             {
-                ["id"] = passkey.Id, ["name"] = passkey.Name, ["publicKey"] = passkey.PublicKey, ["signCount"] = passkey.SignCount,
-                ["transports"] = passkey.Transports, ["backedUp"] = passkey.BackedUp,
+                ["id"] = passkey.Id,
+                ["name"] = passkey.Name,
+                ["publicKey"] = passkey.PublicKey,
+                ["signCount"] = passkey.SignCount,
+                ["transports"] = passkey.Transports,
+                ["backedUp"] = passkey.BackedUp,
                 ["createdAt"] = passkey.CreatedAt.ToString("O", CultureInfo.InvariantCulture),
             });
         }
@@ -182,7 +186,12 @@ public sealed class UserBackups(
                 var now = time.GetUtcNow();
                 await identities.LinkAsync(new LinkedIdentity
                 {
-                    Provider = provider, Subject = subject, AccountId = userId, Email = (string?)link["email"], LinkedAt = now, LastUsedAt = now,
+                    Provider = provider,
+                    Subject = subject,
+                    AccountId = userId,
+                    Email = (string?)link["email"],
+                    LinkedAt = now,
+                    LastUsedAt = now,
                 }, cancellation);
             }
             foreach (var key in passkeys is null ? [] : keys.OfType<JsonObject>())

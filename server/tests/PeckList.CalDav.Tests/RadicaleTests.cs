@@ -198,7 +198,8 @@ public sealed class RadicaleTests(RadicaleServer radicale)
         var timed = Event("timed", "Timed", Chicago(11, 27, 23, 45)) with { Description = "Notes, with commas; and\nlines" };
         var allDay = Event("allday", "All day", EventTime.Day(new DateOnly(2026, 11, 27)), EventTime.Day(new DateOnly(2026, 11, 30)));
         var series = Event("series", "Series", new EventTime(new DateOnly(2026, 11, 27), new TimeOnly(9, 0), "Europe/Berlin"))
-            with { Recurrence = ["RRULE:FREQ=WEEKLY;BYDAY=FR;UNTIL=20270301T000000Z", "EXDATE;TZID=Europe/Berlin:20261204T090000"] };
+            with
+        { Recurrence = ["RRULE:FREQ=WEEKLY;BYDAY=FR;UNTIL=20270301T000000Z", "EXDATE;TZID=Europe/Berlin:20261204T090000"] };
         var utc = Event("utc", "UTC", new EventTime(new DateOnly(2026, 11, 27), new TimeOnly(15, 0), EventTime.Utc));
         var hrefs = new List<Uri>();
         foreach (var calEvent in new[] { timed, allDay, series, utc }) hrefs.Add((await PutAsync(client, calendar, calEvent)).Href);

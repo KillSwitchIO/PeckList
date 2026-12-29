@@ -82,8 +82,16 @@ public abstract class StatsSourceContract : IAsyncLifetime
         var n = 0;
         AuditEntry Sync(string actor, string device, int daysAgo, string? by = null) => new()
         {
-            Id = $"A{++n:D4}", Time = now.AddDays(-daysAgo), Kind = AuditKind.Access, Type = "request", Outcome = AuditOutcome.Ok,
-            ActorId = actor, Device = device, Route = "/api/sync", Method = "POST", ImpersonatorId = by,
+            Id = $"A{++n:D4}",
+            Time = now.AddDays(-daysAgo),
+            Kind = AuditKind.Access,
+            Type = "request",
+            Outcome = AuditOutcome.Ok,
+            ActorId = actor,
+            Device = device,
+            Route = "/api/sync",
+            Method = "POST",
+            ImpersonatorId = by,
         };
         await audit.AppendAsync([
             Sync("ben", "phone", 1), Sync("ben", "laptop", 2), Sync("ben", "phone", 3), Sync("ben", "old tablet", 60),

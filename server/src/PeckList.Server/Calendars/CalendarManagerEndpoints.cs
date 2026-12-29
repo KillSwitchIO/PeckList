@@ -317,8 +317,17 @@ public static class CalendarManagerEndpoints
             // Off first and started over, or the next run would make the events again; nothing is left to pair.
             await store.SaveLinkAsync(link with
             {
-                Mode = CalendarModes.Off, TagId = null, ListId = null, ItemsTagId = null, SyncToken = null, TaskCursor = 0, SyncedAt = null,
-                PausedAt = null, PauseReason = null, PauseDetail = null, AllowDeletes = false,
+                Mode = CalendarModes.Off,
+                TagId = null,
+                ListId = null,
+                ItemsTagId = null,
+                SyncToken = null,
+                TaskCursor = 0,
+                SyncedAt = null,
+                PausedAt = null,
+                PauseReason = null,
+                PauseDetail = null,
+                AllowDeletes = false,
             }, cancellation);
             await store.ClearItemsAsync(linkId, cancellation);
             await channels.StopAsync(link, cancellation);

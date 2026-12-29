@@ -22,7 +22,11 @@ public sealed class SqlPushStore(SqlDatabase database, TimeProvider time) : IPus
             """,
             new
             {
-                subscription.Endpoint, subscription.UserId, subscription.P256dh, subscription.Auth, subscription.Languages,
+                subscription.Endpoint,
+                subscription.UserId,
+                subscription.P256dh,
+                subscription.Auth,
+                subscription.Languages,
                 Clock24 = subscription.Clock24 is { } twentyFour ? (twentyFour ? 1L : 0L) : (long?)null,
                 At = time.GetUtcNow().ToUnixTimeMilliseconds(),
             },

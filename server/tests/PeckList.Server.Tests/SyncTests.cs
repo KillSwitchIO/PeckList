@@ -246,7 +246,10 @@ public sealed class SyncTests(ServerFixture fixture) : IClassFixture<ServerFixtu
             var clock = $"2026-10-21T10:{minute:00}:00.000Z-0000-dev1";
             return new()
             {
-                ["id"] = id, ["userId"] = me, ["language"] = language, ["themeMode"] = theme,
+                ["id"] = id,
+                ["userId"] = me,
+                ["language"] = language,
+                ["themeMode"] = theme,
                 ["_hlc"] = new JsonObject { ["language"] = clock, ["themeMode"] = clock },
             };
         }
@@ -296,11 +299,28 @@ public sealed class SyncTests(ServerFixture fixture) : IClassFixture<ServerFixtu
         var clock = "2026-10-21T10:00:00.000Z-0000-dev1";
         JsonObject Whole(string id, string title) => new()
         {
-            ["id"] = id, ["createdAt"] = "2026-10-21T10:00:00.000Z", ["createdBy"] = me, ["deletedAt"] = null, ["origin"] = "local",
-            ["title"] = title, ["notes"] = "", ["listId"] = "01DEV100000000000000000005", ["sectionId"] = null, ["parentId"] = null,
-            ["order"] = "V", ["status"] = "open", ["completedAt"] = null, ["completedBy"] = null, ["priority"] = 0,
-            ["schedule"] = null, ["due"] = null, ["tags"] = new JsonObject(), ["assignees"] = new JsonObject(),
-            ["blockedBy"] = new JsonObject(), ["recurrence"] = null, ["progress"] = 0,
+            ["id"] = id,
+            ["createdAt"] = "2026-10-21T10:00:00.000Z",
+            ["createdBy"] = me,
+            ["deletedAt"] = null,
+            ["origin"] = "local",
+            ["title"] = title,
+            ["notes"] = "",
+            ["listId"] = "01DEV100000000000000000005",
+            ["sectionId"] = null,
+            ["parentId"] = null,
+            ["order"] = "V",
+            ["status"] = "open",
+            ["completedAt"] = null,
+            ["completedBy"] = null,
+            ["priority"] = 0,
+            ["schedule"] = null,
+            ["due"] = null,
+            ["tags"] = new JsonObject(),
+            ["assignees"] = new JsonObject(),
+            ["blockedBy"] = new JsonObject(),
+            ["recurrence"] = null,
+            ["progress"] = 0,
             ["_hlc"] = new JsonObject { ["title"] = clock },
         };
         var wrong = Whole("01DEV1000000000000000000B1", "Wrong");

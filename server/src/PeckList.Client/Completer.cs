@@ -103,34 +103,34 @@ internal static class Completer
                 names = tags.Select(tag => tag?.GetValue<string>());
                 break;
             default:
-            {
-                // The sections of the list named earlier on the line, or of every list.
-                string? listId = null;
-                if (line.Value("--list") is { } wanted)
                 {
-                    var lists = await ListsAsync();
-                    var match = lists.FirstOrDefault(list => ClientCli.Text(list, "id") == wanted)
-                        ?? lists.FirstOrDefault(list => string.Equals(ClientCli.Text(list, "name"), wanted, StringComparison.OrdinalIgnoreCase))
-                        ?? lists.FirstOrDefault(list => ClientCli.Compact(ClientCli.Text(list, "name") ?? "") == ClientCli.Compact(wanted));
-                    if (match is null) return [];
-                    listId = ClientCli.Text(match, "id");
+                    // The sections of the list named earlier on the line, or of every list.
+                    string? listId = null;
+                    if (line.Value("--list") is { } wanted)
+                    {
+                        var lists = await ListsAsync();
+                        var match = lists.FirstOrDefault(list => ClientCli.Text(list, "id") == wanted)
+                            ?? lists.FirstOrDefault(list => string.Equals(ClientCli.Text(list, "name"), wanted, StringComparison.OrdinalIgnoreCase))
+                            ?? lists.FirstOrDefault(list => ClientCli.Compact(ClientCli.Text(list, "name") ?? "") == ClientCli.Compact(wanted));
+                        if (match is null) return [];
+                        listId = ClientCli.Text(match, "id");
+                    }
+                    var key = listId ?? "*";
+                    if (kept["sections"] is not JsonObject bySection)
+                    {
+                        bySection = [];
+                        kept["sections"] = bySection;
+                    }
+                    if (bySection[key] is not JsonArray sections)
+                    {
+                        var page = await remote.GetAsync(listId is null ? "api/v1/sections" : $"api/v1/sections?listId={Uri.EscapeDataString(listId)}", cancellation);
+                        sections = new JsonArray([.. (page?["items"]?.AsArray() ?? []).Select(section => (JsonNode?)JsonValue.Create(ClientCli.Text(section, "name")))]);
+                        bySection[key] = sections;
+                        changed = true;
+                    }
+                    names = sections.Select(section => section?.GetValue<string>());
+                    break;
                 }
-                var key = listId ?? "*";
-                if (kept["sections"] is not JsonObject bySection)
-                {
-                    bySection = [];
-                    kept["sections"] = bySection;
-                }
-                if (bySection[key] is not JsonArray sections)
-                {
-                    var page = await remote.GetAsync(listId is null ? "api/v1/sections" : $"api/v1/sections?listId={Uri.EscapeDataString(listId)}", cancellation);
-                    sections = new JsonArray([.. (page?["items"]?.AsArray() ?? []).Select(section => (JsonNode?)JsonValue.Create(ClientCli.Text(section, "name")))]);
-                    bySection[key] = sections;
-                    changed = true;
-                }
-                names = sections.Select(section => section?.GetValue<string>());
-                break;
-            }
         }
         if (changed && cache is not null)
         {

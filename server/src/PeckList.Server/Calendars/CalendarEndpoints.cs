@@ -245,7 +245,13 @@ public static class CalendarEndpoints
                 // Nothing of the old use is left to guard.
                 changed = changed with
                 {
-                    SyncToken = null, TaskCursor = 0, SyncedAt = null, ItemsTagId = null, PausedAt = null, PauseReason = null, PauseDetail = null,
+                    SyncToken = null,
+                    TaskCursor = 0,
+                    SyncedAt = null,
+                    ItemsTagId = null,
+                    PausedAt = null,
+                    PauseReason = null,
+                    PauseDetail = null,
                     AllowDeletes = false,
                 };
                 if (link.NextAttempt is not { } wait || wait <= time.GetUtcNow()) changed = changed with { Problem = null, Failures = 0, NextAttempt = null };

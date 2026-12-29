@@ -92,26 +92,26 @@ public sealed class Snapshots(BackupService backup, string folder, Func<int> kee
         if (!Directory.Exists(Folder)) return [];
         var found = new List<(string Path, DateTimeOffset Taken, int Count)>();
         foreach (var prefix in Prefixes)
-        foreach (var path in Directory.GetFiles(Folder, $"{prefix}*"))
-        {
-            var name = Path.GetFileName(path);
-            var extension = name.EndsWith(Compressed, StringComparison.Ordinal) ? Compressed
-                : name.EndsWith(Plain, StringComparison.Ordinal) ? Plain : null;
-            if (extension is null) continue;
-            var stamp = name[prefix.Length..^extension.Length];
-            // A second one in the same second: the stamp, then -2, -3...
-            var count = 1;
-            if (stamp.Length > Stamp.Length && stamp[Stamp.Length] == '-'
-                && int.TryParse(stamp.AsSpan(Stamp.Length + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n >= 2)
+            foreach (var path in Directory.GetFiles(Folder, $"{prefix}*"))
             {
-                (stamp, count) = (stamp[..Stamp.Length], n);
+                var name = Path.GetFileName(path);
+                var extension = name.EndsWith(Compressed, StringComparison.Ordinal) ? Compressed
+                    : name.EndsWith(Plain, StringComparison.Ordinal) ? Plain : null;
+                if (extension is null) continue;
+                var stamp = name[prefix.Length..^extension.Length];
+                // A second one in the same second: the stamp, then -2, -3...
+                var count = 1;
+                if (stamp.Length > Stamp.Length && stamp[Stamp.Length] == '-'
+                    && int.TryParse(stamp.AsSpan(Stamp.Length + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n >= 2)
+                {
+                    (stamp, count) = (stamp[..Stamp.Length], n);
+                }
+                if (DateTimeOffset.TryParseExact(stamp, Stamp, CultureInfo.InvariantCulture,
+                        DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var taken))
+                {
+                    found.Add((path, taken, count));
+                }
             }
-            if (DateTimeOffset.TryParseExact(stamp, Stamp, CultureInfo.InvariantCulture,
-                    DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var taken))
-            {
-                found.Add((path, taken, count));
-            }
-        }
         return found.OrderByDescending(each => each.Taken).ThenByDescending(each => each.Count)
             .Select(each => (each.Path, each.Taken)).ToList();
     }
@@ -125,10 +125,10 @@ public sealed class Snapshots(BackupService backup, string folder, Func<int> kee
         // Leftovers of a snapshot interrupted mid-write, by the files' own (real) clock: never the
         // partial of one being written right now, by this process or the CLI's.
         foreach (var prefix in Prefixes)
-        foreach (var partial in Directory.GetFiles(Folder, $"{prefix}*.partial"))
-        {
-            if (DateTime.UtcNow - File.GetLastWriteTimeUtc(partial) > Stale) Delete(partial);
-        }
+            foreach (var partial in Directory.GetFiles(Folder, $"{prefix}*.partial"))
+            {
+                if (DateTime.UtcNow - File.GetLastWriteTimeUtc(partial) > Stale) Delete(partial);
+            }
     }
 
     /// <summary>Pruning is tidying: a file someone has open (a download, a restore reading it) stays for the next round, and the snapshot just taken still counts as taken.</summary>

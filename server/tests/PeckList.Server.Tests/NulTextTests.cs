@@ -81,7 +81,9 @@ public sealed class NulTextTests(ServerFixture fixture) : IClassFixture<ServerFi
         };
         var other = new JsonObject
         {
-            ["id"] = "T2", ["title"] = "Bread", ["deletedAt"] = null,
+            ["id"] = "T2",
+            ["title"] = "Bread",
+            ["deletedAt"] = null,
             ["_hlc"] = new JsonObject { ["title"] = Clock, ["deletedAt"] = Clock },
         };
 
@@ -110,7 +112,9 @@ public sealed class NulTextTests(ServerFixture fixture) : IClassFixture<ServerFi
         var laptop = await SignedIn(server);
         static JsonObject Titled(string title, string stamp) => new()
         {
-            ["id"] = "T1", ["title"] = title, ["deletedAt"] = null,
+            ["id"] = "T1",
+            ["title"] = title,
+            ["deletedAt"] = null,
             ["_hlc"] = new JsonObject { ["title"] = stamp, ["deletedAt"] = "2026-10-21T09:00:00.000Z-0000-dev1" },
         };
         // The phone renamed it offline at 10:00, with a NUL; the laptop at 10:30. Both reach the server later.
@@ -132,13 +136,17 @@ public sealed class NulTextTests(ServerFixture fixture) : IClassFixture<ServerFi
         var phone = await SignedIn(server);
         var task = new JsonObject
         {
-            ["id"] = "T1", ["title"] = "Tagged", ["deletedAt"] = null,
+            ["id"] = "T1",
+            ["title"] = "Tagged",
+            ["deletedAt"] = null,
             ["tags"] = new JsonObject { ["G1"] = new JsonObject { ["in"] = true, ["hlc"] = Clock, ["note"] = "a\0b" } },
             ["_hlc"] = new JsonObject { ["title"] = Clock, ["deletedAt"] = Clock },
         };
         var other = new JsonObject
         {
-            ["id"] = "T2", ["title"] = "Bread", ["deletedAt"] = null,
+            ["id"] = "T2",
+            ["title"] = "Bread",
+            ["deletedAt"] = null,
             ["_hlc"] = new JsonObject { ["title"] = Clock, ["deletedAt"] = Clock },
         };
         var pushed = await Sync(phone, task, other);
@@ -158,7 +166,11 @@ public sealed class NulTextTests(ServerFixture fixture) : IClassFixture<ServerFi
         var adminId = (await server.Services.GetRequiredService<IAccountStore>().FindByUsernameAsync("admin", Token))!.Id;
         await server.Services.GetRequiredService<IPasskeyStore>().AddAsync(new Passkey
         {
-            Id = "pk1", AccountId = adminId, Name = "Phone", PublicKey = "AAAA", CreatedAt = DateTimeOffset.UtcNow,
+            Id = "pk1",
+            AccountId = adminId,
+            Name = "Phone",
+            PublicKey = "AAAA",
+            CreatedAt = DateTimeOffset.UtcNow,
         }, Token);
         var renamed = await client.PutAsJsonAsync("/api/account/passkeys/pk1", new { name = "Lap\0top" }, Token);
         Assert.Equal(HttpStatusCode.OK, renamed.StatusCode);

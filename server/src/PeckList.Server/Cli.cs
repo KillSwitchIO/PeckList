@@ -87,103 +87,103 @@ public static class Cli
                 case "import" when args.Contains("--user"):
                     return await UserBackupAsync(command, [.. args.Skip(1).Where(arg => arg != "--user")], database, output, errors, standardOutput);
                 case "export":
-                {
-                    BackupSummary summary;
-                    if (args.Length > 1)
                     {
-                        await using var file = File.Create(args[1]);
-                        summary = await backup.ExportAsync(file, ServerApp.Version);
+                        BackupSummary summary;
+                        if (args.Length > 1)
+                        {
+                            await using var file = File.Create(args[1]);
+                            summary = await backup.ExportAsync(file, ServerApp.Version);
+                        }
+                        else
+                        {
+                            summary = await backup.ExportAsync(standardOutput, ServerApp.Version);
+                        }
+                        await errors.WriteLineAsync($"Exported {Counted.Accounts(summary.Accounts)} and {Counted.Entities(summary.Entities)}.");
+                        return 0;
                     }
-                    else
-                    {
-                        summary = await backup.ExportAsync(standardOutput, ServerApp.Version);
-                    }
-                    await errors.WriteLineAsync($"Exported {Counted.Accounts(summary.Accounts)} and {Counted.Entities(summary.Entities)}.");
-                    return 0;
-                }
                 case "import":
-                {
-                    var path = args.Skip(1).FirstOrDefault(arg => !arg.StartsWith("--", StringComparison.Ordinal));
-                    if (path is null) return await Fail(errors, "import needs a file: pecklist import <file> [--replace] [--shift-dates]");
-                    await using var file = Snapshots.OpenRead(path);
-                    var summary = await backup.ImportAsync(file, replace: args.Contains("--replace"), shiftDates: args.Contains("--shift-dates"));
-                    await output.WriteLineAsync($"Imported {Counted.Accounts(summary.Accounts)} and {Counted.Entities(summary.Entities)}.");
-                    return 0;
-                }
+                    {
+                        var path = args.Skip(1).FirstOrDefault(arg => !arg.StartsWith("--", StringComparison.Ordinal));
+                        if (path is null) return await Fail(errors, "import needs a file: pecklist import <file> [--replace] [--shift-dates]");
+                        await using var file = Snapshots.OpenRead(path);
+                        var summary = await backup.ImportAsync(file, replace: args.Contains("--replace"), shiftDates: args.Contains("--shift-dates"));
+                        await output.WriteLineAsync($"Imported {Counted.Accounts(summary.Accounts)} and {Counted.Entities(summary.Entities)}.");
+                        return 0;
+                    }
                 case "migrate-db":
                     return await MigrateAsync(args, backup, output, errors);
                 case "debug-dump":
-                {
-                    var loaded = SettingsLoader.Load(environment, inContainer);
-                    var dump = new DebugDump(loaded.Layers, settings, database, inContainer, TimeProvider.System)
                     {
-                        Snapshots = new Snapshots(backup, settings.SnapshotDir, () => settings.SnapshotKeep, TimeProvider.System, () => settings.SnapshotKeepWeekly),
-                        MadeBy = "cli",
-                    };
-                    if (args.Length > 1)
-                    {
-                        await using (var file = File.Create(args[1])) await dump.WriteAsync(file);
-                        await errors.WriteLineAsync($"Debug dump written to {args[1]}.");
+                        var loaded = SettingsLoader.Load(environment, inContainer);
+                        var dump = new DebugDump(loaded.Layers, settings, database, inContainer, TimeProvider.System)
+                        {
+                            Snapshots = new Snapshots(backup, settings.SnapshotDir, () => settings.SnapshotKeep, TimeProvider.System, () => settings.SnapshotKeepWeekly),
+                            MadeBy = "cli",
+                        };
+                        if (args.Length > 1)
+                        {
+                            await using (var file = File.Create(args[1])) await dump.WriteAsync(file);
+                            await errors.WriteLineAsync($"Debug dump written to {args[1]}.");
+                        }
+                        else
+                        {
+                            await dump.WriteAsync(standardOutput);
+                        }
+                        return 0;
                     }
-                    else
-                    {
-                        await dump.WriteAsync(standardOutput);
-                    }
-                    return 0;
-                }
                 case "snapshot":
-                {
-                    var snapshots = new Snapshots(backup, settings.SnapshotDir, () => settings.SnapshotKeep, TimeProvider.System, () => settings.SnapshotKeepWeekly);
-                    await output.WriteLineAsync($"Snapshot written to {await snapshots.TakeAsync(ServerApp.Version)}");
-                    return 0;
-                }
-                case "admin" when args.Length > 1 && args[1] == "add-user":
-                {
-                    var username = args.Skip(2).FirstOrDefault(arg => !arg.StartsWith("--", StringComparison.Ordinal));
-                    if (username is null) return await Fail(errors, "admin add-user needs a username: pecklist admin add-user <user> [--admin]");
-                    var accounts = Accounts(database);
-                    var password = Core.Ids.NewPassword();
-                    var role = args.Contains("--admin") ? Role.Admin : Role.User;
-                    var added = await accounts.CreateUserAsync(username, password, role);
-                    await RecordAsync(database, "admin.user-created", added, role.Name());
-                    await output.WriteLineAsync($"Added {username.Trim().ToLowerInvariant()} ({role.Name()}). Password: {password}");
-                    await output.WriteLineAsync("It must be changed at the first login.");
-                    return 0;
-                }
-                case "admin" when args.Length > 1 && args[1] == "set-role":
-                {
-                    if (args.Length < 4 || !Roles.TryParse(args[3], out var role))
                     {
-                        return await Fail(errors, "admin set-role needs a user and a role: pecklist admin set-role <user> <user|admin|superadmin>");
+                        var snapshots = new Snapshots(backup, settings.SnapshotDir, () => settings.SnapshotKeep, TimeProvider.System, () => settings.SnapshotKeepWeekly);
+                        await output.WriteLineAsync($"Snapshot written to {await snapshots.TakeAsync(ServerApp.Version)}");
+                        return 0;
                     }
-                    var account = await UserAsync(database, args[2]);
-                    await Accounts(database).SetRoleAsync(account.Id, role);
-                    await RecordAsync(database, "admin.role-changed", account, $"{account.Role.Name()} to {role.Name()}");
-                    await output.WriteLineAsync($"{account.Username} is now {role.Name()}. It applies from their next request.");
-                    return 0;
-                }
+                case "admin" when args.Length > 1 && args[1] == "add-user":
+                    {
+                        var username = args.Skip(2).FirstOrDefault(arg => !arg.StartsWith("--", StringComparison.Ordinal));
+                        if (username is null) return await Fail(errors, "admin add-user needs a username: pecklist admin add-user <user> [--admin]");
+                        var accounts = Accounts(database);
+                        var password = Core.Ids.NewPassword();
+                        var role = args.Contains("--admin") ? Role.Admin : Role.User;
+                        var added = await accounts.CreateUserAsync(username, password, role);
+                        await RecordAsync(database, "admin.user-created", added, role.Name());
+                        await output.WriteLineAsync($"Added {username.Trim().ToLowerInvariant()} ({role.Name()}). Password: {password}");
+                        await output.WriteLineAsync("It must be changed at the first login.");
+                        return 0;
+                    }
+                case "admin" when args.Length > 1 && args[1] == "set-role":
+                    {
+                        if (args.Length < 4 || !Roles.TryParse(args[3], out var role))
+                        {
+                            return await Fail(errors, "admin set-role needs a user and a role: pecklist admin set-role <user> <user|admin|superadmin>");
+                        }
+                        var account = await UserAsync(database, args[2]);
+                        await Accounts(database).SetRoleAsync(account.Id, role);
+                        await RecordAsync(database, "admin.role-changed", account, $"{account.Role.Name()} to {role.Name()}");
+                        await output.WriteLineAsync($"{account.Username} is now {role.Name()}. It applies from their next request.");
+                        return 0;
+                    }
                 case "admin" when args.Length > 1 && args[1] == "login-link":
-                {
-                    if (args.Length < 3) return await Fail(errors, "admin login-link needs a user: pecklist admin login-link <user>");
-                    var account = await UserAsync(database, args[2]);
-                    var (token, expires) = await new LoginLinks(new SqlSecretStore(database), new SqlAccountStore(database), TimeProvider.System).CreateAsync(account.Id);
-                    await RecordAsync(database, "admin.login-link-created", account, $"until {expires:yyyy-MM-dd HH:mm} UTC");
-                    var origin = settings.PublicUrl?.ToString().TrimEnd('/') ?? "<server address>";
-                    await output.WriteLineAsync($"{origin}/auth/link/{token}");
-                    await output.WriteLineAsync($"Signs {account.Username} in once, until {expires:yyyy-MM-dd HH:mm} UTC.");
-                    return 0;
-                }
+                    {
+                        if (args.Length < 3) return await Fail(errors, "admin login-link needs a user: pecklist admin login-link <user>");
+                        var account = await UserAsync(database, args[2]);
+                        var (token, expires) = await new LoginLinks(new SqlSecretStore(database), new SqlAccountStore(database), TimeProvider.System).CreateAsync(account.Id);
+                        await RecordAsync(database, "admin.login-link-created", account, $"until {expires:yyyy-MM-dd HH:mm} UTC");
+                        var origin = settings.PublicUrl?.ToString().TrimEnd('/') ?? "<server address>";
+                        await output.WriteLineAsync($"{origin}/auth/link/{token}");
+                        await output.WriteLineAsync($"Signs {account.Username} in once, until {expires:yyyy-MM-dd HH:mm} UTC.");
+                        return 0;
+                    }
                 case "oidc":
                     return await OidcAsync(args, database, output, errors);
                 case "admin" when args.Length > 1 && args[1] == "reset-password":
-                {
-                    var username = args.Length > 2 ? args[2] : AccountService.AdminUsername;
-                    var password = await Accounts(database).ResetPasswordAsync(username);
-                    await RecordAsync(database, "admin.password-reset", await UserAsync(database, username));
-                    await output.WriteLineAsync($"New password for {username}: {password}");
-                    await output.WriteLineAsync("It must be changed at the next login. Other sessions of this account have ended.");
-                    return 0;
-                }
+                    {
+                        var username = args.Length > 2 ? args[2] : AccountService.AdminUsername;
+                        var password = await Accounts(database).ResetPasswordAsync(username);
+                        await RecordAsync(database, "admin.password-reset", await UserAsync(database, username));
+                        await output.WriteLineAsync($"New password for {username}: {password}");
+                        await output.WriteLineAsync("It must be changed at the next login. Other sessions of this account have ended.");
+                        return 0;
+                    }
                 default:
                     return await Fail(errors, $"unknown command '{string.Join(' ', args)}'\n\n{Usage}");
             }
@@ -205,27 +205,27 @@ public static class Cli
                 await errors.WriteLineAsync("Keep it in a Docker secret and point CONFIG_KEY_FILE at it.");
                 return 0;
             case "encrypt":
-            {
-                if (environment.Get("CONFIG_KEY") is not { } key) return await Fail(errors, "config encrypt needs CONFIG_KEY (or CONFIG_KEY_FILE)");
-                var value = args.Length > 2 ? args[2] : (await input.ReadToEndAsync()).TrimEnd('\r', '\n');
-                if (value.Length == 0) return await Fail(errors, "config encrypt needs a value: pecklist config encrypt <value>");
-                await output.WriteLineAsync(ConfigCipher.FromText(key).Encrypt(value));
-                return 0;
-            }
-            case "show":
-            {
-                var loaded = SettingsLoader.Load(environment, inContainer);
-                var layers = loaded.Layers;
-                foreach (var definition in SettingsCatalog.For(layers, loaded.TelemetryByDefault))
                 {
-                    var (value, source) = layers.Explain(definition.Key);
-                    var shown = value is null ? $"(default: {definition.Default ?? "none"})"
-                        : definition.Kind == SettingKind.Secret ? SettingsEndpoints.Hidden : value;
-                    await output.WriteLineAsync($"{definition.Key,-28} {shown}  [{source.ToString().ToLowerInvariant()}]");
+                    if (environment.Get("CONFIG_KEY") is not { } key) return await Fail(errors, "config encrypt needs CONFIG_KEY (or CONFIG_KEY_FILE)");
+                    var value = args.Length > 2 ? args[2] : (await input.ReadToEndAsync()).TrimEnd('\r', '\n');
+                    if (value.Length == 0) return await Fail(errors, "config encrypt needs a value: pecklist config encrypt <value>");
+                    await output.WriteLineAsync(ConfigCipher.FromText(key).Encrypt(value));
+                    return 0;
                 }
-                if (loaded.PageProblem is { } problem) await output.WriteLineAsync($"Page values not used: {problem}");
-                return 0;
-            }
+            case "show":
+                {
+                    var loaded = SettingsLoader.Load(environment, inContainer);
+                    var layers = loaded.Layers;
+                    foreach (var definition in SettingsCatalog.For(layers, loaded.TelemetryByDefault))
+                    {
+                        var (value, source) = layers.Explain(definition.Key);
+                        var shown = value is null ? $"(default: {definition.Default ?? "none"})"
+                            : definition.Kind == SettingKind.Secret ? SettingsEndpoints.Hidden : value;
+                        await output.WriteLineAsync($"{definition.Key,-28} {shown}  [{source.ToString().ToLowerInvariant()}]");
+                    }
+                    if (loaded.PageProblem is { } problem) await output.WriteLineAsync($"Page values not used: {problem}");
+                    return 0;
+                }
             default:
                 return await Fail(errors, $"unknown config command\n\n{Usage}");
         }
@@ -239,34 +239,34 @@ public static class Cli
         switch (args.Length > 1 ? args[1] : "")
         {
             case "unlink" when args.Length > 2:
-            {
-                var account = await UserAsync(database, args[2]);
-                var gone = 0;
-                foreach (var identity in await signIn.IdentitiesOfAsync(account.Id))
                 {
-                    if (args.Length > 3 && identity.Provider != args[3]) continue;
-                    await signIn.UnlinkAsync(account.Id, identity.Provider, identity.Subject, selfService: false);
-                    await RecordAsync(database, "admin.identity-unlinked", account, identity.Provider);
-                    gone++;
+                    var account = await UserAsync(database, args[2]);
+                    var gone = 0;
+                    foreach (var identity in await signIn.IdentitiesOfAsync(account.Id))
+                    {
+                        if (args.Length > 3 && identity.Provider != args[3]) continue;
+                        await signIn.UnlinkAsync(account.Id, identity.Provider, identity.Subject, selfService: false);
+                        await RecordAsync(database, "admin.identity-unlinked", account, identity.Provider);
+                        gone++;
+                    }
+                    await output.WriteLineAsync($"Detached {Counted.Of(gone, "provider account", "provider accounts")} from {account.Username}.");
+                    if (!await signIn.CanSignInAsync((await store.FindByIdAsync(account.Id))!))
+                    {
+                        await output.WriteLineAsync($"{account.Username} has no way to sign in now: give them a link with pecklist admin login-link {account.Username}");
+                    }
+                    return 0;
                 }
-                await output.WriteLineAsync($"Detached {Counted.Of(gone, "provider account", "provider accounts")} from {account.Username}.");
-                if (!await signIn.CanSignInAsync((await store.FindByIdAsync(account.Id))!))
-                {
-                    await output.WriteLineAsync($"{account.Username} has no way to sign in now: give them a link with pecklist admin login-link {account.Username}");
-                }
-                return 0;
-            }
             case "unbind-all" when args.Length > 2:
-            {
-                var (unbound, stranded) = await signIn.UnbindProviderAsync(args[2]);
-                await RecordAsync(database, "admin.provider-unbound", null, $"{args[2]}, {Counted.Accounts(unbound)}");
-                await output.WriteLineAsync($"Detached {Counted.Accounts(unbound)} from {args[2]}.");
-                if (stranded.Count > 0)
                 {
-                    await output.WriteLineAsync($"No way to sign in now: {string.Join(", ", stranded)}. Open a migration window on the new provider, or give them login links.");
+                    var (unbound, stranded) = await signIn.UnbindProviderAsync(args[2]);
+                    await RecordAsync(database, "admin.provider-unbound", null, $"{args[2]}, {Counted.Accounts(unbound)}");
+                    await output.WriteLineAsync($"Detached {Counted.Accounts(unbound)} from {args[2]}.");
+                    if (stranded.Count > 0)
+                    {
+                        await output.WriteLineAsync($"No way to sign in now: {string.Join(", ", stranded)}. Open a migration window on the new provider, or give them login links.");
+                    }
+                    return 0;
                 }
-                return 0;
-            }
             case "migration-window" when args.Length > 3:
                 if (args[3] == "close")
                 {

@@ -78,7 +78,12 @@ public sealed class AccountDeletionTests(ServerFixture fixture) : IClassFixture<
         {
             await keys.AddAsync(new ApiKey
             {
-                Id = key, UserId = owner, Name = key, SecretHash = new string('c', 64), Scopes = [ApiScopes.TasksRead], CreatedAt = DateTimeOffset.UtcNow,
+                Id = key,
+                UserId = owner,
+                Name = key,
+                SecretHash = new string('c', 64),
+                Scopes = [ApiScopes.TasksRead],
+                CreatedAt = DateTimeOffset.UtcNow,
             }, Token);
             await keys.RevokeAsync(key, DateTimeOffset.UtcNow, Token);
         }

@@ -98,7 +98,7 @@ public sealed class TaskApiChangesTests(ServerFixture fixture) : IClassFixture<S
         var revoked = later.SelectMany(page => page["revoked"]!.AsArray().Select(id => (string)id!)).ToList();
         Assert.Contains("T1", revoked);
         Assert.Contains("L3", revoked);
-        Assert.DoesNotContain(later.SelectMany(page => Ids(page, "tasks")), id => id == "T1" );
+        Assert.DoesNotContain(later.SelectMany(page => Ids(page, "tasks")), id => id == "T1");
     }
 
     [Theory]

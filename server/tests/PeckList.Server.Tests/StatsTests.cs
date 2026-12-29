@@ -28,8 +28,14 @@ public sealed class StatsTests(ServerFixture fixture) : IClassFixture<ServerFixt
 
     private static JsonObject Task(string id, string status, string? completedAt) => new()
     {
-        ["id"] = id, ["title"] = "Private title " + id, ["listId"] = "L1", ["parentId"] = null, ["status"] = status,
-        ["completedAt"] = completedAt, ["createdBy"] = null, ["deletedAt"] = null,
+        ["id"] = id,
+        ["title"] = "Private title " + id,
+        ["listId"] = "L1",
+        ["parentId"] = null,
+        ["status"] = status,
+        ["completedAt"] = completedAt,
+        ["createdBy"] = null,
+        ["deletedAt"] = null,
         ["_hlc"] = new JsonObject { ["title"] = Clock, ["listId"] = Clock, ["status"] = Clock, ["completedAt"] = Clock, ["deletedAt"] = Clock },
     };
 
@@ -53,7 +59,11 @@ public sealed class StatsTests(ServerFixture fixture) : IClassFixture<ServerFixt
         await Push(sam,
             ("lists", new JsonObject
             {
-                ["id"] = "L1", ["name"] = "Chores", ["visibility"] = "shared", ["isInbox"] = false, ["deletedAt"] = null,
+                ["id"] = "L1",
+                ["name"] = "Chores",
+                ["visibility"] = "shared",
+                ["isInbox"] = false,
+                ["deletedAt"] = null,
                 ["_hlc"] = new JsonObject { ["name"] = Clock, ["visibility"] = Clock, ["isInbox"] = Clock, ["deletedAt"] = Clock },
             }),
             ("tasks", Task("T1", "open", null)), ("tasks", Task("T2", "done", now)));

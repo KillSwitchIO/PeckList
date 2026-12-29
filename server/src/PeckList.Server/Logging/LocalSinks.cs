@@ -126,11 +126,11 @@ public sealed class FileSink : ILogSink
         }
         var oldest = time.GetUtcNow().UtcDateTime.Date.AddDays(-keepDays).ToString("yyyyMMdd", CultureInfo.InvariantCulture);
         foreach (var prefix in Prefixes)
-        foreach (var path in Directory.EnumerateFiles(dir, prefix + "*.log.gz"))
-        {
-            var name = Path.GetFileName(path);
-            if (name.Length >= prefix.Length + 8 && string.CompareOrdinal(name.Substring(prefix.Length, 8), oldest) < 0) File.Delete(path);
-        }
+            foreach (var path in Directory.EnumerateFiles(dir, prefix + "*.log.gz"))
+            {
+                var name = Path.GetFileName(path);
+                if (name.Length >= prefix.Length + 8 && string.CompareOrdinal(name.Substring(prefix.Length, 8), oldest) < 0) File.Delete(path);
+            }
     }
 
     public async ValueTask DisposeAsync()

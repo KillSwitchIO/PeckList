@@ -332,13 +332,23 @@ public sealed class BackupCenterTests(ServerFixture fixture) : IClassFixture<Ser
     {
         static JsonObject Task(string title, JsonObject? due, params JsonObject[] subtasks) => new()
         {
-            ["title"] = title, ["notes"] = "", ["priority"] = 0, ["tags"] = new JsonArray(),
-            ["start"] = null, ["end"] = null, ["due"] = due, ["reminders"] = new JsonArray(),
-            ["recurrence"] = null, ["constantReminder"] = false, ["subtasks"] = new JsonArray(subtasks),
+            ["title"] = title,
+            ["notes"] = "",
+            ["priority"] = 0,
+            ["tags"] = new JsonArray(),
+            ["start"] = null,
+            ["end"] = null,
+            ["due"] = due,
+            ["reminders"] = new JsonArray(),
+            ["recurrence"] = null,
+            ["constantReminder"] = false,
+            ["subtasks"] = new JsonArray(subtasks),
         };
         return new JsonObject
         {
-            ["name"] = "Camping", ["color"] = "#2e7d32", ["icon"] = "tent",
+            ["name"] = "Camping",
+            ["color"] = "#2e7d32",
+            ["icon"] = "tent",
             ["tasks"] = new JsonArray(Task(tent, new JsonObject { ["inDays"] = 1, ["time"] = "09:00" },
                 Task("Pegs", new JsonObject { ["inDays"] = 0, ["time"] = null }))),
         };
@@ -347,7 +357,12 @@ public sealed class BackupCenterTests(ServerFixture fixture) : IClassFixture<Ser
     private static (string, JsonObject) Template(string id, JsonObject body, string? deletedAt = null) =>
         ("templates", Entity(id, new JsonObject
         {
-            ["name"] = "Camping", ["kind"] = "list", ["order"] = "V", ["body"] = body, ["uses"] = 0, ["deletedAt"] = deletedAt,
+            ["name"] = "Camping",
+            ["kind"] = "list",
+            ["order"] = "V",
+            ["body"] = body,
+            ["uses"] = 0,
+            ["deletedAt"] = deletedAt,
         }));
 
     /// <summary>
