@@ -4,7 +4,6 @@ import { prepareNativeStorage } from './app/store/nativeMigration.ts';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App.tsx';
-import { keepOneModal } from './app/layout/oneModal.ts';
 import { applyLanguageChoice, rememberedChoice } from './app/i18n/language.ts';
 import { browserApp } from './app/store/browserStore.ts';
 import { startOnToday } from './app/startPath.ts';
@@ -29,11 +28,10 @@ void Promise.allSettled([
     .then(prepareNativeStorage)
     .then(() => void browserApp().store.getState().init()),
   applyLanguageChoice(rememberedChoice(), 3_000),
-]).finally(() => {
-  keepOneModal();
+]).finally(() =>
   createRoot(root).render(
     <StrictMode>
       <App />
     </StrictMode>,
-  );
-});
+  ),
+);

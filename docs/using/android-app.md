@@ -85,6 +85,11 @@ The app asks where your server is, or runs on the phone alone:
   the app and the server never disagree about versions. An address without `https://` is tried
   with HTTPS first, then plain HTTP, which it warns about before using. If the address sends the
   app on to another one, the app shows where before going there.
+  On Android 17 and later, a server on your own network (a `192.168.` or `10.` address, a name
+  like `nas.lan`, a Tailscale address) brings up Android's question about devices on your local
+  network the first time: allow it, or the app cannot reach the server. If you refused, the app
+  says so and **Allow access** asks again, or opens Android's settings for PeckList once Android
+  has stopped asking. A server on the internet never brings the question up.
 - **Use on this device only**: no account and no sync, like the web app without a server. If you
   connect to a server later, the tasks you made go along: after you sign in, the app asks
   whether to **Add them to my account** or **Leave them on the phone** (they stay there either

@@ -86,6 +86,9 @@ export class FakeShell implements NativeShell {
   notificationSettings() {
     return Promise.resolve();
   }
+  allowLocalNetwork() {
+    return Promise.resolve(true);
+  }
   carry() {
     return Promise.resolve();
   }

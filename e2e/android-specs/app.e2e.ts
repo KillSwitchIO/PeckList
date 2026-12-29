@@ -18,6 +18,9 @@ import {
   hideKeyboard,
   logOut,
   menuItem,
+  named,
+  namedStarting,
+  nameOf,
   notification,
   PASSWORD,
   quickAdd,
@@ -71,7 +74,7 @@ describe('the Android app', () => {
     // A quick pick sets the date and closes the picker.
     await tap(toggle('Next week'));
     const start = await detailsButton('Start date');
-    await browser.waitUntil(async () => !(await start.getText()).includes('Tomorrow'), {
+    await browser.waitUntil(async () => !(await nameOf(await start)).includes('Tomorrow'), {
       timeoutMsg: 'the start date did not change',
     });
     await tap(await detailsButton('Close'));
@@ -123,7 +126,7 @@ describe('the Android app', () => {
     await tap(menuItem('Share'));
     await tap(field('Add a friend'));
     await field('Add a friend').addValue(friend);
-    await tap(browser.$(`//android.view.View[starts-with(@text, "${friend} ")]`));
+    await tap(browser.$(`//android.view.View[${namedStarting(`${friend} `)}]`));
     await tap(button('Add'));
     await expect(button(`Remove ${friend}`)).toBeDisplayed();
     await tap(button('Done'));
@@ -153,10 +156,12 @@ describe('the Android app', () => {
     // The provider's form, unless the browser is still signed in at the server from a run before
     // (Chrome keeps its own cookies), when the server asks straight away.
     // The question is the page's title and its heading: two matches.
-    const asking = () => browser.$$('//*[@text="Open PeckList on this device?"]').length;
+    const asking = () => browser.$$(`//*[${named('Open PeckList on this device?')}]`).length;
     const fields = browser.$$('//android.widget.EditText');
     await browser.waitUntil(async () => (await asking()) > 0 || (await fields.length) >= 2, {
-      timeout: 30_000,
+      // Chrome's first start on a cold emulator took longer than 30 s once (2026-12-29: the form
+      // was on screen in the failure's screenshot).
+      timeout: 90_000,
       timeoutMsg: "the provider's sign-in did not open",
     });
     if ((await asking()) === 0) {

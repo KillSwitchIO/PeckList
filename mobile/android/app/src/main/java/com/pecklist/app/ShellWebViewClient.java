@@ -184,12 +184,25 @@ class ShellWebViewClient extends BridgeWebViewClient {
         // Quoted as JavaScript, then as an attribute (audit A5): safe whatever the address holds,
         // not only because ServerChoice.normalize keeps it an origin.
         String tryAgain = TextUtils.htmlEncode("location.replace(" + JSONObject.quote(server + "/") + ")");
-        view.loadDataWithBaseURL(server + "/", card(
-            context.getString(R.string.offline_title),
-            context.getString(R.string.offline_body, host),
-            "<button class=\"go\" onclick=\"" + tryAgain + "\">" + E(R.string.offline_retry) + "</button>" +
-            shellButton("other", R.string.offline_other, "chooseServer", "{}")
-        ), "text/html", "utf-8", null);
+        String retryButton = "<button class=\"go\" onclick=\"" + tryAgain + "\">" + E(R.string.offline_retry) + "</button>";
+        String otherButton = shellButton("other", R.string.offline_other, "chooseServer", "{}");
+        // Out of reach because Android 17 keeps the app off the local network (LocalNetwork): say
+        // that, with the way to allow it, rather than "check your connection". The lookup is why
+        // this is decided off the main thread.
+        new Thread(() -> {
+            boolean notAllowed = LocalNetwork.blocked(context, server);
+            String allow = TextUtils.htmlEncode(
+                "Capacitor.nativePromise('PeckListShell','allowLocalNetwork',{}).then(function(a){if(a&&a.granted)location.replace("
+                    + JSONObject.quote(server + "/") + ")})");
+            String page = notAllowed
+                ? card(
+                    context.getString(R.string.local_network_title),
+                    context.getString(R.string.local_network_body, host),
+                    "<button class=\"go shell\" hidden onclick=\"" + allow + "\">" + E(R.string.local_network_allow) + "</button>" +
+                    "<button class=\"other\" onclick=\"" + tryAgain + "\">" + E(R.string.offline_retry) + "</button>" + otherButton)
+                : card(context.getString(R.string.offline_title), context.getString(R.string.offline_body, host), retryButton + otherButton);
+            view.post(() -> view.loadDataWithBaseURL(server + "/", page, "text/html", "utf-8", null));
+        }, "pecklist-offline").start();
     }
 
     /** Sign in to the gate in a browser tab (passkeys work there), or here when it has none. */

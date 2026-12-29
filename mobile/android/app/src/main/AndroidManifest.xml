@@ -212,6 +212,12 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!--
+      Android 17: a server on the local network (most are) is out of reach without this. Asked for
+      when such a server is entered or, for one chosen earlier, at the start (LocalNetwork). Older
+      Androids do not know it and give the local network with INTERNET.
+    -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!--
       Reminders fire on time with exact alarms (ExactAlarms). Android 14+ leaves this one off until
       the person allows it in settings; the foss build also holds USE_EXACT_ALARM, granted at
       install (src/foss/AndroidManifest.xml). Both builds' permissions: docs/development/android.md.

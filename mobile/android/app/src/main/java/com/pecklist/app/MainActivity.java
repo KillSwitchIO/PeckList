@@ -11,6 +11,8 @@ import android.webkit.CookieManager;
 import android.webkit.WebView;
 import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.content.ContextCompat;
 import androidx.core.splashscreen.SplashScreen;
@@ -60,6 +62,16 @@ public class MainActivity extends BridgeActivity {
     private Float pageMark;
 
     private long backPressedAt;
+
+    /**
+     * Android 17's question about the local network, for a server chosen before the app had to
+     * ask (LocalNetwork): on yes, the server loads again, now in reach.
+     */
+    private final ActivityResultLauncher<String> localNetworkAsk =
+        registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
+            String server = ServerChoice.get(this);
+            if (granted && server != null && bridge != null) bridge.getWebView().loadUrl(server + "/");
+        });
 
     /** Whether the app is on screen, where the web app itself shows what is new (BackgroundCheck). */
     static boolean showing() {
@@ -206,6 +218,14 @@ public class MainActivity extends BridgeActivity {
         String server = ServerChoice.get(this);
         if (server == null) return;
         new Thread(() -> {
+            // On the local network, which the app may not reach yet (Android 17): ask. Refused,
+            // the offline page says why and asks again (ShellWebViewClient).
+            if (LocalNetwork.blocked(this, server)) {
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) localNetworkAsk.launch(LocalNetwork.PERMISSION);
+                });
+                return;
+            }
             // Vouched for now by an authority installed on this phone that the person never
             // agreed to (audit A2): stop, and ask.
             if (InstalledCa.unagreed(this, server)) {
