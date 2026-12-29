@@ -21,6 +21,23 @@ overrides:
   'ws@>=8.0.0 <8.23.0': 8.23.4
   'ws@>=7.0.0 <7.5.14': 7.5.16
 
+# Advisories with no fix to move to yet. All ten are denial of service on hostile HTML or
+# selectors, in domutils, parse5 and css-what, which reach us only through webdriverio and the
+# docs site build, never the shipped app. cheerio 1.2.0 still requires the affected majors, and
+# forcing the fixed ones breaks the docs build. Remove each line once cheerio moves.
+audit:
+  ignore:
+    - GHSA-4x64-245j-54h4 # css-what
+    - GHSA-2xp8-p559-r942 # css-what
+    - GHSA-9j36-46c5-8qff # css-what
+    - GHSA-wp8c-jm64-5g84 # parse5
+    - GHSA-42h4-gpjh-8xhf # domutils
+    - GHSA-67qx-9g9r-35qr # domutils
+    - GHSA-qx47-vpjg-465w # domutils
+    - GHSA-f3vc-4w2g-4762 # domutils
+    - GHSA-5pwf-qwq7-cwxj # domutils
+    - GHSA-pvqx-4ghw-x6gp # domutils
+
 allowBuilds:
   esbuild: true
   simple-git-hooks: true
