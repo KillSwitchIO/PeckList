@@ -4,6 +4,17 @@ All notable changes to PeckList. Each release adds its section from [Conventiona
 with `pnpm release`; the version follows [Semantic Versioning](https://semver.org/). Before 1.0.0 a
 minor release may break things; every break is listed under **Breaking changes** with what to do.
 
+## [0.20.0-rc.1] - 2026-12-29
+
+### Added
+
+- **android:** Ask for the local network on Android 17, and target API 37
+
+### Fixed
+
+- Bound what a restore unpacks and what an import reads
+- **a11y:** Only the top sheet says it is modal
+
 ## [0.19.0] - 2026-12-29
 
 ### Breaking changes
