@@ -493,111 +493,111 @@ public static partial class ClientCli
                 case "list":
                     return await TaskListAsync(remote);
                 case "add":
-                {
-                    var listId = args.Value("--list") is { } list ? await ListIdAsync(remote, list) : null;
-                    JsonNode? made;
-                    try
                     {
-                        if (args.Flag("--plain"))
+                        var listId = args.Value("--list") is { } list ? await ListIdAsync(remote, list) : null;
+                        JsonNode? made;
+                        try
                         {
-                            var body = new JsonObject { ["title"] = text };
-                            if (listId is not null) body["listId"] = listId;
-                            made = await remote.SendAsync(HttpMethod.Post, "api/v1/tasks", body, cancellation);
+                            if (args.Flag("--plain"))
+                            {
+                                var body = new JsonObject { ["title"] = text };
+                                if (listId is not null) body["listId"] = listId;
+                                made = await remote.SendAsync(HttpMethod.Post, "api/v1/tasks", body, cancellation);
+                            }
+                            else
+                            {
+                                var body = new JsonObject { ["text"] = text };
+                                if (listId is not null) body["listId"] = listId;
+                                made = await remote.SendAsync(HttpMethod.Post, "api/v1/tasks/quick", body, cancellation);
+                            }
                         }
-                        else
+                        catch (ApiProblem problem) when (listId is null && problem.Status is 400 or 422 && problem.Message.Contains("listId", StringComparison.Ordinal))
                         {
-                            var body = new JsonObject { ["text"] = text };
-                            if (listId is not null) body["listId"] = listId;
-                            made = await remote.SendAsync(HttpMethod.Post, "api/v1/tasks/quick", body, cancellation);
+                            // No inbox yet (a new account): the API wants a list, so say how to name one.
+                            throw new CliFailure($"{problem.Message}. Name a list with -l/--list (see `pecklist lists list`, or make one with `pecklist lists add NAME`)");
                         }
-                    }
-                    catch (ApiProblem problem) when (listId is null && problem.Status is 400 or 422 && problem.Message.Contains("listId", StringComparison.Ordinal))
-                    {
-                        // No inbox yet (a new account): the API wants a list, so say how to name one.
-                        throw new CliFailure($"{problem.Message}. Name a list with -l/--list (see `pecklist lists list`, or make one with `pecklist lists add NAME`)");
-                    }
-                    if (Json)
-                    {
-                        await PrintJson(made);
+                        if (Json)
+                        {
+                            await PrintJson(made);
+                            return Done;
+                        }
+                        var task = made?["task"] ?? made;
+                        if (args.Flag("--quiet"))
+                        {
+                            await Say(Text(task, "id") ?? "");
+                            return Done;
+                        }
+                        await Say($"Added: {Text(task, "title")}  {Text(task, "id")}");
+                        if (made?["tokens"] is JsonArray { Count: > 0 } tokens)
+                        {
+                            await Say("  read " + string.Join(", ", tokens.Select(token => $"{Text(token, "kind")} \"{Text(token, "text")}\"")));
+                        }
                         return Done;
                     }
-                    var task = made?["task"] ?? made;
-                    if (args.Flag("--quiet"))
-                    {
-                        await Say(Text(task, "id") ?? "");
-                        return Done;
-                    }
-                    await Say($"Added: {Text(task, "title")}  {Text(task, "id")}");
-                    if (made?["tokens"] is JsonArray { Count: > 0 } tokens)
-                    {
-                        await Say("  read " + string.Join(", ", tokens.Select(token => $"{Text(token, "kind")} \"{Text(token, "text")}\"")));
-                    }
-                    return Done;
-                }
                 case "show":
-                {
-                    var task = await remote.GetAsync($"api/v1/tasks/{await TaskIdAsync(remote)}", cancellation);
-                    if (Json) await PrintJson(task);
-                    else await ShowTaskAsync(remote, task!);
-                    return Done;
-                }
-                case "edit":
-                {
-                    var id = await TaskIdAsync(remote);
-                    var body = await EditBodyAsync(remote);
-                    var task = await remote.SendAsync(HttpMethod.Patch, $"api/v1/tasks/{id}", body, cancellation);
-                    if (Json) await PrintJson(task);
-                    else await Say($"Updated: {Text(task, "title")}");
-                    return Done;
-                }
-                case "done":
-                {
-                    var closed = await remote.SendAsync(HttpMethod.Post, $"api/v1/tasks/{await TaskIdAsync(remote)}/complete",
-                        new JsonObject { ["status"] = args.Flag("--wontdo") ? "wontdo" : "done" }, cancellation);
-                    if (Json)
                     {
-                        await PrintJson(closed);
+                        var task = await remote.GetAsync($"api/v1/tasks/{await TaskIdAsync(remote)}", cancellation);
+                        if (Json) await PrintJson(task);
+                        else await ShowTaskAsync(remote, task!);
                         return Done;
                     }
-                    await Say($"{(args.Flag("--wontdo") ? "Won't do" : "Done")}: {Text(closed?["completed"], "title")}");
-                    if (closed?["next"] is JsonObject next) await Say($"Next: {When(next) ?? "repeats"}");
-                    return Done;
-                }
-                case "snooze":
-                {
-                    var body = new JsonObject();
-                    if (args.Value("--minutes") is { } minutesText)
+                case "edit":
                     {
-                        body["minutes"] = int.TryParse(minutesText, NumberStyles.None, CultureInfo.InvariantCulture, out var minutes) && minutes is >= 1 and <= 10080
-                            ? minutes
-                            : throw Usage("--minutes is 1 to 10080 (a week)");
+                        var id = await TaskIdAsync(remote);
+                        var body = await EditBodyAsync(remote);
+                        var task = await remote.SendAsync(HttpMethod.Patch, $"api/v1/tasks/{id}", body, cancellation);
+                        if (Json) await PrintJson(task);
+                        else await Say($"Updated: {Text(task, "title")}");
+                        return Done;
                     }
-                    var snoozed = await remote.SendAsync(HttpMethod.Post, $"api/v1/tasks/{await TaskIdAsync(remote)}/snooze", body, cancellation);
-                    if (Json) await PrintJson(snoozed);
-                    else await Say($"Snoozed until {TaskView.Local(Text(snoozed, "at"), io.Zone)}");
-                    return Done;
-                }
+                case "done":
+                    {
+                        var closed = await remote.SendAsync(HttpMethod.Post, $"api/v1/tasks/{await TaskIdAsync(remote)}/complete",
+                            new JsonObject { ["status"] = args.Flag("--wontdo") ? "wontdo" : "done" }, cancellation);
+                        if (Json)
+                        {
+                            await PrintJson(closed);
+                            return Done;
+                        }
+                        await Say($"{(args.Flag("--wontdo") ? "Won't do" : "Done")}: {Text(closed?["completed"], "title")}");
+                        if (closed?["next"] is JsonObject next) await Say($"Next: {When(next) ?? "repeats"}");
+                        return Done;
+                    }
+                case "snooze":
+                    {
+                        var body = new JsonObject();
+                        if (args.Value("--minutes") is { } minutesText)
+                        {
+                            body["minutes"] = int.TryParse(minutesText, NumberStyles.None, CultureInfo.InvariantCulture, out var minutes) && minutes is >= 1 and <= 10080
+                                ? minutes
+                                : throw Usage("--minutes is 1 to 10080 (a week)");
+                        }
+                        var snoozed = await remote.SendAsync(HttpMethod.Post, $"api/v1/tasks/{await TaskIdAsync(remote)}/snooze", body, cancellation);
+                        if (Json) await PrintJson(snoozed);
+                        else await Say($"Snoozed until {TaskView.Local(Text(snoozed, "at"), io.Zone)}");
+                        return Done;
+                    }
                 case "reopen":
-                {
-                    var task = await remote.SendAsync(HttpMethod.Post, $"api/v1/tasks/{await TaskIdAsync(remote)}/reopen", null, cancellation);
-                    if (Json) await PrintJson(task);
-                    else await Say($"Reopened: {Text(task, "title")}");
-                    return Done;
-                }
+                    {
+                        var task = await remote.SendAsync(HttpMethod.Post, $"api/v1/tasks/{await TaskIdAsync(remote)}/reopen", null, cancellation);
+                        if (Json) await PrintJson(task);
+                        else await Say($"Reopened: {Text(task, "title")}");
+                        return Done;
+                    }
                 case "delete":
-                {
-                    var id = await TaskIdAsync(remote);
-                    await remote.SendAsync(HttpMethod.Delete, $"api/v1/tasks/{id}", null, cancellation);
-                    await Say($"Deleted. Bring it back with: pecklist tasks restore {id}");
-                    return Done;
-                }
+                    {
+                        var id = await TaskIdAsync(remote);
+                        await remote.SendAsync(HttpMethod.Delete, $"api/v1/tasks/{id}", null, cancellation);
+                        await Say($"Deleted. Bring it back with: pecklist tasks restore {id}");
+                        return Done;
+                    }
                 case "restore":
-                {
-                    var task = await remote.SendAsync(HttpMethod.Post, $"api/v1/tasks/{await TaskIdAsync(remote, trashFirst: true)}/restore", null, cancellation);
-                    if (Json) await PrintJson(task);
-                    else await Say($"Restored: {Text(task, "title")}");
-                    return Done;
-                }
+                    {
+                        var task = await remote.SendAsync(HttpMethod.Post, $"api/v1/tasks/{await TaskIdAsync(remote, trashFirst: true)}/restore", null, cancellation);
+                        if (Json) await PrintJson(task);
+                        else await Say($"Restored: {Text(task, "title")}");
+                        return Done;
+                    }
                 default:
                     throw new UsageException($"unknown tasks command '{sub}'");
             }
@@ -1015,20 +1015,20 @@ public static partial class ClientCli
             switch (sub)
             {
                 case "list" or "":
-                {
-                    var lists = await remote.GetAsync($"api/v1/lists{(args.Flag("--all") ? "?archived=true" : "")}", cancellation);
-                    if (Json)
                     {
-                        await PrintJson(lists);
-                        return Done;
-                    }
-                    var items = lists?["items"]?.AsArray() ?? [];
-                    if (items.Count == 0)
-                    {
-                        await Say("No lists.");
-                        return Done;
-                    }
-                    await Table([.. items.Select(list => new[]
+                        var lists = await remote.GetAsync($"api/v1/lists{(args.Flag("--all") ? "?archived=true" : "")}", cancellation);
+                        if (Json)
+                        {
+                            await PrintJson(lists);
+                            return Done;
+                        }
+                        var items = lists?["items"]?.AsArray() ?? [];
+                        if (items.Count == 0)
+                        {
+                            await Say("No lists.");
+                            return Done;
+                        }
+                        await Table([.. items.Select(list => new[]
                     {
                         Text(list, "id") ?? "",
                         Text(list, "role") ?? "",
@@ -1036,30 +1036,30 @@ public static partial class ClientCli
                             + (list?["archived"]?.GetValue<bool>() == true ? " (archived)" : "")
                             + (list?["shared"]?.GetValue<bool>() == true ? " (shared)" : ""),
                     })]);
-                    return Done;
-                }
+                        return Done;
+                    }
                 case "add":
-                {
-                    var name = args.Argument(0);
-                    if (name.Length == 0) throw new UsageException("lists add needs a name: pecklist lists add \"Garden\"");
-                    var body = new JsonObject { ["name"] = name };
-                    if (args.Value("--color") is { } color) body["color"] = color;
-                    var made = await remote.SendAsync(HttpMethod.Post, "api/v1/lists", body, cancellation);
-                    if (Json) await PrintJson(made);
-                    else await Say($"Added list {Text(made, "name")}  {Text(made, "id")}");
-                    return Done;
-                }
+                    {
+                        var name = args.Argument(0);
+                        if (name.Length == 0) throw new UsageException("lists add needs a name: pecklist lists add \"Garden\"");
+                        var body = new JsonObject { ["name"] = name };
+                        if (args.Value("--color") is { } color) body["color"] = color;
+                        var made = await remote.SendAsync(HttpMethod.Post, "api/v1/lists", body, cancellation);
+                        if (Json) await PrintJson(made);
+                        else await Say($"Added list {Text(made, "name")}  {Text(made, "id")}");
+                        return Done;
+                    }
                 case "rename":
-                {
-                    if (args.Argument(0).Length == 0 || args.Argument(1).Length == 0) throw new UsageException("lists rename needs the list and a name: pecklist lists rename Garden \"Veg garden\"");
-                    var id = await ListIdAsync(remote, args.Argument(0));
-                    var body = new JsonObject { ["name"] = args.Argument(1) };
-                    if (args.Value("--color") is { } color) body["color"] = color;
-                    var changed = await remote.SendAsync(HttpMethod.Patch, $"api/v1/lists/{Uri.EscapeDataString(id)}", body, cancellation);
-                    if (Json) await PrintJson(changed);
-                    else await Say($"Renamed to {Text(changed, "name")}");
-                    return Done;
-                }
+                    {
+                        if (args.Argument(0).Length == 0 || args.Argument(1).Length == 0) throw new UsageException("lists rename needs the list and a name: pecklist lists rename Garden \"Veg garden\"");
+                        var id = await ListIdAsync(remote, args.Argument(0));
+                        var body = new JsonObject { ["name"] = args.Argument(1) };
+                        if (args.Value("--color") is { } color) body["color"] = color;
+                        var changed = await remote.SendAsync(HttpMethod.Patch, $"api/v1/lists/{Uri.EscapeDataString(id)}", body, cancellation);
+                        if (Json) await PrintJson(changed);
+                        else await Say($"Renamed to {Text(changed, "name")}");
+                        return Done;
+                    }
                 default:
                     throw new UsageException($"unknown lists command '{sub}'");
             }
@@ -1071,38 +1071,38 @@ public static partial class ClientCli
             switch (sub)
             {
                 case "list" or "":
-                {
-                    var path = "api/v1/sections";
-                    if (args.Argument(0).Length > 0) path += $"?listId={Uri.EscapeDataString(await ListIdAsync(remote, args.Argument(0)))}";
-                    var sections = await remote.GetAsync(path, cancellation);
-                    if (Json)
                     {
-                        await PrintJson(sections);
+                        var path = "api/v1/sections";
+                        if (args.Argument(0).Length > 0) path += $"?listId={Uri.EscapeDataString(await ListIdAsync(remote, args.Argument(0)))}";
+                        var sections = await remote.GetAsync(path, cancellation);
+                        if (Json)
+                        {
+                            await PrintJson(sections);
+                            return Done;
+                        }
+                        var items = sections?["items"]?.AsArray() ?? [];
+                        if (items.Count == 0) await Say("No sections.");
+                        else await Table([.. items.Select(section => new[] { Text(section, "id") ?? "", Text(section, "name") ?? "" })]);
                         return Done;
                     }
-                    var items = sections?["items"]?.AsArray() ?? [];
-                    if (items.Count == 0) await Say("No sections.");
-                    else await Table([.. items.Select(section => new[] { Text(section, "id") ?? "", Text(section, "name") ?? "" })]);
-                    return Done;
-                }
                 case "add":
-                {
-                    if (args.Argument(0).Length == 0 || args.Argument(1).Length == 0) throw new UsageException("sections add needs the list and a name: pecklist sections add Garden \"Beds\"");
-                    var listId = await ListIdAsync(remote, args.Argument(0));
-                    var made = await remote.SendAsync(HttpMethod.Post, "api/v1/sections", new JsonObject { ["listId"] = listId, ["name"] = args.Argument(1) }, cancellation);
-                    if (Json) await PrintJson(made);
-                    else await Say($"Added section {Text(made, "name")}  {Text(made, "id")}");
-                    return Done;
-                }
+                    {
+                        if (args.Argument(0).Length == 0 || args.Argument(1).Length == 0) throw new UsageException("sections add needs the list and a name: pecklist sections add Garden \"Beds\"");
+                        var listId = await ListIdAsync(remote, args.Argument(0));
+                        var made = await remote.SendAsync(HttpMethod.Post, "api/v1/sections", new JsonObject { ["listId"] = listId, ["name"] = args.Argument(1) }, cancellation);
+                        if (Json) await PrintJson(made);
+                        else await Say($"Added section {Text(made, "name")}  {Text(made, "id")}");
+                        return Done;
+                    }
                 case "rename":
-                {
-                    if (args.Argument(0).Length == 0 || args.Argument(1).Length == 0) throw new UsageException("sections rename needs the section id and a name");
-                    var changed = await remote.SendAsync(HttpMethod.Patch, $"api/v1/sections/{Uri.EscapeDataString(args.Argument(0))}",
-                        new JsonObject { ["name"] = args.Argument(1) }, cancellation);
-                    if (Json) await PrintJson(changed);
-                    else await Say($"Renamed to {Text(changed, "name")}");
-                    return Done;
-                }
+                    {
+                        if (args.Argument(0).Length == 0 || args.Argument(1).Length == 0) throw new UsageException("sections rename needs the section id and a name");
+                        var changed = await remote.SendAsync(HttpMethod.Patch, $"api/v1/sections/{Uri.EscapeDataString(args.Argument(0))}",
+                            new JsonObject { ["name"] = args.Argument(1) }, cancellation);
+                        if (Json) await PrintJson(changed);
+                        else await Say($"Renamed to {Text(changed, "name")}");
+                        return Done;
+                    }
                 default:
                     throw new UsageException($"unknown sections command '{sub}'");
             }
@@ -1147,23 +1147,23 @@ public static partial class ClientCli
             switch (sub)
             {
                 case "list" or "":
-                {
-                    var path = args.Value("--kind") is { } kind
-                        ? kind is "task" or "list" ? $"api/v1/templates?kind={kind}" : throw new UsageException("--kind is task or list")
-                        : "api/v1/templates";
-                    var templates = await remote.GetAsync(path, cancellation);
-                    if (Json)
                     {
-                        await PrintJson(templates);
-                        return Done;
-                    }
-                    var items = templates?["items"]?.AsArray() ?? [];
-                    if (items.Count == 0)
-                    {
-                        await Say("No templates. Save one in the app from a task's or a list's menu.");
-                        return Done;
-                    }
-                    await Table([.. items.Select(template =>
+                        var path = args.Value("--kind") is { } kind
+                            ? kind is "task" or "list" ? $"api/v1/templates?kind={kind}" : throw new UsageException("--kind is task or list")
+                            : "api/v1/templates";
+                        var templates = await remote.GetAsync(path, cancellation);
+                        if (Json)
+                        {
+                            await PrintJson(templates);
+                            return Done;
+                        }
+                        var items = templates?["items"]?.AsArray() ?? [];
+                        if (items.Count == 0)
+                        {
+                            await Say("No templates. Save one in the app from a task's or a list's menu.");
+                            return Done;
+                        }
+                        await Table([.. items.Select(template =>
                     {
                         var count = template?["taskCount"]?.GetValue<int>() ?? 0;
                         var uses = template?["uses"]?.GetValue<int>() ?? 0;
@@ -1176,49 +1176,49 @@ public static partial class ClientCli
                             uses == 0 ? "not used yet" : uses == 1 ? "used once" : $"used {uses} times",
                         };
                     })]);
-                    return Done;
-                }
-                case "use":
-                {
-                    var template = await TemplateAsync(remote, args.Argument(0));
-                    var isList = Text(template, "kind") == "list";
-                    var body = new JsonObject();
-                    if (args.Value("--day") is { } day)
-                    {
-                        body["day"] = day.ToLowerInvariant() switch
-                        {
-                            "today" => DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                            "tomorrow" => DateTime.Today.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                            _ when DateOnly.TryParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _) => day,
-                            _ => throw new UsageException("--day is a date (2026-11-30), today or tomorrow"),
-                        };
-                    }
-                    if (isList)
-                    {
-                        if (args.Value("--list") is not null || args.Value("--title") is not null)
-                        {
-                            throw new UsageException($"{Text(template, "name")} is a list template: it makes a new list (name it with --name)");
-                        }
-                        if (args.Value("--name") is { } name) body["name"] = name;
-                    }
-                    else
-                    {
-                        if (args.Value("--name") is not null) throw new UsageException($"{Text(template, "name")} is a task template: --name is for a list template's new list");
-                        if (args.Value("--list") is { } list) body["listId"] = await ListIdAsync(remote, list);
-                        if (args.Value("--title") is { } title) body["title"] = title;
-                    }
-                    var made = await remote.SendAsync(HttpMethod.Post, $"api/v1/templates/{Uri.EscapeDataString(Text(template, "id") ?? "")}/use", body, cancellation);
-                    if (Json)
-                    {
-                        await PrintJson(made);
                         return Done;
                     }
-                    var thing = isList ? made?["list"] : made?["task"];
-                    if (args.Flag("--quiet")) await Say(Text(thing, "id") ?? "");
-                    else if (isList) await Say($"Added list {Text(thing, "name")}  {Text(thing, "id")}");
-                    else await Say($"Added: {Text(thing, "title")}  {Text(thing, "id")}");
-                    return Done;
-                }
+                case "use":
+                    {
+                        var template = await TemplateAsync(remote, args.Argument(0));
+                        var isList = Text(template, "kind") == "list";
+                        var body = new JsonObject();
+                        if (args.Value("--day") is { } day)
+                        {
+                            body["day"] = day.ToLowerInvariant() switch
+                            {
+                                "today" => DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                                "tomorrow" => DateTime.Today.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                                _ when DateOnly.TryParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _) => day,
+                                _ => throw new UsageException("--day is a date (2026-11-30), today or tomorrow"),
+                            };
+                        }
+                        if (isList)
+                        {
+                            if (args.Value("--list") is not null || args.Value("--title") is not null)
+                            {
+                                throw new UsageException($"{Text(template, "name")} is a list template: it makes a new list (name it with --name)");
+                            }
+                            if (args.Value("--name") is { } name) body["name"] = name;
+                        }
+                        else
+                        {
+                            if (args.Value("--name") is not null) throw new UsageException($"{Text(template, "name")} is a task template: --name is for a list template's new list");
+                            if (args.Value("--list") is { } list) body["listId"] = await ListIdAsync(remote, list);
+                            if (args.Value("--title") is { } title) body["title"] = title;
+                        }
+                        var made = await remote.SendAsync(HttpMethod.Post, $"api/v1/templates/{Uri.EscapeDataString(Text(template, "id") ?? "")}/use", body, cancellation);
+                        if (Json)
+                        {
+                            await PrintJson(made);
+                            return Done;
+                        }
+                        var thing = isList ? made?["list"] : made?["task"];
+                        if (args.Flag("--quiet")) await Say(Text(thing, "id") ?? "");
+                        else if (isList) await Say($"Added list {Text(thing, "name")}  {Text(thing, "id")}");
+                        else await Say($"Added: {Text(thing, "title")}  {Text(thing, "id")}");
+                        return Done;
+                    }
                 default:
                     throw new UsageException($"unknown templates command '{sub}'");
             }
@@ -1265,39 +1265,39 @@ public static partial class ClientCli
             switch (sub)
             {
                 case "add-user":
-                {
-                    if (args.Argument(0).Length == 0) throw new UsageException("admin add-user needs a username: pecklist admin add-user <user> [--admin]");
-                    var made = await remote.SendAsync(HttpMethod.Post, "api/admin/users",
-                        new JsonObject { ["username"] = args.Argument(0), ["role"] = args.Flag("--admin") ? "admin" : "user" }, cancellation);
-                    await Say($"Added {Text(made, "username")} ({Text(made, "role")}). Password: {Text(made, "password")}");
-                    await Say("It must be changed at the first login.");
-                    return Done;
-                }
+                    {
+                        if (args.Argument(0).Length == 0) throw new UsageException("admin add-user needs a username: pecklist admin add-user <user> [--admin]");
+                        var made = await remote.SendAsync(HttpMethod.Post, "api/admin/users",
+                            new JsonObject { ["username"] = args.Argument(0), ["role"] = args.Flag("--admin") ? "admin" : "user" }, cancellation);
+                        await Say($"Added {Text(made, "username")} ({Text(made, "role")}). Password: {Text(made, "password")}");
+                        await Say("It must be changed at the first login.");
+                        return Done;
+                    }
                 case "set-role":
-                {
-                    if (args.Argument(0).Length == 0 || args.Argument(1).Length == 0) throw new UsageException("admin set-role needs a user and a role: pecklist admin set-role <user> <user|admin|superadmin>");
-                    var (id, username) = await AccountAsync(remote, args.Argument(0));
-                    var changed = await remote.SendAsync(HttpMethod.Put, $"api/admin/users/{id}/role", new JsonObject { ["role"] = args.Argument(1) }, cancellation);
-                    await Say($"{username} is now {Text(changed, "role")}. It applies from their next request.");
-                    return Done;
-                }
+                    {
+                        if (args.Argument(0).Length == 0 || args.Argument(1).Length == 0) throw new UsageException("admin set-role needs a user and a role: pecklist admin set-role <user> <user|admin|superadmin>");
+                        var (id, username) = await AccountAsync(remote, args.Argument(0));
+                        var changed = await remote.SendAsync(HttpMethod.Put, $"api/admin/users/{id}/role", new JsonObject { ["role"] = args.Argument(1) }, cancellation);
+                        await Say($"{username} is now {Text(changed, "role")}. It applies from their next request.");
+                        return Done;
+                    }
                 case "login-link":
-                {
-                    if (args.Argument(0).Length == 0) throw new UsageException("admin login-link needs a user: pecklist admin login-link <user>");
-                    var (id, username) = await AccountAsync(remote, args.Argument(0));
-                    var link = await remote.SendAsync(HttpMethod.Post, $"api/admin/users/{id}/login-link", null, cancellation);
-                    await Say(Text(link, "url") ?? "");
-                    await Say($"Signs {username} in once, until {Text(link, "expires")}.");
-                    return Done;
-                }
+                    {
+                        if (args.Argument(0).Length == 0) throw new UsageException("admin login-link needs a user: pecklist admin login-link <user>");
+                        var (id, username) = await AccountAsync(remote, args.Argument(0));
+                        var link = await remote.SendAsync(HttpMethod.Post, $"api/admin/users/{id}/login-link", null, cancellation);
+                        await Say(Text(link, "url") ?? "");
+                        await Say($"Signs {username} in once, until {Text(link, "expires")}.");
+                        return Done;
+                    }
                 case "reset-password":
-                {
-                    var (id, username) = await AccountAsync(remote, args.Argument(0) is { Length: > 0 } user ? user : "admin");
-                    var reset = await remote.SendAsync(HttpMethod.Post, $"api/admin/users/{id}/password", new JsonObject(), cancellation);
-                    await Say($"New password for {username}: {Text(reset, "password")}");
-                    await Say("It must be changed at the next login. Other sessions of this account have ended.");
-                    return Done;
-                }
+                    {
+                        var (id, username) = await AccountAsync(remote, args.Argument(0) is { Length: > 0 } user ? user : "admin");
+                        var reset = await remote.SendAsync(HttpMethod.Post, $"api/admin/users/{id}/password", new JsonObject(), cancellation);
+                        await Say($"New password for {username}: {Text(reset, "password")}");
+                        await Say("It must be changed at the next login. Other sessions of this account have ended.");
+                        return Done;
+                    }
                 default:
                     throw new UsageException($"unknown admin command '{sub}'");
             }
@@ -1309,49 +1309,49 @@ public static partial class ClientCli
             switch (sub)
             {
                 case "unlink" when args.Argument(0).Length > 0:
-                {
-                    var (id, username) = await AccountAsync(remote, args.Argument(0));
-                    var provider = args.Argument(1);
-                    var identities = (await remote.GetAsync($"api/admin/users/{id}/identities", cancellation))?.AsArray() ?? [];
-                    var unlinked = 0;
-                    var stranded = false;
-                    foreach (var identity in identities.Where(each => provider.Length == 0 || Text(each, "provider") == provider))
                     {
-                        var result = await remote.SendAsync(HttpMethod.Delete,
-                            $"api/admin/users/{id}/identities/{Uri.EscapeDataString(Text(identity, "provider")!)}/{Uri.EscapeDataString(Text(identity, "subject")!)}",
-                            null, cancellation);
-                        unlinked++;
-                        stranded |= result?["stranded"]?.AsArray().Count > 0;
-                    }
-                    await Say($"Detached {unlinked} provider {(unlinked == 1 ? "account" : "accounts")} from {username}.");
-                    if (stranded) await Say($"{username} has no way left to sign in: give them a password or a sign-in link.");
-                    return Done;
-                }
-                case "unbind-all" when args.Argument(0).Length > 0:
-                {
-                    var result = await remote.SendAsync(HttpMethod.Post, $"api/admin/providers/{Uri.EscapeDataString(args.Argument(0))}/unbind-all", null, cancellation);
-                    var unbound = result?["unbound"]?.GetValue<long>() ?? 0;
-                    await Say($"Detached {unbound} {(unbound == 1 ? "account" : "accounts")} from {args.Argument(0)}.");
-                    if (result?["stranded"] is JsonArray { Count: > 0 } stranded)
-                    {
-                        await Say($"No way left to sign in: {string.Join(", ", stranded.Select(each => (string?)each))}");
-                    }
-                    return Done;
-                }
-                case "migration-window" when args.Argument(0).Length > 0 && args.Argument(1).Length > 0:
-                {
-                    var path = $"api/admin/providers/{Uri.EscapeDataString(args.Argument(0))}/migration-window";
-                    if (args.Argument(1) == "close")
-                    {
-                        await remote.SendAsync(HttpMethod.Delete, path, null, cancellation);
-                        await Say($"The migration window for {args.Argument(0)} is closed.");
+                        var (id, username) = await AccountAsync(remote, args.Argument(0));
+                        var provider = args.Argument(1);
+                        var identities = (await remote.GetAsync($"api/admin/users/{id}/identities", cancellation))?.AsArray() ?? [];
+                        var unlinked = 0;
+                        var stranded = false;
+                        foreach (var identity in identities.Where(each => provider.Length == 0 || Text(each, "provider") == provider))
+                        {
+                            var result = await remote.SendAsync(HttpMethod.Delete,
+                                $"api/admin/users/{id}/identities/{Uri.EscapeDataString(Text(identity, "provider")!)}/{Uri.EscapeDataString(Text(identity, "subject")!)}",
+                                null, cancellation);
+                            unlinked++;
+                            stranded |= result?["stranded"]?.AsArray().Count > 0;
+                        }
+                        await Say($"Detached {unlinked} provider {(unlinked == 1 ? "account" : "accounts")} from {username}.");
+                        if (stranded) await Say($"{username} has no way left to sign in: give them a password or a sign-in link.");
                         return Done;
                     }
-                    if (!double.TryParse(args.Argument(1), NumberStyles.Float, CultureInfo.InvariantCulture, out var hours)) throw new UsageException("migration-window takes hours or close");
-                    var opened = await remote.SendAsync(HttpMethod.Put, path, new JsonObject { ["hours"] = hours }, cancellation);
-                    await Say($"Open until {Text(opened, "until")}.");
-                    return Done;
-                }
+                case "unbind-all" when args.Argument(0).Length > 0:
+                    {
+                        var result = await remote.SendAsync(HttpMethod.Post, $"api/admin/providers/{Uri.EscapeDataString(args.Argument(0))}/unbind-all", null, cancellation);
+                        var unbound = result?["unbound"]?.GetValue<long>() ?? 0;
+                        await Say($"Detached {unbound} {(unbound == 1 ? "account" : "accounts")} from {args.Argument(0)}.");
+                        if (result?["stranded"] is JsonArray { Count: > 0 } stranded)
+                        {
+                            await Say($"No way left to sign in: {string.Join(", ", stranded.Select(each => (string?)each))}");
+                        }
+                        return Done;
+                    }
+                case "migration-window" when args.Argument(0).Length > 0 && args.Argument(1).Length > 0:
+                    {
+                        var path = $"api/admin/providers/{Uri.EscapeDataString(args.Argument(0))}/migration-window";
+                        if (args.Argument(1) == "close")
+                        {
+                            await remote.SendAsync(HttpMethod.Delete, path, null, cancellation);
+                            await Say($"The migration window for {args.Argument(0)} is closed.");
+                            return Done;
+                        }
+                        if (!double.TryParse(args.Argument(1), NumberStyles.Float, CultureInfo.InvariantCulture, out var hours)) throw new UsageException("migration-window takes hours or close");
+                        var opened = await remote.SendAsync(HttpMethod.Put, path, new JsonObject { ["hours"] = hours }, cancellation);
+                        await Say($"Open until {Text(opened, "until")}.");
+                        return Done;
+                    }
                 default:
                     throw new UsageException("oidc unlink <user> [provider], oidc unbind-all <provider>, oidc migration-window <provider> <hours|close>");
             }

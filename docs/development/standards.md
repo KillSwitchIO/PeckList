@@ -38,8 +38,10 @@ two disagree, the notes win on behavior and this page wins on code; fix whicheve
 
 The hooks run lint-staged (ESLint with fixes, Prettier) and `pnpm typecheck` before each commit,
 and `pnpm test:coverage` before each push. CI's `lint` job runs `pnpm lint`, `pnpm format:check`,
-`pnpm typecheck`, `pnpm check:version`, `pnpm check:docs` and `pnpm test:scripts`; the other jobs
-are in [CI and runners](ci.md). What they stand on:
+`pnpm typecheck`, `pnpm check:version`, `pnpm check:docs` and `pnpm test:scripts`, and its
+`server-format` job checks the server with `dotnet format PeckList.slnx --verify-no-changes` (run
+it without the flag in `server/` to fix what it reports); the other jobs are in
+[CI and runners](ci.md). What they stand on:
 
 | Check                             | Where                                               | What it means for the code                                                                                                                                                                                                                                    |
 | --------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

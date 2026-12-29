@@ -160,7 +160,11 @@ public sealed class RoleLeaseTests(ServerFixture fixture) : IClassFixture<Server
                 .CreateUserAsync("pia-s", Password, Role.Admin, mustChangePassword: false, cancellation: Token)).Id;
             await before.Services.GetRequiredService<IIdentityStore>().LinkAsync(new LinkedIdentity
             {
-                Provider = "fake", Subject = "sub-pia", AccountId = id, LinkedAt = DateTimeOffset.UtcNow, LastUsedAt = DateTimeOffset.UtcNow,
+                Provider = "fake",
+                Subject = "sub-pia",
+                AccountId = id,
+                LinkedAt = DateTimeOffset.UtcNow,
+                LastUsedAt = DateTimeOffset.UtcNow,
             }, Token);
             var secrets = before.Services.GetRequiredService<ISecretStore>();
             foreach (var (name, _) in await secrets.ListAsync(RoleLeaseCheck.StartedKind, Token)) await secrets.DeleteAsync(RoleLeaseCheck.StartedKind, name, Token);
@@ -188,7 +192,11 @@ public sealed class RoleLeaseTests(ServerFixture fixture) : IClassFixture<Server
             {
                 await identities.LinkAsync(new LinkedIdentity
                 {
-                    Provider = provider, Subject = $"sub-{username}", AccountId = account.Id, LinkedAt = DateTimeOffset.UtcNow, LastUsedAt = DateTimeOffset.UtcNow,
+                    Provider = provider,
+                    Subject = $"sub-{username}",
+                    AccountId = account.Id,
+                    LinkedAt = DateTimeOffset.UtcNow,
+                    LastUsedAt = DateTimeOffset.UtcNow,
                 }, Token);
             }
             return account;
@@ -199,7 +207,11 @@ public sealed class RoleLeaseTests(ServerFixture fixture) : IClassFixture<Server
         var ola = await Linked("ola-s", Role.SuperAdmin, "pocket");
         var pocket = new OidcProviderSettings
         {
-            Name = "pocket", DisplayName = "Pocket ID", Authority = new Uri("https://id.example.com"), ClientId = "pecklist", Scopes = ["openid"],
+            Name = "pocket",
+            DisplayName = "Pocket ID",
+            Authority = new Uri("https://id.example.com"),
+            ClientId = "pecklist",
+            Scopes = ["openid"],
             RoleMap = new Dictionary<string, Role>(StringComparer.OrdinalIgnoreCase) { ["pl-admins"] = Role.Admin },
         };
         var github = pocket with { Name = "github", RoleMap = new Dictionary<string, Role>() };

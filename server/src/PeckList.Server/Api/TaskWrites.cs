@@ -497,8 +497,12 @@ public sealed class TaskWrites(
             var name = Field("name") is { } named && !string.IsNullOrWhiteSpace(named) ? named.Trim() : listBody!.Name;
             batch.Add(("lists", New(newId, userId, new JsonObject
             {
-                ["name"] = name, ["color"] = listBody!.Color, ["icon"] = listBody.Icon, ["folderId"] = null,
-                ["visibility"] = "private", ["archived"] = false,
+                ["name"] = name,
+                ["color"] = listBody!.Color,
+                ["icon"] = listBody.Icon,
+                ["folderId"] = null,
+                ["visibility"] = "private",
+                ["archived"] = false,
                 ["order"] = OrderKeys.After(OrderKeys.Last(lists.Select(each => ApiShapes.Text(each.Doc, "order")))),
                 ["isInbox"] = false,
             })));

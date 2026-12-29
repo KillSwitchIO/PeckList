@@ -111,7 +111,9 @@ public sealed class SharingPropertyTests(SqliteFiles files) : IClassFixture<Sqli
                 6 => ("groups", Doc(NewId("G"), stamp, new JsonObject { ["name"] = "group", ["ownerId"] = actor })),
                 7 when Any("groups") is { } group => ("groupMembers", Doc(NewId("GM"), stamp, new JsonObject
                 {
-                    ["groupId"] = group, ["userId"] = Pick(Users), ["state"] = Pick("invited", "active"),
+                    ["groupId"] = group,
+                    ["userId"] = Pick(Users),
+                    ["state"] = Pick("invited", "active"),
                 })),
                 8 when Any("tasks") is { } task => ("tasks", Doc(task, stamp, new JsonObject { ["listId"] = Any("lists"), ["title"] = "moved" })),
                 _ => null,

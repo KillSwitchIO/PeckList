@@ -104,7 +104,8 @@ public sealed class NotificationRecorder(
                 var said = Push.ReminderSender.WordsFor(words.Catalog, settings, device);
                 var (body, url) = NotificationText.Of(each, actor, names, said);
                 return new Push.PushPayload("PeckList", body, each.Id, url, Actions: NotificationText.ActionsOf(each, url, said));
-            }));
+            }
+            ));
         }
         // One job each: one person's browser that never answers costs only them their push.
         foreach (var (to, payload) in pushes)

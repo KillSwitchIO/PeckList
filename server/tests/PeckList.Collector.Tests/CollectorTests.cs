@@ -86,7 +86,14 @@ public sealed class CollectorTests(PostgresServer server) : IClassFixture<Postgr
         var ping = Ping();
         var body = new
         {
-            ping.Schema, ping.InstallId, ping.Version, ping.Channel, ping.InstallAgeDays, ping.Runtime, ping.Setup, ping.Scale,
+            ping.Schema,
+            ping.InstallId,
+            ping.Version,
+            ping.Channel,
+            ping.InstallAgeDays,
+            ping.Runtime,
+            ping.Setup,
+            ping.Scale,
             hostname = "tasks.example.com",
         };
 
@@ -130,8 +137,13 @@ public sealed class CollectorTests(PostgresServer server) : IClassFixture<Postgr
         var client = factory.CreateClient();
         var report = new CrashReport
         {
-            InstallId = Guid.NewGuid().ToString(), Source = "web", Version = "0.8.0", Channel = "release",
-            Kind = "TypeError", Fingerprint = "a1b2c3d4", Stack = "at render (https://tasks.zebra-example.test/assets/index.js:1:2)",
+            InstallId = Guid.NewGuid().ToString(),
+            Source = "web",
+            Version = "0.8.0",
+            Channel = "release",
+            Kind = "TypeError",
+            Fingerprint = "a1b2c3d4",
+            Stack = "at render (https://tasks.zebra-example.test/assets/index.js:1:2)",
         };
         Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsJsonAsync("/api/public/v1/crash", report, Cancel)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest,

@@ -22,7 +22,11 @@ public sealed class OrphanedLinkTests(ServerFixture fixture) : IClassFixture<Ser
         {
             await server.Services.GetRequiredService<IIdentityStore>().LinkAsync(new LinkedIdentity
             {
-                Provider = provider, Subject = $"sub-{username}", AccountId = account.Id, LinkedAt = DateTimeOffset.UtcNow, LastUsedAt = DateTimeOffset.UtcNow,
+                Provider = provider,
+                Subject = $"sub-{username}",
+                AccountId = account.Id,
+                LinkedAt = DateTimeOffset.UtcNow,
+                LastUsedAt = DateTimeOffset.UtcNow,
             }, Token);
         }
         return account;

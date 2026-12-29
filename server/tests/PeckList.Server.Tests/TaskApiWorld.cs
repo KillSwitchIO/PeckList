@@ -111,8 +111,14 @@ internal sealed class TaskApiWorld : IDisposable
     public static (string, JsonObject) List(string id, string name, string visibility = "private", bool inbox = false) =>
         ("lists", Entity(id, new JsonObject
         {
-            ["name"] = name, ["color"] = "#3A7D44", ["icon"] = null, ["folderId"] = null, ["visibility"] = visibility,
-            ["archived"] = false, ["order"] = "a1", ["isInbox"] = inbox,
+            ["name"] = name,
+            ["color"] = "#3A7D44",
+            ["icon"] = null,
+            ["folderId"] = null,
+            ["visibility"] = visibility,
+            ["archived"] = false,
+            ["order"] = "a1",
+            ["isInbox"] = inbox,
         }));
 
     public static (string, JsonObject) Member(string id, string list, string user, string role) =>
@@ -136,12 +142,23 @@ internal sealed class TaskApiWorld : IDisposable
         string[]? tags = null, string? due = null, string? start = null, string? recurrence = null, int priority = 0)
         => ("tasks", Entity(id, new JsonObject
         {
-            ["title"] = title, ["notes"] = "", ["listId"] = list, ["sectionId"] = section, ["parentId"] = parent, ["order"] = "a1",
-            ["status"] = status, ["completedAt"] = null, ["completedBy"] = null, ["priority"] = priority,
+            ["title"] = title,
+            ["notes"] = "",
+            ["listId"] = list,
+            ["sectionId"] = section,
+            ["parentId"] = parent,
+            ["order"] = "a1",
+            ["status"] = status,
+            ["completedAt"] = null,
+            ["completedBy"] = null,
+            ["priority"] = priority,
             ["schedule"] = start is null ? null : new JsonObject { ["start"] = start, ["end"] = null, ["allDay"] = start.Length == 10, ["timeZone"] = "America/Chicago" },
             ["due"] = due is null ? null : new JsonObject { ["at"] = due, ["allDay"] = due.Length == 10, ["timeZone"] = "America/Chicago" },
-            ["tags"] = Set(tags ?? []), ["assignees"] = new JsonObject(), ["blockedBy"] = new JsonObject(),
-            ["recurrence"] = recurrence, ["progress"] = 0,
+            ["tags"] = Set(tags ?? []),
+            ["assignees"] = new JsonObject(),
+            ["blockedBy"] = new JsonObject(),
+            ["recurrence"] = recurrence,
+            ["progress"] = 0,
         }));
 
     /// <summary>Push changes through sync, as the apps do.</summary>

@@ -69,12 +69,19 @@ public sealed class LoggingTests(ServerFixture fixture) : IClassFixture<ServerFi
             const string Clock = "2026-10-22T10:00:00.000Z-0000-dev1";
             var list = new JsonObject
             {
-                ["id"] = "L1", ["name"] = "Chores", ["visibility"] = "private", ["deletedAt"] = null,
+                ["id"] = "L1",
+                ["name"] = "Chores",
+                ["visibility"] = "private",
+                ["deletedAt"] = null,
                 ["_hlc"] = new JsonObject { ["name"] = Clock, ["visibility"] = Clock, ["deletedAt"] = Clock },
             };
             var task = new JsonObject
             {
-                ["id"] = "T1", ["title"] = TaskTitle, ["listId"] = "L1", ["parentId"] = null, ["deletedAt"] = null,
+                ["id"] = "T1",
+                ["title"] = TaskTitle,
+                ["listId"] = "L1",
+                ["parentId"] = null,
+                ["deletedAt"] = null,
                 ["_hlc"] = new JsonObject { ["title"] = Clock, ["listId"] = Clock, ["parentId"] = Clock, ["deletedAt"] = Clock },
             };
             var sync = await kim.PostAsJsonAsync("/api/sync", new

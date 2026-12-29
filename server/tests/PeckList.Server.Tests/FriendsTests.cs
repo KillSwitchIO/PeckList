@@ -172,8 +172,14 @@ public sealed class FriendsTests(ServerFixture fixture) : IClassFixture<ServerFi
         const string stamp = "2026-11-24T10:00:00.000Z-0000-dev1";
         var squat = new JsonObject
         {
-            ["id"] = sam.Id, ["name"] = "mine now", ["color"] = "#3366FF", ["order"] = "a0",
-            ["createdAt"] = "2026-11-24T10:00:00.000Z", ["createdBy"] = benId, ["deletedAt"] = null, ["origin"] = "dev1",
+            ["id"] = sam.Id,
+            ["name"] = "mine now",
+            ["color"] = "#3366FF",
+            ["order"] = "a0",
+            ["createdAt"] = "2026-11-24T10:00:00.000Z",
+            ["createdBy"] = benId,
+            ["deletedAt"] = null,
+            ["origin"] = "dev1",
         };
         var clocks = new JsonObject();
         foreach (var (field, _) in squat) if (field != "id") clocks[field] = stamp;

@@ -83,8 +83,13 @@ internal sealed class CalendarRig : IAsyncDisposable
         Engine = NewEngine();
         await WriteAsync("lists", New(Inbox, new JsonObject
         {
-            ["name"] = "Inbox", ["color"] = null, ["folderId"] = null, ["order"] = "a0", ["isInbox"] = true,
-            ["visibility"] = "private", ["viewMode"] = "list",
+            ["name"] = "Inbox",
+            ["color"] = null,
+            ["folderId"] = null,
+            ["order"] = "a0",
+            ["isInbox"] = true,
+            ["visibility"] = "private",
+            ["viewMode"] = "list",
         }));
         await WriteAsync("tags", New(Tag, new JsonObject { ["name"] = "calendar", ["color"] = "#3366FF", ["order"] = "a0" }));
         var secrets = new PrefixSecrets();
@@ -149,10 +154,23 @@ internal sealed class CalendarRig : IAsyncDisposable
         var stamp = Clock.Next();
         var fields = new JsonObject
         {
-            ["title"] = title, ["notes"] = "", ["listId"] = Inbox, ["sectionId"] = null, ["parentId"] = null, ["order"] = "a" + id[^4..],
-            ["status"] = "open", ["completedAt"] = null, ["completedBy"] = null, ["priority"] = 0, ["schedule"] = schedule, ["due"] = null,
+            ["title"] = title,
+            ["notes"] = "",
+            ["listId"] = Inbox,
+            ["sectionId"] = null,
+            ["parentId"] = null,
+            ["order"] = "a" + id[^4..],
+            ["status"] = "open",
+            ["completedAt"] = null,
+            ["completedBy"] = null,
+            ["priority"] = 0,
+            ["schedule"] = schedule,
+            ["due"] = null,
             ["tags"] = tagged ? new JsonObject { [tag ?? Tag] = new JsonObject { ["in"] = true, ["hlc"] = stamp } } : new JsonObject(),
-            ["assignees"] = new JsonObject(), ["blockedBy"] = new JsonObject(), ["recurrence"] = recurrence, ["progress"] = 0,
+            ["assignees"] = new JsonObject(),
+            ["blockedBy"] = new JsonObject(),
+            ["recurrence"] = recurrence,
+            ["progress"] = 0,
         };
         await WriteAsync("tasks", ServerEntities.New(id, Ben, "test", Clock.Now(), stamp, fields));
         return id;

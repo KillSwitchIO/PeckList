@@ -417,7 +417,8 @@ public sealed partial class CalendarEndpointTests(ServerFixture fixture) : IClas
         var store = services.GetRequiredService<ICalendarStore>();
         var runs = new CalendarRuns(services.GetRequiredService<CalendarSync>(), store,
             services.GetRequiredService<Core.Configuration.LiveSettings>(), services.GetRequiredService<CalendarNudges>(), services.GetRequiredService<CalendarChannels>(), TimeProvider.System,
-            new LogLines()) { PersonBudget = TimeSpan.FromTicks(1) };
+            new LogLines())
+        { PersonBudget = TimeSpan.FromTicks(1) };
         async Task<DateTimeOffset?> SyncedAsync(string link) => (await store.LinkAsync(link, Token))!.SyncedAt;
         var all = new HashSet<string> { first, second, sams };
         var before = (First: await SyncedAsync(first), Second: await SyncedAsync(second), Sams: await SyncedAsync(sams));
@@ -491,11 +492,23 @@ public sealed partial class CalendarEndpointTests(ServerFixture fixture) : IClas
         await WorkspaceAsync(client, userId, "B");
         await PushAsync(client, ("tasks", Entity("BTASK1", userId, new JsonObject
         {
-            ["title"] = "Dentist", ["notes"] = "", ["listId"] = "BINBOX", ["sectionId"] = null, ["parentId"] = null, ["order"] = "a0",
-            ["status"] = "open", ["completedAt"] = null, ["completedBy"] = null, ["priority"] = 0,
+            ["title"] = "Dentist",
+            ["notes"] = "",
+            ["listId"] = "BINBOX",
+            ["sectionId"] = null,
+            ["parentId"] = null,
+            ["order"] = "a0",
+            ["status"] = "open",
+            ["completedAt"] = null,
+            ["completedBy"] = null,
+            ["priority"] = 0,
             ["schedule"] = new JsonObject { ["start"] = "2026-11-30", ["end"] = null, ["allDay"] = true, ["timeZone"] = "Europe/London" },
-            ["due"] = null, ["tags"] = new JsonObject { ["BTAG"] = new JsonObject { ["in"] = true, ["hlc"] = "2026-11-24T10:00:00.000Z-0000-dev1" } },
-            ["assignees"] = new JsonObject(), ["blockedBy"] = new JsonObject(), ["recurrence"] = null, ["progress"] = 0,
+            ["due"] = null,
+            ["tags"] = new JsonObject { ["BTAG"] = new JsonObject { ["in"] = true, ["hlc"] = "2026-11-24T10:00:00.000Z-0000-dev1" } },
+            ["assignees"] = new JsonObject(),
+            ["blockedBy"] = new JsonObject(),
+            ["recurrence"] = null,
+            ["progress"] = 0,
         })));
         var account = await ConnectAsync(client);
 
@@ -575,11 +588,23 @@ public sealed partial class CalendarEndpointTests(ServerFixture fixture) : IClas
 
     private static JsonObject TaskFields(string title, string? day, string tag, string list = "BINBOX") => new()
     {
-        ["title"] = title, ["notes"] = "", ["listId"] = list, ["sectionId"] = null, ["parentId"] = null, ["order"] = "a0",
-        ["status"] = "open", ["completedAt"] = null, ["completedBy"] = null, ["priority"] = 0,
+        ["title"] = title,
+        ["notes"] = "",
+        ["listId"] = list,
+        ["sectionId"] = null,
+        ["parentId"] = null,
+        ["order"] = "a0",
+        ["status"] = "open",
+        ["completedAt"] = null,
+        ["completedBy"] = null,
+        ["priority"] = 0,
         ["schedule"] = day is null ? null : new JsonObject { ["start"] = day, ["end"] = null, ["allDay"] = true, ["timeZone"] = "Europe/London" },
-        ["due"] = null, ["tags"] = new JsonObject { [tag] = new JsonObject { ["in"] = true, ["hlc"] = "2026-11-24T10:00:00.000Z-0000-dev1" } },
-        ["assignees"] = new JsonObject(), ["blockedBy"] = new JsonObject(), ["recurrence"] = null, ["progress"] = 0,
+        ["due"] = null,
+        ["tags"] = new JsonObject { [tag] = new JsonObject { ["in"] = true, ["hlc"] = "2026-11-24T10:00:00.000Z-0000-dev1" } },
+        ["assignees"] = new JsonObject(),
+        ["blockedBy"] = new JsonObject(),
+        ["recurrence"] = null,
+        ["progress"] = 0,
     };
 
     private static string Day(int from) => DateOnly.FromDateTime(DateTime.UtcNow).AddDays(from).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);

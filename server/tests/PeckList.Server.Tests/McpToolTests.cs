@@ -145,7 +145,12 @@ public sealed class McpToolTests(ServerFixture fixture) : IClassFixture<ServerFi
 
         var made = await Answer(client, McpTools.AddTask, new
         {
-            title = "Mow the lawn", listId = "GL", id = FirstId, due = "2026-11-30", tags = new[] { "yard" }, priority = "high",
+            title = "Mow the lawn",
+            listId = "GL",
+            id = FirstId,
+            due = "2026-11-30",
+            tags = new[] { "yard" },
+            priority = "high",
         });
         Assert.True(made.GetProperty("byYou").GetBoolean());
         Assert.False(made.GetProperty("shared").GetBoolean());
@@ -316,7 +321,10 @@ public sealed class McpToolTests(ServerFixture fixture) : IClassFixture<ServerFi
         // members can still rewrite, so it isn't his private list (Security, piece 2).
         await PushAsync(sam, ("listMembers", Entity("MB", new JsonObject
         {
-            ["listId"] = "SL", ["principal"] = $"user:{ben.Id}", ["role"] = "editor", ["deletedAt"] = "2026-10-21T11:00:00.000Z",
+            ["listId"] = "SL",
+            ["principal"] = $"user:{ben.Id}",
+            ["role"] = "editor",
+            ["deletedAt"] = "2026-10-21T11:00:00.000Z",
         })));
         await using var bens = await ConnectAs(world, ben);
         Assert.DoesNotContain("Sam's jobs", (await Answer(bens, McpTools.ListLists)).GetRawText());

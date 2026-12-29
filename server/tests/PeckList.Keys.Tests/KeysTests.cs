@@ -387,7 +387,9 @@ public sealed class KeyServiceTests : IDisposable
     {
         var none = Assert.Throws<KeySettingsException>(() => KeySettings.From(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["KEYS_SIGNING_KEY_FILE"] = File("signing-none", "x"), ["SMTP_HOST"] = "mail.example.com", ["SMTP_FROM"] = "keys@example.com",
+            ["KEYS_SIGNING_KEY_FILE"] = File("signing-none", "x"),
+            ["SMTP_HOST"] = "mail.example.com",
+            ["SMTP_FROM"] = "keys@example.com",
         }).Build()));
         Assert.Contains("Paddle", none.Message);
         Assert.Contains("BTCPay", none.Message);

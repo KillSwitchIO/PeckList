@@ -25,10 +25,21 @@ public sealed class WorkspaceEntityValidator(JsonNode schema) : IEntityValidator
     /// <summary>Each collection's definition under <c>$defs</c>.</summary>
     public static readonly IReadOnlyDictionary<string, string> Definitions = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        ["users"] = "user", ["folders"] = "folder", ["lists"] = "list", ["sections"] = "section", ["tags"] = "tag",
-        ["tasks"] = "task", ["groups"] = "group", ["groupMembers"] = "groupMember", ["listMembers"] = "listMember",
-        ["friendships"] = "friendship", ["savedFilters"] = "savedFilter", ["settings"] = "settings",
-        ["comments"] = "comment", ["attachments"] = "attachment", ["templates"] = "template",
+        ["users"] = "user",
+        ["folders"] = "folder",
+        ["lists"] = "list",
+        ["sections"] = "section",
+        ["tags"] = "tag",
+        ["tasks"] = "task",
+        ["groups"] = "group",
+        ["groupMembers"] = "groupMember",
+        ["listMembers"] = "listMember",
+        ["friendships"] = "friendship",
+        ["savedFilters"] = "savedFilter",
+        ["settings"] = "settings",
+        ["comments"] = "comment",
+        ["attachments"] = "attachment",
+        ["templates"] = "template",
     };
 
     private readonly JsonSchemaSubset validator = new(schema);

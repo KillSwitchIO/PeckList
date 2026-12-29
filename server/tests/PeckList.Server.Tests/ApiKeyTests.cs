@@ -33,7 +33,11 @@ public sealed class ApiKeyTests(ServerFixture fixture) : IClassFixture<ServerFix
 
     private static JsonObject Tag() => new()
     {
-        ["id"] = "01JBTAG0000000000000000001", ["name"] = "api", ["color"] = "#A7C7E7", ["order"] = "a0", ["deletedAt"] = null,
+        ["id"] = "01JBTAG0000000000000000001",
+        ["name"] = "api",
+        ["color"] = "#A7C7E7",
+        ["order"] = "a0",
+        ["deletedAt"] = null,
         ["_hlc"] = new JsonObject { ["name"] = Clock, ["color"] = Clock, ["order"] = Clock, ["deletedAt"] = Clock },
     };
 

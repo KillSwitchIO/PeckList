@@ -1058,158 +1058,158 @@ public sealed class SharingIndex
         {
             case "tasks":
             case "sections":
-            {
-                // Into the Trash at a time of its own (B5): only what goes with a task shares its time,
-                // so not at the time something on it was already deleted, or that would come back with it.
-                // A purge writes one time for all it empties; what it emptied is erased and never comes back.
-                if (after.Collection == "tasks" && Field(doc, "deletedAt") is { } trashedAt && trashedAt != PurgedAt && Changed("deletedAt")
-                    && beforeIndex.Each(By.Task, after.Id).Any(each => each.Deleted && each.Get("deletedAt") == trashedAt))
                 {
-                    return false;
+                    // Into the Trash at a time of its own (B5): only what goes with a task shares its time,
+                    // so not at the time something on it was already deleted, or that would come back with it.
+                    // A purge writes one time for all it empties; what it emptied is erased and never comes back.
+                    if (after.Collection == "tasks" && Field(doc, "deletedAt") is { } trashedAt && trashedAt != PurgedAt && Changed("deletedAt")
+                        && beforeIndex.Each(By.Task, after.Id).Any(each => each.Deleted && each.Get("deletedAt") == trashedAt))
+                    {
+                        return false;
+                    }
+                    if (!PrincipalsAllowed(userId, AddedMembers(before, doc, "assignees"), beforeIndex)) return false;
+                    // Its list (old and new) must be editable, or the task assigned to this user.
+                    bool CanEditIn(SharingIndex index, string? listId, string id) =>
+                        (listId is not null && index.ListRole(userId, listId) is "owner" or "editor")
+                        || (after.Collection == "tasks" && index.byId.TryGetValue(id, out var task) && index.Assigned(task).Contains(userId));
+                    var newList = Field(doc, "listId");
+                    // Not in any list: personal, like a tag.
+                    if (newList is null && (before is null || Field(before.Doc, "listId") is null))
+                    {
+                        return before is null || before.OwnerId == userId;
+                    }
+                    if (before is null)
+                    {
+                        // A new one needs owner or editor on its list (a list made in this same push has
+                        // its owner in this index only), or to sit under a task this user was already
+                        // assigned. Its own assignees do not count: anyone can name themselves on a task
+                        // they make, and that was a way into any list whose id they knew (audit 2026-12-24).
+                        if (newList is not null && (ListRole(userId, newList) is "owner" or "editor" || beforeIndex.ListRole(userId, newList) is "owner" or "editor")) return true;
+                        return after.Collection == "tasks" && UnderAssignedTask(userId, doc, newList, beforeIndex);
+                    }
+                    var oldList = Field(before.Doc, "listId");
+                    if (!CanEditIn(beforeIndex, oldList, before.Id)) return false;
+                    if (oldList == newList) return true;
+                    // Moving takes it out of its list: owner or editor there (being assigned is not
+                    // enough; out of no list, its owner), and owner or editor on the destination.
+                    var mayLeave = oldList is null
+                        ? before.OwnerId == userId
+                        : beforeIndex.ListRole(userId, oldList) is "owner" or "editor";
+                    return mayLeave && newList is not null && ListRole(userId, newList) is "owner" or "editor";
                 }
-                if (!PrincipalsAllowed(userId, AddedMembers(before, doc, "assignees"), beforeIndex)) return false;
-                // Its list (old and new) must be editable, or the task assigned to this user.
-                bool CanEditIn(SharingIndex index, string? listId, string id) =>
-                    (listId is not null && index.ListRole(userId, listId) is "owner" or "editor")
-                    || (after.Collection == "tasks" && index.byId.TryGetValue(id, out var task) && index.Assigned(task).Contains(userId));
-                var newList = Field(doc, "listId");
-                // Not in any list: personal, like a tag.
-                if (newList is null && (before is null || Field(before.Doc, "listId") is null))
-                {
-                    return before is null || before.OwnerId == userId;
-                }
-                if (before is null)
-                {
-                    // A new one needs owner or editor on its list (a list made in this same push has
-                    // its owner in this index only), or to sit under a task this user was already
-                    // assigned. Its own assignees do not count: anyone can name themselves on a task
-                    // they make, and that was a way into any list whose id they knew (audit 2026-12-24).
-                    if (newList is not null && (ListRole(userId, newList) is "owner" or "editor" || beforeIndex.ListRole(userId, newList) is "owner" or "editor")) return true;
-                    return after.Collection == "tasks" && UnderAssignedTask(userId, doc, newList, beforeIndex);
-                }
-                var oldList = Field(before.Doc, "listId");
-                if (!CanEditIn(beforeIndex, oldList, before.Id)) return false;
-                if (oldList == newList) return true;
-                // Moving takes it out of its list: owner or editor there (being assigned is not
-                // enough; out of no list, its owner), and owner or editor on the destination.
-                var mayLeave = oldList is null
-                    ? before.OwnerId == userId
-                    : beforeIndex.ListRole(userId, oldList) is "owner" or "editor";
-                return mayLeave && newList is not null && ListRole(userId, newList) is "owner" or "editor";
-            }
             case "comments":
-            {
-                var taskId = Field(doc, "taskId");
-                if (taskId is null || (before is not null && Changed("taskId"))) return false;
-                // Writing on a task needs the right to change it: owners, editors, assignees.
-                // A task made in the same push is in this index only.
-                if (before is null) return after.OwnerId == userId && MayEditTask(beforeIndex.Contains(taskId) ? beforeIndex : this, userId, taskId);
-                // The author changes or deletes it while they still see the task (U2); the list's
-                // owner may delete it, and a purge erases it.
-                if (before.OwnerId == userId && beforeIndex.Viewers(before.Id).Contains(userId)) return true;
-                if (FollowsTask(userId, before.Doc, doc, taskId, "body", beforeIndex)) return true;
-                var listId = beforeIndex.byId.TryGetValue(taskId, out var task) ? task.Get("listId") : null;
-                return listId is not null && beforeIndex.ListRole(userId, listId) == "owner"
-                    && doc["deletedAt"] is not null && (!Changed("body") || Field(doc, "body") == Erased);
-            }
+                {
+                    var taskId = Field(doc, "taskId");
+                    if (taskId is null || (before is not null && Changed("taskId"))) return false;
+                    // Writing on a task needs the right to change it: owners, editors, assignees.
+                    // A task made in the same push is in this index only.
+                    if (before is null) return after.OwnerId == userId && MayEditTask(beforeIndex.Contains(taskId) ? beforeIndex : this, userId, taskId);
+                    // The author changes or deletes it while they still see the task (U2); the list's
+                    // owner may delete it, and a purge erases it.
+                    if (before.OwnerId == userId && beforeIndex.Viewers(before.Id).Contains(userId)) return true;
+                    if (FollowsTask(userId, before.Doc, doc, taskId, "body", beforeIndex)) return true;
+                    var listId = beforeIndex.byId.TryGetValue(taskId, out var task) ? task.Get("listId") : null;
+                    return listId is not null && beforeIndex.ListRole(userId, listId) == "owner"
+                        && doc["deletedAt"] is not null && (!Changed("body") || Field(doc, "body") == Erased);
+                }
             case "attachments":
-            {
-                var taskId = Field(doc, "taskId");
-                if (taskId is null || (before is not null && (Changed("taskId") || Changed("sha256") || Changed("size")))) return false;
-                if (before is null) return after.OwnerId == userId && MayEditTask(beforeIndex.Contains(taskId) ? beforeIndex : this, userId, taskId);
-                // Who added it renames or removes it while they still see the task (U2); the list's
-                // owner may remove it, and a purge erases it.
-                if (before.OwnerId == userId && beforeIndex.Viewers(before.Id).Contains(userId)) return true;
-                if (FollowsTask(userId, before.Doc, doc, taskId, "name", beforeIndex)) return true;
-                var listId = beforeIndex.byId.TryGetValue(taskId, out var task) ? task.Get("listId") : null;
-                return listId is not null && beforeIndex.ListRole(userId, listId) == "owner"
-                    && doc["deletedAt"] is not null && (!Changed("name") || Field(doc, "name") == Erased);
-            }
+                {
+                    var taskId = Field(doc, "taskId");
+                    if (taskId is null || (before is not null && (Changed("taskId") || Changed("sha256") || Changed("size")))) return false;
+                    if (before is null) return after.OwnerId == userId && MayEditTask(beforeIndex.Contains(taskId) ? beforeIndex : this, userId, taskId);
+                    // Who added it renames or removes it while they still see the task (U2); the list's
+                    // owner may remove it, and a purge erases it.
+                    if (before.OwnerId == userId && beforeIndex.Viewers(before.Id).Contains(userId)) return true;
+                    if (FollowsTask(userId, before.Doc, doc, taskId, "name", beforeIndex)) return true;
+                    var listId = beforeIndex.byId.TryGetValue(taskId, out var task) ? task.Get("listId") : null;
+                    return listId is not null && beforeIndex.ListRole(userId, listId) == "owner"
+                        && doc["deletedAt"] is not null && (!Changed("name") || Field(doc, "name") == Erased);
+                }
             case "lists":
                 // Only owners change a list; a new list is the writer's own. Only the server hands
                 // a list to someone else (an admin's hand-over), so clients keep ownerId as it is.
                 if (before is null) return after.OwnerId == userId && (Field(doc, "ownerId") ?? userId) == userId;
                 return beforeIndex.ListRole(userId, before.Id) == "owner" && !Changed("ownerId");
             case "listMembers":
-            {
-                var listId = Field(doc, "listId");
-                if (listId is null) return false;
-                // A membership is one person on one list, and stays on it: pointed at another list,
-                // even one of the writer's own, it took that person off this one (audit 2026-12-24).
-                if (before is not null && Changed("listId")) return false;
-                // A list made in this same push has its owner in this index only.
-                var role = beforeIndex.Contains(listId) ? beforeIndex.ListRole(userId, listId) : ListRole(userId, listId);
-                if (role == "owner")
                 {
-                    // Shared only with people the owner knows (and groups they are in).
-                    return !Changed("principal") || PrincipalsAllowed(userId, Field(doc, "principal") is { } principal ? [principal] : [], beforeIndex);
+                    var listId = Field(doc, "listId");
+                    if (listId is null) return false;
+                    // A membership is one person on one list, and stays on it: pointed at another list,
+                    // even one of the writer's own, it took that person off this one (audit 2026-12-24).
+                    if (before is not null && Changed("listId")) return false;
+                    // A list made in this same push has its owner in this index only.
+                    var role = beforeIndex.Contains(listId) ? beforeIndex.ListRole(userId, listId) : ListRole(userId, listId);
+                    if (role == "owner")
+                    {
+                        // Shared only with people the owner knows (and groups they are in).
+                        return !Changed("principal") || PrincipalsAllowed(userId, Field(doc, "principal") is { } principal ? [principal] : [], beforeIndex);
+                    }
+                    // Anyone may leave: delete their own membership, changing nothing else.
+                    return before is not null
+                        && Field(before.Doc, "principal") == $"user:{userId}"
+                        && doc["deletedAt"] is not null
+                        && !Changed("listId") && !Changed("principal") && !Changed("role");
                 }
-                // Anyone may leave: delete their own membership, changing nothing else.
-                return before is not null
-                    && Field(before.Doc, "principal") == $"user:{userId}"
-                    && doc["deletedAt"] is not null
-                    && !Changed("listId") && !Changed("principal") && !Changed("role");
-            }
             case "groups":
-            {
-                if (before is null) return Field(doc, "ownerId") == userId;
-                if (Field(before.Doc, "ownerId") != userId) return false;
-                // Handed on only to someone already in it (audit S3).
-                return !Changed("ownerId") || (Field(doc, "ownerId") is { } heir && beforeIndex.GroupPeople(before.Id, withInvited: false).Contains(heir));
-            }
+                {
+                    if (before is null) return Field(doc, "ownerId") == userId;
+                    if (Field(before.Doc, "ownerId") != userId) return false;
+                    // Handed on only to someone already in it (audit S3).
+                    return !Changed("ownerId") || (Field(doc, "ownerId") is { } heir && beforeIndex.GroupPeople(before.Id, withInvited: false).Contains(heir));
+                }
             case "groupMembers":
-            {
-                var groupId = Field(doc, "groupId");
-                // A membership is one person in one group, and stays that: moved, a server group's
-                // row left it for a group of the writer's own. One that ended (they left, were taken
-                // out, declined, or the invite was withdrawn) stays ended, whoever writes: brought
-                // back, the person taken out was a member again, or the one who left was. The owner
-                // invites again, with a new row (2026-12-25 review).
-                if (before is not null && (Changed("groupId") || Changed("userId"))) return false;
-                if (before is not null && before.Doc["deletedAt"] is not null && doc["deletedAt"] is null) return false;
-                var groupOwner = groupId is not null && beforeIndex.byId.TryGetValue(groupId, out var group) ? group.Get("ownerId") : null;
-                // A brand-new group's members arrive with it: its owner is in this index already.
-                groupOwner ??= groupId is not null && byId.TryGetValue(groupId, out var newGroup) ? newGroup.Get("ownerId") : null;
-                // A server group's memberships are the server's: nobody leaves or changes them in the app.
-                if (groupOwner == ServerGroupProjection.Owner) return false;
-                if (groupOwner == userId)
                 {
-                    var member = Field(doc, "userId");
-                    // The owner's own membership.
-                    if (member == userId && (before is null || Field(before.Doc, "userId") == userId)) return before is not null || Field(doc, "state") is "invited" or "active";
-                    // Someone else is invited, never made a member: they join by accepting. Only
-                    // people the owner knows are invited (audit S3).
-                    if (before is null) return member is not null && Field(doc, "state") == "invited" && beforeIndex.Knows(userId, member);
-                    return !Changed("groupId") && !Changed("userId")
-                        && (Field(doc, "state") != "active" || Field(before.Doc, "state") == "active");
+                    var groupId = Field(doc, "groupId");
+                    // A membership is one person in one group, and stays that: moved, a server group's
+                    // row left it for a group of the writer's own. One that ended (they left, were taken
+                    // out, declined, or the invite was withdrawn) stays ended, whoever writes: brought
+                    // back, the person taken out was a member again, or the one who left was. The owner
+                    // invites again, with a new row (2026-12-25 review).
+                    if (before is not null && (Changed("groupId") || Changed("userId"))) return false;
+                    if (before is not null && before.Doc["deletedAt"] is not null && doc["deletedAt"] is null) return false;
+                    var groupOwner = groupId is not null && beforeIndex.byId.TryGetValue(groupId, out var group) ? group.Get("ownerId") : null;
+                    // A brand-new group's members arrive with it: its owner is in this index already.
+                    groupOwner ??= groupId is not null && byId.TryGetValue(groupId, out var newGroup) ? newGroup.Get("ownerId") : null;
+                    // A server group's memberships are the server's: nobody leaves or changes them in the app.
+                    if (groupOwner == ServerGroupProjection.Owner) return false;
+                    if (groupOwner == userId)
+                    {
+                        var member = Field(doc, "userId");
+                        // The owner's own membership.
+                        if (member == userId && (before is null || Field(before.Doc, "userId") == userId)) return before is not null || Field(doc, "state") is "invited" or "active";
+                        // Someone else is invited, never made a member: they join by accepting. Only
+                        // people the owner knows are invited (audit S3).
+                        if (before is null) return member is not null && Field(doc, "state") == "invited" && beforeIndex.Knows(userId, member);
+                        return !Changed("groupId") && !Changed("userId")
+                            && (Field(doc, "state") != "active" || Field(before.Doc, "state") == "active");
+                    }
+                    // The invited accept (invited -> active) or leave; nothing else.
+                    // When they joined decides who takes the group over, so it is said once, on joining.
+                    return before is not null
+                        && Field(before.Doc, "userId") == userId
+                        && (Field(before.Doc, "state") != "active" || !Changed("joinedAt"))
+                        && (Field(doc, "state") is "active" || doc["deletedAt"] is not null);
                 }
-                // The invited accept (invited -> active) or leave; nothing else.
-                // When they joined decides who takes the group over, so it is said once, on joining.
-                return before is not null
-                    && Field(before.Doc, "userId") == userId
-                    && (Field(before.Doc, "state") != "active" || !Changed("joinedAt"))
-                    && (Field(doc, "state") is "active" || doc["deletedAt"] is not null);
-            }
             case "friendships":
-            {
-                var a = Field(doc, "userA");
-                var b = Field(doc, "userB");
-                // A new request, unless the two already have a live row (made earlier, or earlier in
-                // this push): two offline requests would otherwise leave two, and ending one would
-                // keep them friends through the other.
-                if (before is null)
                 {
-                    return a == userId && b is not null && b != userId && Field(doc, "state") == "pending"
-                        && LiveFriendshipsBetween(a, b).All(each => each.Id == after.Id);
+                    var a = Field(doc, "userA");
+                    var b = Field(doc, "userB");
+                    // A new request, unless the two already have a live row (made earlier, or earlier in
+                    // this push): two offline requests would otherwise leave two, and ending one would
+                    // keep them friends through the other.
+                    if (before is null)
+                    {
+                        return a == userId && b is not null && b != userId && Field(doc, "state") == "pending"
+                            && LiveFriendshipsBetween(a, b).All(each => each.Id == after.Id);
+                    }
+                    if (Changed("userA") || Changed("userB")) return false;
+                    if (a != userId && b != userId) return false;
+                    // An ended one stays ended here: a new request makes a new row, which the other side
+                    // accepts. A friend link and an admin bring one back as the server, not through this.
+                    if (before.Doc["deletedAt"] is not null && doc["deletedAt"] is null) return false;
+                    // Only the asked side accepts; either side may end it.
+                    return !Changed("state") || (Field(doc, "state") == "accepted" && b == userId) || doc["deletedAt"] is not null;
                 }
-                if (Changed("userA") || Changed("userB")) return false;
-                if (a != userId && b != userId) return false;
-                // An ended one stays ended here: a new request makes a new row, which the other side
-                // accepts. A friend link and an admin bring one back as the server, not through this.
-                if (before.Doc["deletedAt"] is not null && doc["deletedAt"] is null) return false;
-                // Only the asked side accepts; either side may end it.
-                return !Changed("state") || (Field(doc, "state") == "accepted" && b == userId) || doc["deletedAt"] is not null;
-            }
             case "users":
                 return after.Id == userId;
             case "settings":

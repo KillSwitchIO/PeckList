@@ -167,23 +167,23 @@ public sealed class AuditLog : BackgroundService
     public void RecordEvent(
         HttpContext? context, string type, string? actorId, string? actorName, string? targetId, string? targetName, string? detail,
         string? impersonatorId = null, string? impersonatorName = null, string outcome = AuditOutcome.Ok) => Record(new AuditEntry
-    {
-        Id = NextId(),
-        Time = time.GetUtcNow(),
-        Kind = AuditKind.Event,
-        Type = type,
-        Outcome = outcome,
-        ActorId = actorId,
-        ActorName = actorName,
-        ImpersonatorId = impersonatorId,
-        ImpersonatorName = impersonatorName,
-        TargetId = targetId,
-        TargetName = targetName,
-        Detail = detail,
-        Ip = context is null ? null : Address(context.Connection.RemoteIpAddress),
-        Device = context is null ? null : DeviceOf(context),
-        RequestId = context?.TraceIdentifier,
-    });
+        {
+            Id = NextId(),
+            Time = time.GetUtcNow(),
+            Kind = AuditKind.Event,
+            Type = type,
+            Outcome = outcome,
+            ActorId = actorId,
+            ActorName = actorName,
+            ImpersonatorId = impersonatorId,
+            ImpersonatorName = impersonatorName,
+            TargetId = targetId,
+            TargetName = targetName,
+            Detail = detail,
+            Ip = context is null ? null : Address(context.Connection.RemoteIpAddress),
+            Device = context is null ? null : DeviceOf(context),
+            RequestId = context?.TraceIdentifier,
+        });
 
     /// <summary>The longest detail kept in the audit log and written to the logs.</summary>
     public const int MaxDetailLength = 1000;

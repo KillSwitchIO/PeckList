@@ -534,7 +534,12 @@ public sealed class PushTests(ServerFixture fixture) : IClassFixture<ServerFixtu
         var store = server.Services.GetRequiredService<Core.Notifications.INotificationStore>();
         Core.Notifications.Notification Note(string kind) => new()
         {
-            Id = Ids.NewUlid(), UserId = benId, Kind = kind, At = DateTimeOffset.UtcNow, ActorId = kimId, ListId = "KL1",
+            Id = Ids.NewUlid(),
+            UserId = benId,
+            Kind = kind,
+            At = DateTimeOffset.UtcNow,
+            ActorId = kimId,
+            ListId = "KL1",
         };
         await store.AddAsync([Note("shared")], Token);
 

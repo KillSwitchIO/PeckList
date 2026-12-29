@@ -9,9 +9,17 @@ public sealed partial class CliCommandTests
 {
     private static JsonObject TemplateTask(string title, int? dueIn = null, params JsonObject[] subtasks) => new()
     {
-        ["title"] = title, ["notes"] = "", ["priority"] = 0, ["tags"] = new JsonArray(), ["start"] = null, ["end"] = null,
+        ["title"] = title,
+        ["notes"] = "",
+        ["priority"] = 0,
+        ["tags"] = new JsonArray(),
+        ["start"] = null,
+        ["end"] = null,
         ["due"] = dueIn is { } days ? new JsonObject { ["inDays"] = days, ["time"] = null } : null,
-        ["reminders"] = new JsonArray(), ["recurrence"] = null, ["constantReminder"] = false, ["subtasks"] = new JsonArray(subtasks),
+        ["reminders"] = new JsonArray(),
+        ["recurrence"] = null,
+        ["constantReminder"] = false,
+        ["subtasks"] = new JsonArray(subtasks),
     };
 
     private static (string, JsonObject) SavedTemplate(string id, string name, string kind, string order, JsonObject body) =>
@@ -27,7 +35,10 @@ public sealed partial class CliCommandTests
             SavedTemplate("TP1", "Weekly review", "task", "a1", TemplateTask("Weekly review", 2, TemplateTask("Clear the inbox"))),
             SavedTemplate("TP2", "Camping", "list", "a2", new JsonObject
             {
-                ["name"] = "Camping", ["color"] = "#2e7d32", ["icon"] = "tent", ["tasks"] = new JsonArray(TemplateTask("Tent", 1), TemplateTask("Stove")),
+                ["name"] = "Camping",
+                ["color"] = "#2e7d32",
+                ["icon"] = "tent",
+                ["tasks"] = new JsonArray(TemplateTask("Tent", 1), TemplateTask("Stove")),
             }));
         var store = new MemoryTokenStore();
         Assert.Equal(0, (await Run(world, store, await KeyTokenAsync(ben.Session, "tasks:write"), "login", "--server", Server, "--token")).Code);

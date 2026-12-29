@@ -302,8 +302,10 @@ public sealed class DeviceZoneTests(ServerFixture fixture) : IClassFixture<Serve
                 ["assignees"] = new JsonObject(),
                 ["schedule"] = new JsonObject
                 {
-                    ["start"] = start.ToString("yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture), ["end"] = null,
-                    ["allDay"] = false, ["timeZone"] = "UTC",
+                    ["start"] = start.ToString("yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture),
+                    ["end"] = null,
+                    ["allDay"] = false,
+                    ["timeZone"] = "UTC",
                 },
                 ["reminders"] = new JsonArray(new JsonObject { ["before"] = 0 }),
             })));

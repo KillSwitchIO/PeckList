@@ -266,8 +266,12 @@ public sealed class AuditTests(ServerFixture fixture) : IClassFixture<ServerFixt
             var now = new DateTimeOffset(2026, 10, 22, 12, 0, 0, TimeSpan.Zero);
             AuditEntry Old(string kind, int daysAgo) => new()
             {
-                Id = Guid.NewGuid().ToString("N"), Time = now.AddDays(-daysAgo), Kind = kind, Type = kind == AuditKind.Access ? "request" : "auth.sign-in",
-                Outcome = AuditOutcome.Ok, ActorName = "sam",
+                Id = Guid.NewGuid().ToString("N"),
+                Time = now.AddDays(-daysAgo),
+                Kind = kind,
+                Type = kind == AuditKind.Access ? "request" : "auth.sign-in",
+                Outcome = AuditOutcome.Ok,
+                ActorName = "sam",
             };
             await store.AppendAsync([Old(AuditKind.Event, 100), Old(AuditKind.Event, 30), Old(AuditKind.Access, 20), Old(AuditKind.Access, 1)], Token);
             var settings = new ServerSettings { AuditArchive = true, AuditArchiveDir = Path.Combine(dir, "archive") };

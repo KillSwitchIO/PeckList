@@ -22,20 +22,20 @@ public abstract class AuditStoreContract : IAsyncLifetime
     private static AuditEntry Entry(
         int minutes, string type, string outcome = AuditOutcome.Ok, string? actor = "ben", string? target = null,
         string kind = AuditKind.Event, string? ip = "10.0.0.5", string? detail = null) => new()
-    {
-        Id = $"E{Interlocked.Increment(ref next):D6}",
-        Time = Monday.AddMinutes(minutes),
-        Kind = kind,
-        Type = type,
-        Outcome = outcome,
-        ActorId = actor is null ? null : "id-" + actor,
-        ActorName = actor,
-        TargetId = target is null ? null : "id-" + target,
-        TargetName = target,
-        Ip = ip,
-        Device = "Mozilla/5.0 (X11; Linux x86_64) Firefox/131.0",
-        Detail = detail,
-    };
+        {
+            Id = $"E{Interlocked.Increment(ref next):D6}",
+            Time = Monday.AddMinutes(minutes),
+            Kind = kind,
+            Type = type,
+            Outcome = outcome,
+            ActorId = actor is null ? null : "id-" + actor,
+            ActorName = actor,
+            TargetId = target is null ? null : "id-" + target,
+            TargetName = target,
+            Ip = ip,
+            Device = "Mozilla/5.0 (X11; Linux x86_64) Firefox/131.0",
+            Detail = detail,
+        };
 
     [Fact]
     public async Task Keeps_every_field_and_pages_newest_first()

@@ -20,7 +20,9 @@ public sealed class UploadAllowance(TimeProvider time) : IDisposable
     private readonly PartitionedRateLimiter<string> requests = PartitionedRateLimiter.Create<string, string>(user =>
         RateLimitPartition.GetFixedWindowLimiter(user, _ => new FixedWindowRateLimiterOptions
         {
-            PermitLimit = RequestsPerMinute, Window = TimeSpan.FromMinutes(1), QueueLimit = 0,
+            PermitLimit = RequestsPerMinute,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0,
         }));
 
     /// <summary>Whether another upload request from <paramref name="user"/> may go ahead now.</summary>

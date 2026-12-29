@@ -40,17 +40,31 @@ public sealed class TaskApiTemplateTests(ServerFixture fixture) : IClassFixture<
 
     private static JsonObject TaskBody(string title, JsonObject? start = null, JsonObject? due = null, string[]? tags = null,
         JsonArray? reminders = null, string? recurrence = null, params JsonObject[] subtasks) => new()
-    {
-        ["title"] = title, ["notes"] = "", ["priority"] = 2, ["tags"] = new JsonArray([.. (tags ?? []).Select(tag => (JsonNode)tag)]),
-        ["start"] = start, ["end"] = null, ["due"] = due, ["reminders"] = reminders ?? [],
-        ["recurrence"] = recurrence, ["constantReminder"] = false, ["subtasks"] = new JsonArray(subtasks),
-    };
+        {
+            ["title"] = title,
+            ["notes"] = "",
+            ["priority"] = 2,
+            ["tags"] = new JsonArray([.. (tags ?? []).Select(tag => (JsonNode)tag)]),
+            ["start"] = start,
+            ["end"] = null,
+            ["due"] = due,
+            ["reminders"] = reminders ?? [],
+            ["recurrence"] = recurrence,
+            ["constantReminder"] = false,
+            ["subtasks"] = new JsonArray(subtasks),
+        };
 
     private static (string, JsonObject) Template(string id, string owner, string name, string kind, string order, JsonObject body)
     {
         var entity = Entity(id, new JsonObject
         {
-            ["createdBy"] = owner, ["origin"] = "local", ["name"] = name, ["kind"] = kind, ["order"] = order, ["body"] = body, ["uses"] = 0,
+            ["createdBy"] = owner,
+            ["origin"] = "local",
+            ["name"] = name,
+            ["kind"] = kind,
+            ["order"] = order,
+            ["body"] = body,
+            ["uses"] = 0,
         });
         return ("templates", entity);
     }
@@ -75,8 +89,16 @@ public sealed class TaskApiTemplateTests(ServerFixture fixture) : IClassFixture<
         for (var level = 6; level >= 1; level--) deep = TaskBody($"Level {level}", subtasks: deep);
         var inbox = Entity("01JD0000000000000000NBXA01", new JsonObject
         {
-            ["createdBy"] = ben.Id, ["origin"] = "local", ["name"] = "Inbox", ["color"] = "#3A7D44", ["icon"] = null, ["folderId"] = null,
-            ["visibility"] = "private", ["archived"] = false, ["order"] = "a05", ["isInbox"] = true,
+            ["createdBy"] = ben.Id,
+            ["origin"] = "local",
+            ["name"] = "Inbox",
+            ["color"] = "#3A7D44",
+            ["icon"] = null,
+            ["folderId"] = null,
+            ["visibility"] = "private",
+            ["archived"] = false,
+            ["order"] = "a05",
+            ["isInbox"] = true,
         });
         await PushAsync(ben,
             ("lists", inbox),

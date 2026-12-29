@@ -258,8 +258,11 @@ public sealed class ServerSettingsTests
         Assert.Equal(("smtp.resend.com", 465, MailTls.Tls, "resend"), (resend.Host, resend.Port, resend.Tls, resend.User));
         var ses = Read(new()
         {
-            ["SMTP_PROVIDER"] = "amazon-ses", ["SMTP_HOST"] = "email-smtp.eu-west-1.amazonaws.com", ["SMTP_TLS"] = "tls",
-            ["SMTP_USER"] = "AKIA", ["SMTP_FROM"] = "tasks@example.com",
+            ["SMTP_PROVIDER"] = "amazon-ses",
+            ["SMTP_HOST"] = "email-smtp.eu-west-1.amazonaws.com",
+            ["SMTP_TLS"] = "tls",
+            ["SMTP_USER"] = "AKIA",
+            ["SMTP_FROM"] = "tasks@example.com",
         }).Mail!;
         Assert.Equal(("email-smtp.eu-west-1.amazonaws.com", 465, MailTls.Tls), (ses.Host, ses.Port, ses.Tls));
         // "custom" is no preset at all.

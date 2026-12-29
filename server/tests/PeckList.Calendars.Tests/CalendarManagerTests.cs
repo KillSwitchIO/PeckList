@@ -165,7 +165,10 @@ public sealed class CalendarManagerTests : IAsyncLifetime
         await rig.RunAsync();
         await rig.Calendars.SaveLinkAsync(CalendarRig.NewLink("link2", rig.CalendarId, CalendarRig.Tag) with
         {
-            CalendarAccountId = "acct2", Mode = CalendarModes.Off, TagId = null, ItemsTagId = CalendarRig.Tag,
+            CalendarAccountId = "acct2",
+            Mode = CalendarModes.Off,
+            TagId = null,
+            ItemsTagId = CalendarRig.Tag,
         }, Token);
         var item = Assert.Single(await rig.Calendars.ItemsAsync(rig.LinkId, Token));
         await rig.Calendars.SaveItemsAsync("link2", [item with { LinkId = "link2" }], [], Token);

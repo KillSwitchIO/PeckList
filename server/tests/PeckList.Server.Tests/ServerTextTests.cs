@@ -171,8 +171,13 @@ public sealed class ServerTextTests(ServerFixture fixture) : IClassFixture<Serve
         {
             var each = new Notification
             {
-                Id = "N1", UserId = "U1", Kind = kind, At = DateTimeOffset.UnixEpoch,
-                TaskId = kind == NotificationKind.Shared ? null : "T1", ListId = "L1", CommentId = kind == NotificationKind.Commented ? "C1" : null,
+                Id = "N1",
+                UserId = "U1",
+                Kind = kind,
+                At = DateTimeOffset.UnixEpoch,
+                TaskId = kind == NotificationKind.Shared ? null : "T1",
+                ListId = "L1",
+                CommentId = kind == NotificationKind.Commented ? "C1" : null,
             };
             // No name for the actor, the task or the list: the catalog's own words stand in.
             var (body, url) = NotificationText.Of(each, null, index, XA);
@@ -338,7 +343,7 @@ public sealed class ServerTextTests(ServerFixture fixture) : IClassFixture<Serve
             ("listMembers", Entity("TM3", samId, new JsonObject { ["listId"] = "TL3", ["principal"] = $"user:{benId}", ["role"] = "editor" })));
         await server.Services.GetRequiredService<BackgroundQueue>().IdleAsync(Token);
 
-        var sent = push.Sent.Where(each => each.UserId == benId).ToDictionary(each => each.Languages!, each => each.Payload);        Assert.Equal("sam-t3 shared Chores with you", sent["fr-FR"].Body);
+        var sent = push.Sent.Where(each => each.UserId == benId).ToDictionary(each => each.Languages!, each => each.Payload); Assert.Equal("sam-t3 shared Chores with you", sent["fr-FR"].Body);
         // Kept as "fr-FR,en-XA": French has no catalog, so the next language the browser asked for.
         Assert.Equal(XA.Get("notify.shared", ("actor", "sam-t3"), ("list", "Chores")), sent["fr-FR,en-XA"].Body);
         Assert.Equal(XA["notify.openList"], Assert.Single(sent["fr-FR,en-XA"].Actions!).Title);

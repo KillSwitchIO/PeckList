@@ -43,39 +43,39 @@ public sealed class SharingAudit(AuditLog audit, IAccountStore accounts, Sharing
         switch (change.Collection)
         {
             case "lists":
-            {
-                var before = Field(change.Before, "visibility") ?? "private";
-                var after = Field(change.After, "visibility") ?? "private";
-                if (before == after || !isAlive) return null;
-                return new Described(after == "shared" ? "sharing.list-shared" : "sharing.list-unshared",
-                    change.Id, Field(change.After, "name"), null);
-            }
+                {
+                    var before = Field(change.Before, "visibility") ?? "private";
+                    var after = Field(change.After, "visibility") ?? "private";
+                    if (before == after || !isAlive) return null;
+                    return new Described(after == "shared" ? "sharing.list-shared" : "sharing.list-unshared",
+                        change.Id, Field(change.After, "name"), null);
+                }
             case "listMembers":
-            {
-                var principal = Field(change.After, "principal") ?? "";
-                var user = principal.Replace("user:", "", StringComparison.Ordinal);
-                var (targetId, targetName) = principal.StartsWith("group:", StringComparison.Ordinal)
-                    ? (principal[6..], NameOf(principal[6..]) ?? "a group")
-                    : (user, names.GetValueOrDefault(user));
-                var list = NameOf(Field(change.After, "listId")) ?? "a list";
-                var role = Field(change.After, "role");
-                // The owner's own row comes with sharing the list: that event says it already.
-                if (role == "owner" && !wasAlive) return null;
-                if (!wasAlive && isAlive) return new Described("sharing.member-added", targetId, targetName, $"{list} as {role}");
-                if (wasAlive && !isAlive) return new Described("sharing.member-removed", targetId, targetName, list);
-                var oldRole = Field(change.Before, "role");
-                return isAlive && oldRole != role
-                    ? new Described("sharing.member-role-changed", targetId, targetName, $"{list}: {oldRole} to {role}")
-                    : null;
-            }
+                {
+                    var principal = Field(change.After, "principal") ?? "";
+                    var user = principal.Replace("user:", "", StringComparison.Ordinal);
+                    var (targetId, targetName) = principal.StartsWith("group:", StringComparison.Ordinal)
+                        ? (principal[6..], NameOf(principal[6..]) ?? "a group")
+                        : (user, names.GetValueOrDefault(user));
+                    var list = NameOf(Field(change.After, "listId")) ?? "a list";
+                    var role = Field(change.After, "role");
+                    // The owner's own row comes with sharing the list: that event says it already.
+                    if (role == "owner" && !wasAlive) return null;
+                    if (!wasAlive && isAlive) return new Described("sharing.member-added", targetId, targetName, $"{list} as {role}");
+                    if (wasAlive && !isAlive) return new Described("sharing.member-removed", targetId, targetName, list);
+                    var oldRole = Field(change.Before, "role");
+                    return isAlive && oldRole != role
+                        ? new Described("sharing.member-role-changed", targetId, targetName, $"{list}: {oldRole} to {role}")
+                        : null;
+                }
             case "groupMembers":
-            {
-                var member = Field(change.After, "userId");
-                var group = NameOf(Field(change.After, "groupId")) ?? "a group";
-                if (!wasAlive && isAlive) return new Described("sharing.group-member-added", member, names.GetValueOrDefault(member ?? ""), group);
-                if (wasAlive && !isAlive) return new Described("sharing.group-member-removed", member, names.GetValueOrDefault(member ?? ""), group);
-                return null;
-            }
+                {
+                    var member = Field(change.After, "userId");
+                    var group = NameOf(Field(change.After, "groupId")) ?? "a group";
+                    if (!wasAlive && isAlive) return new Described("sharing.group-member-added", member, names.GetValueOrDefault(member ?? ""), group);
+                    if (wasAlive && !isAlive) return new Described("sharing.group-member-removed", member, names.GetValueOrDefault(member ?? ""), group);
+                    return null;
+                }
             default:
                 return null;
         }

@@ -48,7 +48,10 @@ public static class TemplateUse
             : onDay && task.Due is null
                 ? new JsonObject
                 {
-                    ["start"] = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), ["end"] = null, ["allDay"] = true, ["timeZone"] = zone,
+                    ["start"] = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    ["end"] = null,
+                    ["allDay"] = true,
+                    ["timeZone"] = zone,
                 }
                 : null;
         var due = task.Due is { } at

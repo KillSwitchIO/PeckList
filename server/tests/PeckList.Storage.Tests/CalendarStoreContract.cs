@@ -195,7 +195,13 @@ public abstract class CalendarStoreContract : IAsyncLifetime
         await Store.SaveLinkAsync(Link("l1", "a1", "ben"), Token);
         var run = Link("l1", "a1", "ben") with
         {
-            Name = "Renamed by the run", ListId = "list9", SyncToken = "t1", TaskCursor = 42, SyncedAt = Monday, Problem = "calendar_refused", Failures = 2,
+            Name = "Renamed by the run",
+            ListId = "list9",
+            SyncToken = "t1",
+            TaskCursor = 42,
+            SyncedAt = Monday,
+            Problem = "calendar_refused",
+            Failures = 2,
             NextAttempt = Monday.AddMinutes(4),
         };
 
@@ -209,8 +215,14 @@ public abstract class CalendarStoreContract : IAsyncLifetime
             await Store.AccountAsync("a1", Token));
         Assert.Equal(Link("l1", "a1", "ben") with
         {
-            SyncToken = "t1", TaskCursor = 42, SyncedAt = Monday, Problem = "calendar_refused", Failures = 2, NextAttempt = Monday.AddMinutes(4),
-            Channel = new PushChannel("ch1", "res1", Monday), ChannelTokenHash = "hash",
+            SyncToken = "t1",
+            TaskCursor = 42,
+            SyncedAt = Monday,
+            Problem = "calendar_refused",
+            Failures = 2,
+            NextAttempt = Monday.AddMinutes(4),
+            Channel = new PushChannel("ch1", "res1", Monday),
+            ChannelTokenHash = "hash",
         }, await Store.LinkAsync("l1", Token));
         Assert.Single(await Store.ItemsAsync("l1", Token));
     }
@@ -258,8 +270,13 @@ public abstract class CalendarStoreContract : IAsyncLifetime
     {
         var link = Link("l1", "a1", "ben") with
         {
-            Mode = CalendarModes.Off, TagId = null, PausedAt = Monday, PauseReason = CalendarPause.DeleteGuard,
-            PauseDetail = "{\"events\":38}", AllowDeletes = true, ItemsTagId = "tag1",
+            Mode = CalendarModes.Off,
+            TagId = null,
+            PausedAt = Monday,
+            PauseReason = CalendarPause.DeleteGuard,
+            PauseDetail = "{\"events\":38}",
+            AllowDeletes = true,
+            ItemsTagId = "tag1",
         };
 
         await Store.SaveLinkAsync(link, Token);
