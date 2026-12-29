@@ -219,6 +219,63 @@ public sealed class BackupCenterTests(ServerFixture fixture) : IClassFixture<Ser
         Assert.False(page.ContainsKey("SMTP_PASSWORD"));
     }
 
+    [Fact]
+    public async Task A_compressed_upload_that_unpacks_far_past_its_size_is_refused_and_leaves_nothing_behind()
+    {
+        // A few kilobytes of gzip that unpack to more than the floor: 2 GB came from 9 MB on a real server.
+        var db = fixture.NewDbPath();
+        var (server, admin, _) = await ServerWithSecrets(db);
+        using var _s = server;
+        var packed = Gzip(new byte[UnpackLimit.Floor + 1024 * 1024]);
+        Assert.True(packed.Length < 1024 * 1024);
+
+        foreach (var route in new[] { "/api/admin/restore", "/api/admin/users/restore" })
+        {
+            using var form = new MultipartFormDataContent { { new ByteArrayContent(packed), "file", "backup.json.gz" } };
+            var refused = await admin.PostAsync(route, form, Token);
+
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+            var problem = (await refused.Content.ReadFromJsonAsync<JsonObject>(Token))!;
+            Assert.Equal("bad_backup", (string?)problem["error"]);
+            Assert.Contains("unpacks to more than 64 MB", (string?)problem["message"]);
+        }
+        Assert.Empty(Directory.GetFiles(Path.ChangeExtension(db, ".backups"), "restore-pending*"));
+    }
+
+    [Fact]
+    public async Task A_compressed_backup_is_still_restored()
+    {
+        var db = fixture.NewDbPath();
+        var (server, admin, _) = await ServerWithSecrets(db);
+        using var _s = server;
+        var packed = Gzip(System.Text.Encoding.UTF8.GetBytes((await ExportWith(admin)).ToJsonString()));
+
+        using var form = new MultipartFormDataContent { { new ByteArrayContent(packed), "file", "backup.json.gz" } };
+        var started = await admin.PostAsync("/api/admin/restore", form, Token);
+
+        Assert.Equal(HttpStatusCode.Accepted, started.StatusCode);
+        Assert.True(File.Exists(Path.Combine(Path.ChangeExtension(db, ".backups"), "restore-pending.json")));
+    }
+
+    [Fact]
+    public void The_unpack_limit_is_a_hundred_times_the_upload_and_never_under_the_floor()
+    {
+        Assert.Equal(UnpackLimit.Floor, UnpackLimit.For(0));
+        Assert.Equal(UnpackLimit.Floor, UnpackLimit.For(1024));
+        Assert.Equal(100L * 1024 * 1024 * 1024, UnpackLimit.For(1024L * 1024 * 1024));
+        Assert.Equal(long.MaxValue, UnpackLimit.For(long.MaxValue));
+    }
+
+    private static byte[] Gzip(byte[] bytes)
+    {
+        using var packed = new MemoryStream();
+        using (var gzip = new System.IO.Compression.GZipStream(packed, System.IO.Compression.CompressionLevel.Fastest))
+        {
+            gzip.Write(bytes);
+        }
+        return packed.ToArray();
+    }
+
     /// <summary>A server secret's value in a backup file: the first of its kind, or the one with that name.</summary>
     private static string? Secret(JsonObject backup, string kind, string? name = null) =>
         (string?)backup["secrets"]!.AsArray()

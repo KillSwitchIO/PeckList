@@ -172,14 +172,20 @@ public static class BackupEndpoints
         return form["backup"].FirstOrDefault() is { } name && Find(snapshots, name) is { } path ? Snapshots.OpenRead(path) : null;
     }
 
-    /// <summary>An uploaded backup as JSON: a downloaded snapshot (<c>.json.gz</c>) is unpacked, plain JSON passes through.</summary>
+    /// <summary>
+    /// An uploaded backup as JSON: a downloaded snapshot (<c>.json.gz</c>) is unpacked, plain JSON
+    /// passes through. What it unpacks to is held to <see cref="UnpackLimit"/>: the upload has no
+    /// size limit, and a small file could otherwise unpack to more than the disk holds.
+    /// </summary>
     private static Stream Uncompressed(Stream upload)
     {
         Span<byte> magic = stackalloc byte[2];
         var read = upload.ReadAtLeast(magic, 2, throwOnEndOfStream: false);
         upload.Position = 0;
         return read == 2 && magic[0] == 0x1f && magic[1] == 0x8b
-            ? new System.IO.Compression.GZipStream(upload, System.IO.Compression.CompressionMode.Decompress)
+            ? UnpackLimit.Hold(
+                new System.IO.Compression.GZipStream(upload, System.IO.Compression.CompressionMode.Decompress),
+                UnpackLimit.For(upload.Length))
             : upload;
     }
 

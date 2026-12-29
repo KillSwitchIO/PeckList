@@ -6,7 +6,7 @@ import { createWorkspace } from '../workspace.ts';
 import { createList, inboxList } from '../lists.ts';
 import { createTag } from '../tags.ts';
 import { createTask, updateTask } from '../tasks.ts';
-import { EXPORT_TARGETS, exportFor } from './index.ts';
+import { checkSizes, EXPORT_TARGETS, exportFor, ImportError } from './index.ts';
 import { applyImport, planSummary, replaceable } from './apply.ts';
 import { parseCsv, toCsv } from './csv.ts';
 import { dateReader, ruleWords, scheduleWords } from './dateText.ts';
@@ -445,6 +445,37 @@ describe('Things', () => {
     expect([out.repeatsDropped, out.prioritiesDropped]).toEqual([1, 1]);
     expect(thingsUrl(out.batches[0]!)).toMatch(/^things:\/\/\/json\?data=%5B/);
     expect(THINGS_BATCH).toBe(250);
+  });
+});
+
+describe('sizes checked before a file is read', () => {
+  const text = new TextEncoder().encode('TYPE,CONTENT');
+  const zip = writeZip([{ name: 'a.csv', text: 'TYPE,CONTENT' }]);
+
+  it('takes plain files up to what an archive may unpack to', () => {
+    expect(() => checkSizes([{ size: ZIP_LIMITS.entryBytes, head: text }])).not.toThrow();
+    expect(() =>
+      checkSizes([
+        { size: ZIP_LIMITS.entryBytes, head: text },
+        { size: ZIP_LIMITS.totalBytes - ZIP_LIMITS.entryBytes, head: text },
+      ]),
+    ).not.toThrow();
+  });
+
+  it('refuses one plain file past the limit, or several past the total', () => {
+    const tooBig = new ImportError('tooBig');
+    expect(() => checkSizes([{ size: ZIP_LIMITS.entryBytes + 1, head: text }])).toThrow(tooBig);
+    expect(() =>
+      checkSizes([
+        { size: ZIP_LIMITS.entryBytes, head: text },
+        { size: ZIP_LIMITS.entryBytes, head: text },
+        { size: 1, head: text },
+      ]),
+    ).toThrow(tooBig);
+  });
+
+  it('leaves an archive of any size to the unpacking, which stops on its own', () => {
+    expect(() => checkSizes([{ size: 4 * 1024 ** 3, head: zip.subarray(0, 8) }])).not.toThrow();
   });
 });
 

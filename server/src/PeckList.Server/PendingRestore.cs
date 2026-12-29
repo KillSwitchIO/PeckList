@@ -19,21 +19,23 @@ public sealed class PendingRestore(BackupService backup, ServerSettings settings
     {
         Directory.CreateDirectory(settings.SnapshotDir);
         var partial = File + ".partial";
-        await using (var file = System.IO.File.Create(partial))
+        try
         {
-            await input.CopyToAsync(file, cancellation);
-        }
-        await using (var check = System.IO.File.OpenRead(partial))
-        {
-            try
+            await using (var file = System.IO.File.Create(partial))
+            {
+                await input.CopyToAsync(file, cancellation);
+            }
+            await using (var check = System.IO.File.OpenRead(partial))
             {
                 await BackupService.CheckAsync(check, cancellation);
             }
-            catch (BackupException)
-            {
-                System.IO.File.Delete(partial);
-                throw;
-            }
+        }
+        catch
+        {
+            // Whatever stopped it (not a backup, too large, the upload dropped, the disk filled):
+            // the half-written copy is as large as the backup and nothing would ever remove it.
+            System.IO.File.Delete(partial);
+            throw;
         }
         System.IO.File.Move(partial, File, overwrite: true);
     }
