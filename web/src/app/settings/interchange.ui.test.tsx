@@ -170,6 +170,24 @@ describe('settings: import from another app', () => {
     expect(await within(dialog).findByText('That file has no tasks in it.')).toBeInTheDocument();
   });
 
+  it('refuses a plain file past the size limit without reading it', async () => {
+    const store = testStore();
+    await renderApp('/settings/data', store);
+    const dialog = await openImport();
+    // A 300 MB text file froze the page while it was parsed. The size is all that is looked at.
+    const file = new File(['TYPE,CONTENT\ntask,Mow'], 'big.csv', { type: 'text/csv' });
+    Object.defineProperty(file, 'size', { value: 300 * 1024 * 1024 });
+    const whole = vi.spyOn(file, 'arrayBuffer');
+    await userEvent.upload(within(dialog).getByLabelText('Choose file'), file);
+    expect(
+      await within(dialog).findByText(
+        'That file is too large to import. An export from another app is a few megabytes; this one is over 256 MB.',
+      ),
+    ).toBeInTheDocument();
+    expect(whole).not.toHaveBeenCalled();
+    expect(within(dialog).getByRole('button', { name: /^Import/ })).toBeDisabled();
+  });
+
   it('the same backup a second time: says what is already here, and adds nothing', async () => {
     const store = testStore();
     await renderApp('/settings/data', store);

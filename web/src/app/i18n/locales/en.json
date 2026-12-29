@@ -163,6 +163,7 @@
   "interchange.import.noFiles": "There is nothing in that file this app exports. Is it the right one?",
   "interchange.import.unreadable": "That file could not be read as a {app} export.",
   "interchange.import.empty": "That file has no tasks in it.",
+  "interchange.import.tooBig": "That file is too large to import. An export from another app is a few megabytes; this one is over 256 MB.",
   "interchange.import.merge": "Merge with what you have",
   "interchange.import.mergeHint": "Everything here stays; the import is added beside it.",
   "interchange.import.sameNamed": "Add to lists with the same name",

@@ -31,6 +31,8 @@ change once written, so an incremental backup tool copies each one once.
   one person within it. A whole-server restore is applied at the next start, before anything loads,
   and the page offers the restart. Every device then starts over from the restored data at its
   next sync; changes a device made before it noticed are not written over the restored data.
+  An uploaded backup may be any size. A compressed one (`.json.gz`) is refused if it unpacks to
+  more than a hundred times its own size (and more than 64 MB), which no real backup does.
 
 A whole-server restore brings back the backup's API keys and passkeys: a key made after the backup
 stops working. A key revoked or a passkey removed since stays that way, even a key revoked so long

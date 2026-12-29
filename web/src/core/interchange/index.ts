@@ -52,8 +52,25 @@ export const accepts = (source: ImportSource) =>
   })[source];
 
 export class ImportError extends Error {
-  constructor(readonly code: 'noFiles' | 'unreadable' | 'empty') {
+  constructor(readonly code: 'noFiles' | 'unreadable' | 'empty' | 'tooBig') {
     super(code);
+  }
+}
+
+/**
+ * Refuses files too large to read, from their sizes and first bytes, before any is read whole. A
+ * plain file is held to what an archive's files may unpack to (`ZIP_LIMITS`): a 300 MB text file
+ * otherwise froze the page while it was parsed. An archive is left to `readZip`, which stops as
+ * it unpacks, since only some of what it holds is read (a Takeout archive is mostly other things).
+ */
+export function checkSizes(files: readonly { size: number; head: Uint8Array }[]): void {
+  let total = 0;
+  for (const file of files) {
+    if (isZip(file.head)) continue;
+    total += file.size;
+    if (file.size > ZIP_LIMITS.entryBytes || total > ZIP_LIMITS.totalBytes) {
+      throw new ImportError('tooBig');
+    }
   }
 }
 
@@ -75,6 +92,7 @@ async function textFiles(
   // Takeout holds every Google product: only its Tasks. The rest is never unpacked.
   const wanted = (name: string) =>
     EXTENSIONS[source].test(name) && (source !== 'googleTasks' || /(^|\/)Tasks\//i.test(name));
+  checkSizes(files.map((file) => ({ size: file.bytes.length, head: file.bytes })));
   for (const file of files) {
     const entries = isZip(file.bytes) ? await readZip(file.bytes, ZIP_LIMITS, wanted) : [file];
     for (const entry of entries) out.push({ name: entry.name, text: decodeText(entry.bytes) });

@@ -33,6 +33,7 @@ import {
 import { dateReader } from '../../core/interchange/dateText.ts';
 import {
   accepts,
+  checkSizes,
   detectSource,
   EXPORT_TARGETS,
   exportFor,
@@ -149,6 +150,15 @@ export function ImportDialog({
       const ws = store.getState().workspace!;
       const timeZone = localTimeZone();
       const parser = await loadParser();
+      // Sizes first: a file past the limit is never read into memory.
+      checkSizes(
+        await Promise.all(
+          files.map(async (file) => ({
+            size: file.size,
+            head: new Uint8Array(await file.slice(0, 8).arrayBuffer()),
+          })),
+        ),
+      );
       const bytes = await Promise.all(
         files.map(async (file) => ({
           name: file.name,
