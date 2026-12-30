@@ -104,6 +104,10 @@ default:
 .release-commit: &release-commit
   if: '$CI_PIPELINE_SOURCE != "schedule" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_MESSAGE =~ /^chore\(release\): \d/m'
 
+# A release commit of a candidate (0.20.0-rc.1): a version with something after its three numbers.
+.candidate-commit: &candidate-commit
+  if: '$CI_PIPELINE_SOURCE != "schedule" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_MESSAGE =~ /^chore\(release\): \d+\.\d+\.\d+-/m'
+
 # A release merge request holds no code (release-guard checks that), so it runs no test suites.
 .not-on-release-branch: &not-on-release-branch
   if: $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME =~ /^release\//
@@ -1092,7 +1096,9 @@ windows-installer:
 
 # The installer on a real Windows, GitLab's hosted Windows runner (the project's runner is Linux):
 # install silently, use it, install over the top, uninstall (scripts/ci/windows-test.ps1). A release's
-# downloads wait for it. It uses the account's compute minutes, a few each run.
+# downloads wait for it. It uses the account's compute minutes, eleven or twelve each run, and they
+# ran low on release candidates alone (2026-12-29): a candidate does not run it by itself, and has
+# windows-test-candidate to press instead. A final release always runs it.
 windows-test:
   stage: build
   needs:
@@ -1114,9 +1120,20 @@ windows-test:
     - *not-affected
     - if: $CI_COMMIT_TAG
       when: never
+    # A candidate's release commit: not this job (upload-downloads would wait for it), the one below.
+    - <<: *candidate-commit
+      when: never
     - <<: *release-commit
       interruptible: false
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+      allow_failure: true
+
+# The same test for a release candidate, by hand: nothing waits for it.
+windows-test-candidate:
+  extends: windows-test
+  rules:
+    - <<: *candidate-commit
       when: manual
       allow_failure: true
 
@@ -1380,7 +1397,8 @@ upload-downloads:
     - android-release
     - windows-installer
     - { job: package-test, artifacts: false }
-    - { job: windows-test, artifacts: false }
+    # Not there on a candidate.
+    - { job: windows-test, artifacts: false, optional: true }
   timeout: 10m
   interruptible: false
   # Keyless signing of SHA256SUMS (scripts/ci/sigstore.sh): one signature covers every download.

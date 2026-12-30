@@ -177,7 +177,9 @@ the portable Windows downloads: `windows-installer` compiles `packaging/windows/
 [Inno Setup](https://jrsoftware.org/isinfo.php) under Wine (`ci/innosetup.Dockerfile`,
 `scripts/ci/windows-installer.sh`). `windows-test` then installs it silently on GitLab's hosted
 Windows runner, uses it, installs over it and uninstalls it (`scripts/ci/windows-test.ps1`); a
-release's downloads wait for it too. It is not code-signed. On a final release, `winget-drafts` writes
+final release's downloads wait for it too. A release candidate does not run it by itself, as it
+uses the account's compute minutes: press `windows-test-candidate` on the candidate's pipeline to
+try the installer before the final release. It is not code-signed. On a final release, `winget-drafts` writes
 the two winget manifests (`PeckList.PeckList` and `PeckList.CLI`) into its artifacts, laid out as
 [winget-pkgs](https://github.com/microsoft/winget-pkgs) has them, for the pull request there.
 
