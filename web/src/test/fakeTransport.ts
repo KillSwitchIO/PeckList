@@ -161,6 +161,10 @@ export class FakeBackend {
   readonly sentMail: { to: string; kind: 'reset' | 'confirm' }[] = [];
   /** The sign-in page offers passkeys (PL-123). */
   passkeysOn = false;
+  /** Why this address has no passkeys though they are on (a plain http address). */
+  passkeysWhy: 'insecure' | null = null;
+  /** Whether the session counts as a recent sign-in when a passkey is added (which asks for one). */
+  recentForPasskeys = true;
   /** Whether the server sends its daily usage report (PL-116); off by default, as in tests. */
   telemetryOn = false;
   /** Each person's usage choice, by username. */
@@ -381,22 +385,34 @@ export class FakeTransport implements SyncTransport {
       const found = this.current();
       if (!found) return Promise.reject(new SyncFailure('signed-out', 'signed out'));
       return Promise.resolve({
-        available: this.backend.passkeysOn,
+        available: this.backend.passkeysOn && this.backend.passkeysWhy === null,
         password: found.password !== '',
         passkeys: this.backend.passkeysOf(found.account.username),
+        why: this.backend.passkeysOn ? this.backend.passkeysWhy : 'off',
+        recent: this.backend.recentForPasskeys,
       });
     },
+    confirmPassword: (password) => {
+      const found = this.current();
+      if (!found) return Promise.reject(new SyncFailure('signed-out', 'signed out'));
+      if (found.password === '') return Promise.resolve('no-password');
+      if (password !== found.password) return Promise.resolve('wrong-password');
+      this.backend.recentForPasskeys = true;
+      return Promise.resolve('ok');
+    },
     passkeyOptions: () =>
-      Promise.resolve({
-        ceremony: 'register-1',
-        options: {
-          challenge: 'AAAA',
-          rp: { id: 'localhost', name: 'PeckList' },
-          user: { id: 'dXNlcg', name: this.current()?.account.username ?? '', displayName: '' },
-          pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
-          excludeCredentials: [],
-        },
-      }),
+      !this.backend.recentForPasskeys
+        ? Promise.resolve('sign-in-again')
+        : Promise.resolve({
+            ceremony: 'register-1',
+            options: {
+              challenge: 'AAAA',
+              rp: { id: 'localhost', name: 'PeckList' },
+              user: { id: 'dXNlcg', name: this.current()?.account.username ?? '', displayName: '' },
+              pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+              excludeCredentials: [],
+            },
+          }),
     addPasskey: (_ceremony, credential, name) => {
       const found = this.current();
       if (!found) return Promise.reject(new SyncFailure('signed-out', 'signed out'));

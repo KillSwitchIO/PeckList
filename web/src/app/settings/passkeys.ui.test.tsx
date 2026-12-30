@@ -132,6 +132,57 @@ describe('settings: passkeys (PL-123)', () => {
     expect(within(section).queryByRole('button', { name: 'Add a passkey' })).toBeNull();
   });
 
+  it('asks for the password again before adding one from a session left open', async () => {
+    const backend = new FakeBackend();
+    backend.passkeysOn = true;
+    backend.addAccount('sam', 'correct horse battery');
+    backend.recentForPasskeys = false;
+    fakeWebAuthn();
+    const section = await settingsAs(backend, 'sam');
+    await userEvent.click(within(section).getByRole('button', { name: 'Add a passkey' }));
+
+    const asking = await screen.findByRole('dialog', { name: 'Confirm it is you' });
+    await userEvent.type(within(asking).getByLabelText(/Current password/), 'not it');
+    await userEvent.click(within(asking).getByRole('button', { name: 'Continue' }));
+    expect(await within(asking).findByText('That is not your password.')).toBeInTheDocument();
+    expect(backend.passkeysOf('sam')).toEqual([]);
+
+    await userEvent.clear(within(asking).getByLabelText(/Current password/));
+    await userEvent.type(
+      within(asking).getByLabelText(/Current password/),
+      'correct horse battery',
+    );
+    await userEvent.click(within(asking).getByRole('button', { name: 'Continue' }));
+    // Confirmed: the passkey is made without another click.
+    await screen.findByRole('dialog', { name: 'Name this passkey' });
+    expect(backend.passkeysOf('sam')).toHaveLength(1);
+  });
+
+  it('an account without a password is told to sign in again first', async () => {
+    const backend = new FakeBackend();
+    backend.passkeysOn = true;
+    backend.addAccount('sam', '');
+    backend.passkeys.set(pixel.id, { username: 'sam', info: pixel });
+    backend.recentForPasskeys = false;
+    fakeWebAuthn();
+    const section = await settingsAs(backend, 'sam');
+    await userEvent.click(within(section).getByRole('button', { name: 'Add a passkey' }));
+    expect(await within(section).findByText(/sign out and in again first/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(backend.passkeysOf('sam')).toHaveLength(1);
+  });
+
+  it('says why there are none to add on a plain http address', async () => {
+    const backend = new FakeBackend();
+    backend.passkeysOn = true;
+    backend.passkeysWhy = 'insecure';
+    backend.addAccount('sam', 'correct horse battery');
+    fakeWebAuthn();
+    const section = await settingsAs(backend, 'sam');
+    expect(within(section).getByText(/Passkeys need a secure address/)).toBeInTheDocument();
+    expect(within(section).queryByRole('button', { name: 'Add a passkey' })).toBeNull();
+  });
+
   it('says a passkey from the app was added when it comes back', async () => {
     const backend = new FakeBackend();
     backend.passkeysOn = true;

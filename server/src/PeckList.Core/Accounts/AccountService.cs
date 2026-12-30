@@ -583,6 +583,19 @@ public sealed class AccountService(IAccountStore store, IPasswordHasher hasher, 
         return (PasswordChange.Changed, updated);
     }
 
+    /// <summary>
+    /// End every session of the account (a new stamp), for a way in that was taken away: sessions do
+    /// not say which passkey made them, so all of them go.
+    /// </summary>
+    public Task<Account> EndSessionsAsync(string id, CancellationToken cancellation = default) =>
+        OneAtATimeAsync(async () =>
+        {
+            var account = await store.FindByIdAsync(id, cancellation) ?? throw new KeyNotFoundException($"no account {id}");
+            var updated = account with { SecurityStamp = Ids.NewUlid(time) };
+            await store.UpdateAsync(updated, cancellation);
+            return updated;
+        }, cancellation);
+
     private Account NewAccount(string username, Role role) => new()
     {
         Id = Ids.NewUlid(time),

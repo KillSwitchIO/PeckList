@@ -19,6 +19,12 @@ public sealed class SoftAuthenticator(string origin) : IDisposable
 
     public byte[] CredentialId { get; } = RandomNumberGenerator.GetBytes(16);
 
+    /// <summary>Whether it checks the person itself (the UV flag): false is a key with no PIN, a touch only.</summary>
+    public bool Verifies { get; init; } = true;
+
+    /// <summary>Which provider it says it is; all zeros (the default) is what a key asked for no attestation gives.</summary>
+    public Guid Aaguid { get; init; }
+
     /// <summary>The user handle the credential was made for (the account id).</summary>
     public byte[]? UserHandle { get; private set; }
 
@@ -91,13 +97,13 @@ public sealed class SoftAuthenticator(string origin) : IDisposable
     private byte[] AuthenticatorData(bool attested)
     {
         var data = new List<byte>(SHA256.HashData(Encoding.UTF8.GetBytes(RpId)));
-        data.Add((byte)(0x01 | 0x04 | (attested ? 0x40 : 0)));
+        data.Add((byte)(0x01 | (Verifies ? 0x04 : 0) | (attested ? 0x40 : 0)));
         var count = new byte[4];
         BinaryPrimitives.WriteUInt32BigEndian(count, ++counter);
         data.AddRange(count);
         if (attested)
         {
-            data.AddRange(new byte[16]);
+            data.AddRange(Aaguid.ToByteArray(bigEndian: true));
             var length = new byte[2];
             BinaryPrimitives.WriteUInt16BigEndian(length, (ushort)CredentialId.Length);
             data.AddRange(length);

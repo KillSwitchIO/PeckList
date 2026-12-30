@@ -493,8 +493,10 @@ face or screen lock instead of a password. **Add a passkey** under **Settings > 
 phone, computer or password manager keeps it, synced to your other devices when it is iCloud
 Keychain, Google Password Manager, 1Password, Bitwarden and the like. Then **Sign in with a
 passkey** on the sign-in page needs no username (the browser may also offer it right in the
-username field). Name, rename and remove them there; with one, **Remove password** lets you do
-without a password altogether. Removing your last way in is refused. Lost a phone with your only
+username field). Adding one from a session that has been open a while asks for your password
+again first (or, without a password, to sign out and in). Name, rename and remove them there:
+removing one signs out your other devices, so a lost phone is signed out with it. With one,
+**Remove password** lets you do without a password altogether. Removing your last way in is refused. Lost a phone with your only
 passkey? An admin removes it and sends you a sign-in link.
 
 **API keys** (on a server with accounts) let a script or another app use PeckList as you:

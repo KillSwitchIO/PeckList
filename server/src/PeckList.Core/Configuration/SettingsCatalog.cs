@@ -55,6 +55,7 @@ public static class SettingsCatalog
         new("SMTP_FROM", "email", SettingKind.Text, Live: true),
         new("LOCAL_LOGIN", "sign-in", SettingKind.Choice, "enabled", ["enabled", "disabled"], Live: true),
         new("PASSKEYS", "sign-in", SettingKind.Choice, "on", ["on", "off"], Live: true),
+        new("PASSKEY_VERIFICATION", "sign-in", SettingKind.Choice, "preferred", ["preferred", "required"], Live: true),
         new("OIDC_PROVIDERS", "sign-in", SettingKind.List),
         new("ROLE_MAP_RENEW_DAYS", "sign-in", SettingKind.Number, "14", Live: true),
         new("BACKUP_SCHEDULE", "backups", SettingKind.Choice, "daily", ["off", "hourly", "daily", "weekly"], Live: true),
@@ -157,7 +158,7 @@ public static class SettingsCatalog
 
     private static readonly HashSet<string> SignInKeys = new(StringComparer.Ordinal)
     {
-        "PUBLIC_URL", "REGISTRATION", "LOCAL_LOGIN", "PASSKEYS", "TRUSTED_PROXIES",
+        "PUBLIC_URL", "REGISTRATION", "LOCAL_LOGIN", "PASSKEYS", "PASSKEY_VERIFICATION", "TRUSTED_PROXIES",
     };
 
     /// <summary>

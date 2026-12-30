@@ -210,6 +210,10 @@ export interface PasskeyList {
   available: boolean;
   password: boolean;
   passkeys: PasskeyInfo[];
+  /** Why they are not offered here: turned off, or the address is not secure. Older servers say nothing. */
+  why?: 'off' | 'insecure' | null;
+  /** Whether this session signed in recently enough to add one. Older servers say nothing, and ask for nothing. */
+  recent?: boolean;
 }
 
 /** The signed-in person's email (PL-122). `sent` and `problem` answer a change or a resend. */
@@ -381,7 +385,12 @@ export interface AccountApi {
   /** The account's passkeys (optional: older servers have none). */
   passkeys?(): Promise<PasskeyList>;
   /** Start adding a passkey: the options for `navigator.credentials.create()`. */
-  passkeyOptions?(): Promise<PasskeyCeremony>;
+  /** `sign-in-again`: the server wants a recent sign-in, or the password confirmed, first. */
+  passkeyOptions?(): Promise<PasskeyCeremony | 'sign-in-again'>;
+  /** "It is still me": the password again, which makes this session a recent sign-in. */
+  confirmPassword?(
+    password: string,
+  ): Promise<'ok' | 'wrong-password' | 'no-password' | { kind: 'locked'; until: string }>;
   /** Keep the new passkey; `invalid` when the server could not verify it. */
   addPasskey?(
     ceremony: string,

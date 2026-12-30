@@ -23,6 +23,7 @@ public sealed record ViewingAs(string By, string Reason, DateTimeOffset Until);
 public sealed record LoginRequest(string Username, string Password);
 
 public sealed record PasswordRequest(string Current, string Next);
+public sealed record PasswordConfirm(string? Password);
 
 public sealed record AuthError(string Error, DateTimeOffset? Until = null);
 
@@ -153,6 +154,29 @@ public static class AuthEndpoints
             AuthSetup.ForgetStamp(cache, account!.Id);
             return await SignedInAsync(context, account, mode);
         }).RequireAuthorization().RequireRateLimiting(AuthSetup.LoginRateLimit).Audited("auth.password-changed", targetRoute: null);
+
+        // "It is still me": the password again, which makes this session a recent sign-in for the
+        // few things that ask for one (adding a passkey) without signing out and in.
+        auth.MapPost("/confirm", async (PasswordConfirm request, ClaimsPrincipal user, AccountService accounts, IAccountStore store, LiveSettings live,
+            LoginAttempts attempts, TimeProvider time, HttpContext context) =>
+        {
+            if (user.Impersonator() is not null) return Results.Json(new AuthError("not_while_impersonating"), statusCode: StatusCodes.Status403Forbidden);
+            if (live.Current.LocalLoginDisabled) return LocalLoginDisabled(context);
+            if (await store.FindByIdAsync(user.UserId(), context.RequestAborted) is not { PasswordHash: not null, Disabled: false, DeletedAt: null } account)
+            {
+                return Results.Conflict(new AuthError("no_password"));
+            }
+            if (PasswordProof.TooMany(attempts, account.Username, context) is { } tooMany) return tooMany;
+            switch (await accounts.ConfirmPasswordAsync(account, request.Password ?? "", context.RequestAborted))
+            {
+                case PasswordCheck.Locked locked:
+                    return PasswordProof.Locked(context, locked.Until, time);
+                case PasswordCheck.Wrong:
+                    return Results.BadRequest(new AuthError("wrong_password"));
+            }
+            await AuthSetup.CarryOnAsync(context, user, account, time.GetUtcNow());
+            return Results.NoContent();
+        }).RequireAuthorization().RequireRateLimiting(AuthSetup.LoginRateLimit).Audited("auth.confirmed", targetRoute: null);
 
         // Forgot password, reset links and email confirmation (PL-122).
         auth.MapEmailAuth();
