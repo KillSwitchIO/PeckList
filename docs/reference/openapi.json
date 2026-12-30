@@ -9008,6 +9008,9 @@
               }
             }
           },
+          "404": {
+            "description": "Not Found"
+          },
           "401": {
             "description": "Not signed in, or the API key is not a working one"
           },

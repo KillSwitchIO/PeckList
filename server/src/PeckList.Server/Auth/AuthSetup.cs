@@ -25,6 +25,9 @@ public static class AuthSetup
 {
     public const string NoLoginScheme = "none";
     public const string LoginRateLimit = "login";
+
+    /// <summary>The sign-in page fetching passkey options: sixty a minute per address, apart from the tries at signing in.</summary>
+    public const string PasskeyOptionsRateLimit = "passkey-options";
     /// <summary>Per account: lookups by name or friend code, and saving the settings page (audit S13).</summary>
     public const string AccountRateLimit = "account";
 
@@ -151,6 +154,9 @@ public static class AuthSetup
             options.AddPolicy(LoginRateLimit, context => RateLimitPartition.GetFixedWindowLimiter(
                 AddressKey(context),
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+            options.AddPolicy(PasskeyOptionsRateLimit, context => RateLimitPartition.GetFixedWindowLimiter(
+                "passkey-options:" + AddressKey(context),
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1) }));
             // Connecting a calendar makes the server dial the address given (PL-134): a few tries per
             // person, so the connect form is no free scanner of addresses near the server.
             options.AddPolicy(Calendars.CalendarEndpoints.ConnectRateLimit, context => RateLimitPartition.GetFixedWindowLimiter(
