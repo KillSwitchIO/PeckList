@@ -67,10 +67,17 @@ public class MainActivity extends BridgeActivity {
      * Android 17's question about the local network, for a server chosen before the app had to
      * ask (LocalNetwork): on yes, the server loads again, now in reach.
      */
+    /** The WebView's client, for the page that says the local network is off. */
+    private ShellWebViewClient webClient;
+
     private final ActivityResultLauncher<String> localNetworkAsk =
         registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
             String server = ServerChoice.get(this);
-            if (granted && server != null && bridge != null) bridge.getWebView().loadUrl(server + "/");
+            if (server == null || bridge == null) return;
+            if (granted) bridge.getWebView().loadUrl(server + "/");
+            // Refused: say why now. The page's own load may not have failed yet (the screen was
+            // blank half a minute on, on the Android 17 emulator, 2026-12-29).
+            else if (webClient != null) webClient.showOffline(bridge.getWebView());
         });
 
     /** Whether the app is on screen, where the web app itself shows what is new (BackgroundCheck). */
@@ -98,6 +105,7 @@ public class MainActivity extends BridgeActivity {
             bridge.getWebView().setBackgroundColor(ContextCompat.getColor(this, R.color.launch_background));
             ShellWebViewClient client = new ShellWebViewClient(bridge);
             bridge.setWebViewClient(client);
+            webClient = client;
             checkForGate(client);
             // No stretch when pulling past the top: it moved the bottom bar too. A pull syncs instead
             // (web/src/app/sync/PullToRefresh.tsx).
