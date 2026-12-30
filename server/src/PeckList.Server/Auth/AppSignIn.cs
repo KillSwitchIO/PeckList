@@ -148,6 +148,8 @@ public static partial class AppSignIn
                 : settings.Provider(request.Provider)?.Name;
             if (provider is null) return Results.NotFound();
             if (request.Scheme is not { } scheme || !SchemePattern().IsMatch(scheme)) return Results.BadRequest(new AuthError("invalid_request"));
+            // Adding a passkey asks the same of the app as of the web page: a recent sign-in.
+            if (provider == PasskeyEndpoints.ProviderName && !AccountEndpoints.SignedInRecently(user, time)) return PasskeyEndpoints.SignInAgain();
             var code = Tokens.New();
             var start = new LinkStart(user.UserId(), provider, scheme, time.GetUtcNow() + CodeLifetime);
             await secrets.PutAsync(LinkKind, Tokens.Hash(code),

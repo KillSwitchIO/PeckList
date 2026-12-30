@@ -295,6 +295,31 @@ public static class AuthSetup
     /// <summary>Forget the cached stamp and role, e.g. right after this process changed them.</summary>
     public static void ForgetStamp(IMemoryCache cache, string accountId) => cache.Remove(StampKey(accountId));
 
+    /// <summary>
+    /// A fresh cookie for the session that just changed its own account's stamp, so it carries on
+    /// while the others end: the same way in and sign-in time as before, or <paramref name="since"/>
+    /// when the person has just proved who they are. Only for a cookie session of that account
+    /// (never an API key's request, and never an admin viewing as them).
+    /// </summary>
+    public static async Task CarryOnAsync(HttpContext context, ClaimsPrincipal user, Account account, DateTimeOffset? since = null)
+    {
+        if (user.Identity?.AuthenticationType != CookieAuthenticationDefaults.AuthenticationScheme || user.UserId() != account.Id) return;
+        var before = long.TryParse(user.FindFirstValue(SinceClaim), NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
+            ? DateTimeOffset.FromUnixTimeSeconds(seconds)
+            : (DateTimeOffset?)null;
+        var principal = Principal(account with { MustChangePassword = user.FindFirstValue(MustChangeClaim) == "true" },
+            CookieAuthenticationDefaults.AuthenticationScheme, user.FindFirstValue(MethodClaim), since ?? before);
+        var identity = (ClaimsIdentity)principal.Identity!;
+        // What the sign-in itself said and Principal does not make: kept as they were.
+        foreach (var kept in user.Claims.Where(claim => identity.FindFirst(claim.Type) is null)) identity.AddClaim(kept.Clone());
+        // Proved just now: no longer a session whose sign-in time was only assumed, nor one that goes by the provider's old check.
+        if (since is not null)
+        {
+            foreach (var old in identity.FindAll(claim => claim.Type is SinceAssumedClaim or AuthTimeClaim).ToList()) identity.RemoveClaim(old);
+        }
+        await context.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal, new AuthenticationProperties { IsPersistent = true });
+    }
+
     private static string StampKey(string accountId) => $"stamp:{accountId}";
 
     private static Task Status(RedirectContext<CookieAuthenticationOptions> context, int status)

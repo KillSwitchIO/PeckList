@@ -39,7 +39,7 @@ public static class BackupEndpoints
         AuthSetup.DataProtectionKind,
         LoginLinks.Kind, Impersonations.Kind, AppSignIn.Kind, SignupInvites.Kind,
         // The other one-time links and codes: the same kind of thing, so left out with them.
-        AccountEmails.ResetKind, AccountEmails.ConfirmKind, AppSignIn.LinkKind, PasskeyEndpoints.EnrollKind,
+        AccountEmails.ResetKind, AccountEmails.ConfirmKind, AppSignIn.LinkKind, PasskeyEndpoints.EnrollKind, PasskeyEndpoints.CeremonyKind,
         SettingsLoader.KeyKind,
     };
 

@@ -87,7 +87,8 @@ start makes it once the deleted one is removed, with an `auth.admin-created` aud
 `enabled` or `disabled`. `disabled` turns password sign-in off when everyone uses single
 sign-on: the sign-in page has no password form, and the server refuses passwords on every route
 (`POST /auth/login`, sign-up and password changes answer `403 local_login_disabled`). Password
-sessions already open end at once; provider sessions go on. To get an admin back in, make a
+sessions already open end at once; provider sessions go on. Passkeys are not passwords and go
+on working: [`PASSKEYS: off`](#passkeys) turns those off. To get an admin back in, make a
 one-time link with [`pecklist admin login-link`](../reference/cli.md#admin-login-link). Needs at
 least one provider. `shown` and `hidden`, the names before 0.2.1, still work as `enabled` and
 `disabled`. **Default:** `enabled`. **Where:** any, live.
@@ -96,10 +97,21 @@ least one provider. `shown` and `hidden`, the names before 0.2.1, still work as 
 
 `on` or `off`. On, people add passkeys under **Settings > Account > Passkeys** and the sign-in page offers
 **Sign in with a passkey** (and passkeys in the username field's autofill). Passkeys belong to
-[`PUBLIC_URL`](#public_url)'s host (or the host the request came in on, without it), and browsers
-only use them on a secure address: HTTPS, or `localhost`. On a plain `http://` address they stay
-hidden whatever this says. Changing the host later leaves existing passkeys behind: people add
-new ones. **Default:** `on`. **Where:** any, live.
+[`PUBLIC_URL`](#public_url)'s host. Without it they belong to the address the browser has the
+page open at (its `Origin` header, so a proxy that rewrites `Host` does not break them), or the
+host the request came in on when the browser names none. Browsers only use them on a secure
+address: HTTPS, or `localhost`. On a plain `http://` address there are none whatever this says,
+and Settings says why. Changing the host later leaves existing passkeys behind: people add new
+ones. Adding one asks for a sign-in in the last 10 minutes, or the password again. **Default:**
+`on`. **Where:** any, live.
+
+### `PASSKEY_VERIFICATION`
+
+`preferred` or `required`. With `preferred` a passkey checks the person (a PIN, a fingerprint, a
+face) when its device can, and a security key with no PIN set works with a touch. With `required`
+every passkey must check the person, when it is added and each time it signs in: a key that only
+takes a touch is turned away, so set a PIN on it first. Phones, computers and password managers
+check the person either way. **Default:** `preferred`. **Where:** any, live.
 
 ### `OIDC_PROVIDERS`
 

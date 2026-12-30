@@ -240,6 +240,13 @@ public sealed record ServerSettings
     public bool Passkeys { get; init; } = true;
 
     /// <summary>
+    /// Whether a passkey must check the person itself, with a PIN, a fingerprint or a face
+    /// (<c>PASSKEY_VERIFICATION=required</c>). Off by default (<c>preferred</c>): a security key
+    /// with no PIN set still works, and a touch is enough.
+    /// </summary>
+    public bool PasskeyVerificationRequired { get; init; }
+
+    /// <summary>
     /// Read and check every setting. All problems are reported at once, so a broken config is
     /// fixed in one pass. <paramref name="inContainer"/> picks the default database path:
     /// <c>/data</c> in the image, <c>./data</c> next to a developer's checkout.
@@ -297,6 +304,20 @@ public sealed record ServerSettings
                 default:
                     errors.Add($"PASSKEYS: '{raw}' is not on or off");
                     return true;
+            }
+        }
+        bool PasskeyVerification()
+        {
+            var raw = Get("PASSKEY_VERIFICATION");
+            switch (raw?.Trim().ToLowerInvariant())
+            {
+                case null or "" or "preferred":
+                    return false;
+                case "required":
+                    return true;
+                default:
+                    errors.Add($"PASSKEY_VERIFICATION: '{raw}' is not preferred or required");
+                    return false;
             }
         }
         bool Flag(string name, bool fallback)
@@ -423,6 +444,7 @@ public sealed record ServerSettings
             OidcProviders = OidcProviderSettings.ReadAll(Get, errors),
             LocalLoginDisabled = LocalLoginOff(),
             Passkeys = PasskeysOn(),
+            PasskeyVerificationRequired = PasskeyVerification(),
             AccountDeleteGraceDays = Count("ACCOUNT_DELETE_GRACE_DAYS", 7, 0),
             RoleMapRenewDays = Count("ROLE_MAP_RENEW_DAYS", 14, 0),
             AuditRetentionDays = Count("AUDIT_RETENTION_DAYS", 90, 1),

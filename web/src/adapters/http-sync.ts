@@ -461,8 +461,19 @@ export function createHttpSync(
       },
       async passkeyOptions() {
         const response = await call('/api/account/passkeys/options', { method: 'POST', body: {} });
+        if (response.status === 403 && (await errorOf(response.clone())).error === 'sign_in_again')
+          return 'sign-in-again';
         if (!response.ok) return fail(response);
         return (await response.json()) as PasskeyCeremony;
+      },
+      async confirmPassword(password) {
+        const response = await call('/auth/confirm', { method: 'POST', body: { password } });
+        if (response.status === 400) return 'wrong-password';
+        if (response.status === 409) return 'no-password';
+        if (response.status === 423)
+          return { kind: 'locked', until: (await errorOf(response)).until ?? '' };
+        if (!response.ok) return fail(response);
+        return 'ok';
       },
       async addPasskey(ceremony, credential, name) {
         const response = await call('/api/account/passkeys', {

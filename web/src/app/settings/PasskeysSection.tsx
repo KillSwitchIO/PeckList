@@ -18,6 +18,7 @@ import { PasswordField } from '../layout/PasswordField.tsx';
 import { ProblemAlert } from '../layout/ProblemAlert.tsx';
 import { nativeShell } from '../native/shell.ts';
 import { lockedProblem } from '../sync/passwordChange.ts';
+import { leaveFor } from '../sync/signInWith.ts';
 import { useSyncState } from '../sync/syncContext.ts';
 import { cancelled, createPasskey, passkeysWork } from '../sync/webauthn.ts';
 import { Section, SettingRow } from './settingsLayout.tsx';
@@ -55,6 +56,7 @@ export function PasskeysSection() {
   const [problem, setProblem] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<PasskeyInfo | null>(null);
   const [removingPassword, setRemovingPassword] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [params] = useSearchParams();
   const [added, setAdded] = useState(() => params.get('link') === 'passkey_added');
   const native = nativeShell() !== null;
@@ -73,8 +75,16 @@ export function PasskeysSection() {
 
   if (!api?.passkeys || !list) return null;
   const canAdd = list.available && (native || passkeysWork());
-  // Nothing to show and no way to add one, as on an IP address: no section at all.
-  if (!canAdd && list.passkeys.length === 0) return null;
+  // On a plain http address the browser has no passkeys: say so, rather than show nothing.
+  const insecure = list.why === 'insecure';
+  // Nothing to show and no way to add one (turned off, or a browser without them): no section at all.
+  if (!canAdd && !insecure && list.passkeys.length === 0) return null;
+
+  /** Adding wants a recent sign-in: the password again where there is one, or signing in again. */
+  const askAgain = (password: boolean) => {
+    if (password && api.confirmPassword) setConfirming(true);
+    else setProblem(t('settings.passkeys.signInAgain'));
+  };
 
   const add = async () => {
     if (!api.passkeyOptions || !api.addPasskey) return;
@@ -82,7 +92,18 @@ export function PasskeysSection() {
     setProblem(null);
     setAdded(false);
     try {
+      // The app adds one in a browser tab, which the server starts only for a recent sign-in too.
+      if (native) {
+        const now = (await api.passkeys?.()) ?? list;
+        if (now.recent === false) askAgain(now.password);
+        else leaveFor('/auth/oidc/passkey/link');
+        return;
+      }
       const started = await api.passkeyOptions();
+      if (started === 'sign-in-again') {
+        askAgain(list.password);
+        return;
+      }
       const credential = await createPasskey(started.options);
       const result = await api.addPasskey(started.ceremony, credential, '');
       if (result === 'invalid') setProblem(t('settings.passkeys.invalid'));
@@ -113,7 +134,7 @@ export function PasskeysSection() {
       variant="outlined"
       startIcon={<KeyRounded />}
       disabled={busy}
-      {...(native ? { href: '/auth/oidc/passkey/link' } : { onClick: () => void add() })}
+      onClick={() => void add()}
     >
       {t('settings.passkeys.add')}
     </Button>
@@ -127,7 +148,12 @@ export function PasskeysSection() {
         </Alert>
       )}
       <ProblemAlert problem={problem} sx={{ mb: 1 }} />
-      {list.passkeys.length === 0 && (
+      {insecure && (
+        <Alert severity="info" variant="outlined" sx={{ mb: 1 }}>
+          {t('settings.passkeys.insecure')}
+        </Alert>
+      )}
+      {list.passkeys.length === 0 && !insecure && (
         <SettingRow label={t('settings.passkeys.none')} hint={t('settings.passkeys.noneHint')} />
       )}
       {list.passkeys.map((passkey) => (
@@ -168,6 +194,16 @@ export function PasskeysSection() {
             await api.renamePasskey?.(renaming.id, name);
             setRenaming(null);
             setVersion((each) => each + 1);
+          }}
+        />
+      )}
+      {confirming && (
+        <ConfirmPasswordDialog
+          onClose={() => setConfirming(false)}
+          onConfirm={async (password) => (await api.confirmPassword?.(password)) ?? 'ok'}
+          onDone={() => {
+            setConfirming(false);
+            void add();
           }}
         />
       )}
@@ -218,6 +254,70 @@ function RenameDialog({
           <Button onClick={onClose}>{t('settings.email.cancel')}</Button>
           <Button type="submit" variant="contained" disableElevation>
             {t('settings.email.save')}
+          </Button>
+        </DialogActions>
+      </Box>
+    </Dialog>
+  );
+}
+
+/** "It is still you": the password again before a passkey is added from a session left open. */
+function ConfirmPasswordDialog({
+  onClose,
+  onConfirm,
+  onDone,
+}: {
+  onClose: () => void;
+  onConfirm: (
+    password: string,
+  ) => Promise<'ok' | 'wrong-password' | 'no-password' | { kind: 'locked'; until: string }>;
+  onDone: () => void;
+}) {
+  const [password, setPassword] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setProblem(null);
+    try {
+      const answer = await onConfirm(password);
+      if (answer === 'ok') onDone();
+      else if (typeof answer === 'object') setProblem(lockedProblem(answer.until));
+      else
+        setProblem(
+          t(
+            answer === 'wrong-password'
+              ? 'settings.passkeys.wrongPassword'
+              : 'settings.passkeys.signInAgain',
+          ),
+        );
+    } catch (error) {
+      setProblem(messageOf(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+      <Box component="form" onSubmit={(event) => void submit(event)}>
+        <DialogTitle>{t('settings.passkeys.confirmTitle')}</DialogTitle>
+        <DialogContent sx={{ display: 'grid', gap: 2, pt: '8px !important' }}>
+          {t('settings.passkeys.confirmText')}
+          <PasswordField
+            label={t('settings.passkeys.currentPassword')}
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            autoComplete="current-password"
+            autoFocus
+            required
+          />
+          <ProblemAlert problem={problem} />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={onClose}>{t('settings.email.cancel')}</Button>
+          <Button type="submit" variant="contained" disableElevation disabled={busy}>
+            {t('settings.passkeys.confirm')}
           </Button>
         </DialogActions>
       </Box>

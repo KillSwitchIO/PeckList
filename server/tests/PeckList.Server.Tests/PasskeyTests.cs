@@ -290,4 +290,160 @@ public sealed class PasskeyTests(ServerFixture fixture) : IClassFixture<ServerFi
         Assert.Equal(HttpStatusCode.OK, (await superAdmin.GetAsync($"/api/admin/users/{adminId}/passkeys", Token)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await superAdmin.GetAsync("/api/admin/users/nobody/passkeys", Token)).StatusCode);
     }
+
+    private static async Task<string?> ErrorOf(HttpResponseMessage response) =>
+        (string?)(await response.Content.ReadFromJsonAsync<JsonObject>(Token))?["error"];
+
+    [Fact]
+    public async Task Removing_a_passkey_signs_out_what_was_signed_in_with_it()
+    {
+        using var server = Server();
+        var (sam, samId) = await NewUser(server, "sam");
+        using var phone = new SoftAuthenticator(Site);
+        using var laptop = new SoftAuthenticator(Site);
+        var onPhone = await AddPasskey(sam, phone);
+        await AddPasskey(sam, laptop, "Laptop");
+        var lost = Browser(server);
+        Assert.Equal(HttpStatusCode.OK, (await SignInWith(lost, phone)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await lost.GetAsync("/api/account/passkeys", Token)).StatusCode);
+
+        // Sam removes the phone's passkey: the phone is signed out, Sam's own page carries on.
+        Assert.Equal(HttpStatusCode.NoContent, (await sam.DeleteAsync($"/api/account/passkeys/{onPhone.Id}", Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await lost.GetAsync("/api/account/passkeys", Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await sam.GetAsync("/api/account/passkeys", Token)).StatusCode);
+
+        // An admin removing one (a lost phone) signs the person out everywhere.
+        var other = Browser(server);
+        Assert.Equal(HttpStatusCode.OK, (await SignInWith(other, laptop)).StatusCode);
+        var admin = await LogIn(server, "admin", AdminPassword);
+        var left = (await admin.GetFromJsonAsync<PasskeyView[]>($"/api/admin/users/{samId}/passkeys", Token))!.Single();
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"/api/admin/users/{samId}/passkeys/{left.Id}", Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await other.GetAsync("/api/account/passkeys", Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await sam.GetAsync("/api/account/passkeys", Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/api/admin/users", Token)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Adding_a_passkey_wants_a_recent_sign_in_or_the_password_again()
+    {
+        var time = new ManualTime(DateTimeOffset.UtcNow);
+        using var server = Server().WithWebHostBuilder(host => host.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(time)));
+        var (sam, _) = await NewUser(server, "sam");
+        using var phone = new SoftAuthenticator(Site);
+        Assert.True((await sam.GetFromJsonAsync<PasskeyList>("/api/account/passkeys", Token))!.Recent);
+
+        // A session left open: not for adding a way in.
+        time.Now = time.Now.AddMinutes(11);
+        Assert.False((await sam.GetFromJsonAsync<PasskeyList>("/api/account/passkeys", Token))!.Recent);
+        var stale = await sam.PostAsJsonAsync("/api/account/passkeys/options", new { }, Token);
+        Assert.Equal(HttpStatusCode.Forbidden, stale.StatusCode);
+        Assert.Equal("sign_in_again", await ErrorOf(stale));
+        // The app's way of adding one asks the same.
+        var fromApp = await sam.PostAsJsonAsync("/auth/app/link-start", new { provider = "passkey", scheme = App }, Token);
+        Assert.Equal(HttpStatusCode.Forbidden, fromApp.StatusCode);
+        Assert.Equal("sign_in_again", await ErrorOf(fromApp));
+
+        // The password again, wrong then right: recent once more, in the same session.
+        Assert.Equal("wrong_password", await ErrorOf(await sam.PostAsJsonAsync("/auth/confirm", new { password = "not it at all" }, Token)));
+        Assert.False((await sam.GetFromJsonAsync<PasskeyList>("/api/account/passkeys", Token))!.Recent);
+        Assert.Equal(HttpStatusCode.NoContent, (await sam.PostAsJsonAsync("/auth/confirm", new { password = Password }, Token)).StatusCode);
+        Assert.True((await sam.GetFromJsonAsync<PasskeyList>("/api/account/passkeys", Token))!.Recent);
+        await AddPasskey(sam, phone);
+        Assert.Equal(HttpStatusCode.OK, (await sam.PostAsJsonAsync("/auth/app/link-start", new { provider = "passkey", scheme = App }, Token)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_ceremony_works_once_and_outlives_the_servers_memory()
+    {
+        using var server = Server();
+        var (sam, _) = await NewUser(server, "sam");
+        using var phone = new SoftAuthenticator(Site);
+        await AddPasskey(sam, phone);
+
+        var stranger = Browser(server);
+        var (ceremony, options) = await OptionsAsync(stranger, "/auth/passkey/sign-in/options");
+        // Kept in the store, not in this process: nothing a restart or a second instance loses.
+        var kept = await server.Services.GetRequiredService<ISecretStore>().ListAsync(PasskeyEndpoints.CeremonyKind, Token);
+        Assert.Single(kept);
+        Assert.DoesNotContain(ceremony, kept[0].Name);
+        Assert.DoesNotContain("challenge", kept[0].Value);
+        var credential = phone.Get(options);
+        Assert.Equal(HttpStatusCode.OK, (await stranger.PostAsJsonAsync("/auth/passkey/sign-in", new { ceremony, credential }, Token)).StatusCode);
+        Assert.Empty(await server.Services.GetRequiredService<ISecretStore>().ListAsync(PasskeyEndpoints.CeremonyKind, Token));
+        // The same answer again: the ceremony is spent.
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await Browser(server).PostAsJsonAsync("/auth/passkey/sign-in", new { ceremony, credential }, Token)).StatusCode);
+    }
+
+    [Fact]
+    public async Task PASSKEY_VERIFICATION_required_turns_away_a_key_that_only_takes_a_touch()
+    {
+        using var touchOnly = new SoftAuthenticator(Site) { Verifies = false };
+        using (var server = Server())
+        {
+            // The default: a touch is enough.
+            var (sam, _) = await NewUser(server, "sam");
+            await AddPasskey(sam, touchOnly);
+            Assert.Equal(HttpStatusCode.OK, (await SignInWith(Browser(server), touchOnly)).StatusCode);
+        }
+        using (var server = Server(("PASSKEY_VERIFICATION", "required")))
+        {
+            var (sam, _) = await NewUser(server, "sam");
+            var (ceremony, options) = await OptionsAsync(sam, "/api/account/passkeys/options");
+            Assert.Equal("required", (string?)options["authenticatorSelection"]!["userVerification"]);
+            using var key = new SoftAuthenticator(Site) { Verifies = false };
+            var refused = await sam.PostAsJsonAsync("/api/account/passkeys", new { ceremony, credential = key.Create(options), name = "Key" }, Token);
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+            using var phone = new SoftAuthenticator(Site);
+            await AddPasskey(sam, phone);
+            Assert.Equal(HttpStatusCode.OK, (await SignInWith(Browser(server), phone)).StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task A_passkey_with_no_name_typed_is_called_after_its_provider()
+    {
+        using var server = Server();
+        var (sam, _) = await NewUser(server, "sam");
+        using var bitwarden = new SoftAuthenticator(Site) { Aaguid = new Guid("d548826e-79b4-db40-a3d8-11116f7e8349") };
+        using var unknown = new SoftAuthenticator(Site) { Aaguid = Guid.NewGuid() };
+        using var key = new SoftAuthenticator(Site);
+        Assert.Equal("Bitwarden", (await AddPasskey(sam, bitwarden, "")).Name);
+        Assert.Equal("Passkey", (await AddPasskey(sam, unknown, "")).Name);
+        Assert.Equal("Passkey", (await AddPasskey(sam, key, "")).Name);
+        using var named = new SoftAuthenticator(Site) { Aaguid = new Guid("d548826e-79b4-db40-a3d8-11116f7e8349") };
+        Assert.Equal("Work laptop", (await AddPasskey(sam, named, "Work laptop")).Name);
+    }
+
+    [Fact]
+    public async Task Without_PUBLIC_URL_passkeys_belong_to_the_address_the_browser_names()
+    {
+        // A proxy that rewrites Host (here: the test host, "localhost") leaves Origin alone, and the
+        // browser vouches for the page with Sec-Fetch-Site (without it the same-origin guard refuses).
+        const string page = "https://lists.example.org";
+        using var server = fixture.Factory([("ADMIN_PASSWORD", AdminPassword)]);
+        await server.Services.GetRequiredService<AccountService>().CreateUserAsync("sam", Password, mustChangePassword: false, cancellation: Token);
+        var sam = Browser(server);
+        sam.DefaultRequestHeaders.Add("Origin", page);
+        sam.DefaultRequestHeaders.Add("Sec-Fetch-Site", "same-origin");
+        (await sam.PostAsJsonAsync("/auth/login", new { username = "sam", password = Password }, Token)).EnsureSuccessStatusCode();
+        using var phone = new SoftAuthenticator(page);
+        var (ceremony, options) = await OptionsAsync(sam, "/api/account/passkeys/options");
+        Assert.Equal("lists.example.org", (string?)options["rp"]!["id"]);
+        Assert.Equal(HttpStatusCode.OK,
+            (await sam.PostAsJsonAsync("/api/account/passkeys", new { ceremony, credential = phone.Create(options), name = "Phone" }, Token)).StatusCode);
+        var stranger = Browser(server);
+        stranger.DefaultRequestHeaders.Add("Origin", page);
+        stranger.DefaultRequestHeaders.Add("Sec-Fetch-Site", "same-origin");
+        Assert.Equal(HttpStatusCode.OK, (await SignInWith(stranger, phone)).StatusCode);
+
+        // A plain http page that is not this machine: no passkeys there, and the list says why.
+        var plain = Browser(server);
+        plain.DefaultRequestHeaders.Add("Origin", "http://lists.example.org");
+        plain.DefaultRequestHeaders.Add("Sec-Fetch-Site", "same-origin");
+        (await plain.PostAsJsonAsync("/auth/login", new { username = "sam", password = Password }, Token)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NotFound, (await plain.PostAsJsonAsync("/api/account/passkeys/options", new { }, Token)).StatusCode);
+        var listed = await plain.GetFromJsonAsync<PasskeyList>("/api/account/passkeys", Token);
+        Assert.Equal((false, "insecure"), (listed!.Available, listed.Why));
+    }
 }

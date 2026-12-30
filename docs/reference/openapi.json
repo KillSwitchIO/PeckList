@@ -933,7 +933,7 @@
         "tags": [
           "Account"
         ],
-        "summary": "Start adding a passkey: the WebAuthn creation options and a ceremony id (404 passkeys_off without PUBLIC_URL)",
+        "summary": "Start adding a passkey: the WebAuthn creation options and a ceremony id (404 passkeys_off where they are off or the address is not secure; 403 sign_in_again unless you signed in or confirmed your password in the last 10 minutes)",
         "description": "API keys can't use this route: sign in to the web app instead.",
         "responses": {
           "200": {
@@ -942,6 +942,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PasskeyCeremony"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
                 }
               }
             }
@@ -958,16 +968,6 @@
           },
           "401": {
             "description": "Not signed in, or the API key is not a working one"
-          },
-          "403": {
-            "description": "Not allowed: password_change_required, a key without the scope (scope), or a missing permission",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Refusal"
-                }
-              }
-            }
           }
         }
       }
@@ -1032,7 +1032,7 @@
         "tags": [
           "Account"
         ],
-        "summary": "Remove one of your passkeys (not your only way to sign in)",
+        "summary": "Remove one of your passkeys (not your only way to sign in); your other sessions are signed out",
         "description": "API keys can't use this route: sign in to the web app instead.",
         "parameters": [
           {
@@ -9032,7 +9032,7 @@
         "tags": [
           "Admin: users"
         ],
-        "summary": "Remove one of someone's passkeys",
+        "summary": "Remove one of someone's passkeys, and sign them out everywhere",
         "description": "Admin permission: ManageUsers. An API key needs the admin scope.",
         "parameters": [
           {
@@ -14815,6 +14815,16 @@
             "items": {
               "$ref": "#/components/schemas/PasskeyView"
             }
+          },
+          "why": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recent": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

@@ -20,6 +20,7 @@ public sealed class LiveSettings(ServerSettings start)
             Registration = next.Registration,
             LocalLoginDisabled = next.LocalLoginDisabled,
             Passkeys = next.Passkeys,
+            PasskeyVerificationRequired = next.PasskeyVerificationRequired,
             AccountDeleteGraceDays = next.AccountDeleteGraceDays,
             RoleMapRenewDays = next.RoleMapRenewDays,
             AttachmentMaxMb = next.AttachmentMaxMb,
