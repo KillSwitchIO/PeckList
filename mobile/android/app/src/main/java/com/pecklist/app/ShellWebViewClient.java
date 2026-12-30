@@ -179,6 +179,13 @@ class ShellWebViewClient extends BridgeWebViewClient {
     private void showOffline(WebView view, WebResourceRequest request) {
         String server = ServerChoice.get(context);
         if (server == null || !ServerChoice.sameOrigin(server, request.getUrl().toString())) return;
+        showOffline(view);
+    }
+
+    /** The page that says the server is out of reach, and why when Android is the reason. */
+    void showOffline(WebView view) {
+        String server = ServerChoice.get(context);
+        if (server == null) return;
         retrying = false;
         String host = server.replaceFirst("^https?://", "");
         // Quoted as JavaScript, then as an attribute (audit A5): safe whatever the address holds,

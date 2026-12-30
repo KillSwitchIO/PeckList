@@ -222,14 +222,20 @@ public class ShellPlugin extends Plugin {
             call.resolve(new JSObject().put("granted", true));
             return;
         }
+        askedBefore = androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(getActivity(), LocalNetwork.PERMISSION);
         requestPermissionForAlias(LOCAL_NETWORK, call, "localNetworkAllowed");
     }
+
+    /** Whether Android was still willing to ask when allowLocalNetwork last asked. */
+    private volatile boolean askedBefore;
 
     @PermissionCallback
     private void localNetworkAllowed(PluginCall call) {
         boolean granted = getPermissionState(LOCAL_NETWORK) == PermissionState.GRANTED;
-        // Refused, and Android will not ask again: only its settings can turn it on now.
-        if (!granted && !androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(getActivity(), LocalNetwork.PERMISSION)) {
+        // Android did not ask this time and will not again: only its settings can turn it on now.
+        // Not after a no the person has just given to Android's own question (the second no is
+        // the one that ends the asking): that would answer a refusal by opening settings.
+        if (!granted && !askedBefore && !androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(getActivity(), LocalNetwork.PERMISSION)) {
             getContext().startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
                 .setData(Uri.parse("package:" + getContext().getPackageName()))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
