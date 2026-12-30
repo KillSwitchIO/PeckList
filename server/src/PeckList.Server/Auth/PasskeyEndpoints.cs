@@ -176,7 +176,9 @@ public static class PasskeyEndpoints
                 UserVerification = UserVerificationRequirement.Preferred,
             });
             return Options(cache, "sign-in", options.ToJson(), null);
-        }).RequireRateLimiting(AuthSetup.LoginRateLimit);
+            // Its own, looser limit: the sign-in page asks for these as it opens (for the username
+            // field's autofill) and again every few minutes, which is no try at signing in.
+        }).RequireRateLimiting(AuthSetup.PasskeyOptionsRateLimit);
 
         auth.MapPost("/passkey/sign-in", async (PasskeyFinish request, LiveSettings live, IMemoryCache cache, IPasskeyStore passkeys,
             IAccountStore accounts, TimeProvider time, HttpContext context, CancellationToken cancellation) =>
@@ -191,7 +193,8 @@ public static class PasskeyEndpoints
             {
                 response = request.Credential.Deserialize<AuthenticatorAssertionRawResponse>();
             }
-            catch (JsonException)
+            // No credential at all is an InvalidOperationException (an undefined JsonElement), not a JsonException.
+            catch (Exception error) when (error is JsonException or InvalidOperationException)
             {
                 return invalid;
             }
@@ -389,9 +392,11 @@ public static class PasskeyEndpoints
     /// <summary><c>/api/admin/users/{id}/passkeys</c>: see and remove a person's passkeys (a lost phone).</summary>
     public static RouteGroupBuilder MapAdminPasskeys(this RouteGroupBuilder admin)
     {
-        admin.MapGet("/users/{id}/passkeys", async (string id, IPasskeyStore passkeys, CancellationToken cancellation) =>
-            Results.Ok((await passkeys.ListAsync(id, cancellation)).Select(View)))
-            .Doc<IReadOnlyList<PasskeyView>>("Someone's passkeys").RequirePermission(Permission.ManageUsers);
+        admin.MapGet("/users/{id}/passkeys", async (string id, ClaimsPrincipal user, IAccountStore store, IPasskeyStore passkeys,
+            CancellationToken cancellation) =>
+            await AdminEndpoints.OnAccountAsync(id, user, store, async _ =>
+                Results.Ok((await passkeys.ListAsync(id, cancellation)).Select(View)), cancellation))
+            .Doc<IReadOnlyList<PasskeyView>>("Someone's passkeys").Missing().RequirePermission(Permission.ManageUsers);
 
         admin.MapDelete("/users/{id}/passkeys/{passkeyId}", async (string id, string passkeyId, ClaimsPrincipal user, IAccountStore store,
             IPasskeyStore passkeys, HttpContext context, CancellationToken cancellation) =>

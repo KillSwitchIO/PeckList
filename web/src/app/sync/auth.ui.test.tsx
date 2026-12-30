@@ -11,6 +11,7 @@ import { AppRoutes } from '../routes.tsx';
 import { createSyncEngine } from './syncEngine.ts';
 import { fakeWebAuthn, noWebAuthn } from '../../test/fakeWebAuthn.ts';
 import { SPINNER_AFTER_MS } from '../layout/LoadingScreen.tsx';
+import { AUTOFILL_REFRESH_MS } from './AuthPages.tsx';
 
 const leaveFor = vi.hoisted(() => vi.fn());
 vi.mock('./signInWith.ts', async (importOriginal) => ({
@@ -668,6 +669,40 @@ describe('passkeys (PL-123)', () => {
     expect(screen.queryByText(/This is an invalid domain/)).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     await waitFor(() => expect(screen.queryByLabelText(/Password/)).toBeNull());
+  });
+
+  it('keeps the autofill offer on fresh options while the page stays open', async () => {
+    // The server keeps a set of options five minutes; the page asked once and waited for ever, so a
+    // passkey picked from autofill later was turned away as unknown.
+    const backend = new FakeBackend();
+    backend.passkeysOn = true;
+    const { get } = fakeWebAuthn();
+    vi.stubGlobal(
+      'PublicKeyCredential',
+      Object.assign(function PublicKeyCredential() {}, {
+        isConditionalMediationAvailable: () => Promise.resolve(true),
+      }),
+    );
+    // Waits like the browser does, until it is told to stop.
+    get.mockImplementation(
+      (options?: CredentialRequestOptions) =>
+        new Promise((_, reject) => {
+          options?.signal?.addEventListener('abort', () =>
+            reject(new DOMException('stopped', 'AbortError')),
+          );
+        }),
+    );
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await serverApp(backend);
+      await screen.findByLabelText(/Username/);
+      await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+      await vi.advanceTimersByTimeAsync(AUTOFILL_REFRESH_MS + 1000);
+      await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+      expect(screen.queryByRole('alert')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('still says why when asked by the button and the browser refuses', async () => {

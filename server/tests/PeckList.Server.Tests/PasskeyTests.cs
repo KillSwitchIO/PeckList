@@ -251,4 +251,43 @@ public sealed class PasskeyTests(ServerFixture fixture) : IClassFixture<ServerFi
         Assert.Equal(HttpStatusCode.NotFound, (await tab.PostAsJsonAsync("/auth/passkey/enroll/options", new { token }, Token)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await SignInWith(tab, phone)).StatusCode);
     }
+
+    [Fact]
+    public async Task A_sign_in_that_sends_no_credential_is_refused_like_any_other()
+    {
+        // Found on a running server, 2026-12-29: this answered 500.
+        using var server = Server();
+        var stranger = Browser(server);
+        var (ceremony, _) = await OptionsAsync(stranger, "/auth/passkey/sign-in/options");
+        var answer = await stranger.PostAsJsonAsync("/auth/passkey/sign-in", new { ceremony }, Token);
+        Assert.Equal(HttpStatusCode.Unauthorized, answer.StatusCode);
+    }
+
+    [Fact]
+    public async Task Opening_the_sign_in_page_over_and_over_takes_nothing_from_the_tries_at_signing_in()
+    {
+        // The page asks for passkey options as it opens. Ten of those used up the minute's ten
+        // sign-in tries, and a right password then got 429 (a running server, 2026-12-29).
+        using var server = Server();
+        var browser = Browser(server);
+        for (var opened = 0; opened < 12; opened++) await OptionsAsync(browser, "/auth/passkey/sign-in/options");
+        var signedIn = await browser.PostAsJsonAsync("/auth/login", new { username = "admin", password = AdminPassword }, Token);
+        Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+    }
+
+    [Fact]
+    public async Task An_admins_passkeys_are_listed_for_a_super_admin_only()
+    {
+        // The removal beside it always asked; the list did not (a running server, 2026-12-29).
+        using var server = Server();
+        await server.Services.GetRequiredService<AccountService>()
+            .CreateUserAsync("helper", Password, Role.Admin, mustChangePassword: false, cancellation: Token);
+        var helper = await LogIn(server, "helper", Password);
+        var superAdmin = await LogIn(server, "admin", AdminPassword);
+        var adminId = (await superAdmin.GetFromJsonAsync<AdminUser[]>("/api/admin/users", Token))!.Single(user => user.Username == "admin").Id;
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await helper.GetAsync($"/api/admin/users/{adminId}/passkeys", Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await superAdmin.GetAsync($"/api/admin/users/{adminId}/passkeys", Token)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await superAdmin.GetAsync("/api/admin/users/nobody/passkeys", Token)).StatusCode);
+    }
 }

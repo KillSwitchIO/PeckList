@@ -62,6 +62,9 @@ function entryOf(pathname: string): Entry {
 }
 
 /** The page a server shows before the app: sign in, make an account, or replace a given password. */
+/** How long the autofill offer keeps one set of sign-in options: under the server's five minutes. */
+export const AUTOFILL_REFRESH_MS = 4 * 60 * 1000;
+
 export function AuthPages({ phase }: { phase: 'signed-out' | 'password-change' }) {
   useDropStartSnapshot();
   const [entry, setEntry] = useState(() => entryOf(window.location.pathname));
@@ -413,13 +416,29 @@ function usePasskeySignIn(serverOffers: boolean, onProblem: (problem: string | n
     autofill.current = controller;
     void (async () => {
       if (!(await autofillWorks())) return;
-      const started = await transport.passkeySignInOptions?.();
-      if (!started || controller.signal.aborted) return;
-      const credential = await getPasskey(started.options, {
-        signal: controller.signal,
-        autofill: true,
-      });
-      await finish(started.ceremony, credential);
+      // The server keeps what it handed out for five minutes, and the offer waits as long as the
+      // page is open: fresh options before the old ones run out, or a passkey picked later is
+      // turned away as one the server does not know.
+      while (!controller.signal.aborted) {
+        const started = await transport.passkeySignInOptions?.();
+        if (!started || controller.signal.aborted) return;
+        const round = new AbortController();
+        const endRound = () => round.abort();
+        controller.signal.addEventListener('abort', endRound);
+        const stale = window.setTimeout(endRound, AUTOFILL_REFRESH_MS);
+        let credential: Awaited<ReturnType<typeof getPasskey>>;
+        try {
+          credential = await getPasskey(started.options, { signal: round.signal, autofill: true });
+        } catch (error) {
+          if (round.signal.aborted && !controller.signal.aborted) continue;
+          throw error;
+        } finally {
+          window.clearTimeout(stale);
+          controller.signal.removeEventListener('abort', endRound);
+        }
+        await finish(started.ceremony, credential);
+        return;
+      }
     })().catch((error: unknown) => {
       // Nobody asked for this one. An address other than the server's own gives a SecurityError,
       // and that is no reason to show a problem over a password form that works.
